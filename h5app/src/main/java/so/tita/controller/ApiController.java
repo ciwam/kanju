@@ -10,6 +10,7 @@ import so.tita.service.SiteSourceService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api")
@@ -250,6 +251,106 @@ public class ApiController {
 
     private String getStr(JsonObject obj, String key) {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
+
+    @GetMapping("/douban/subject")
+    public Map<String, Object> doubanSubject(@RequestParam String id,
+                                              @RequestParam(required = false) String cover) {
+        try {
+            // Use Douban's subject_abstract JSON API (no anti-scraping)
+            String apiUrl = "https://movie.douban.com/j/subject_abstract?subject_id=" + id;
+            var conn = new java.net.URL(apiUrl).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setRequestProperty("Referer", "https://movie.douban.com/");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            String json = new String(conn.getInputStream().readAllBytes(), "UTF-8");
+            var obj = JsonParser.parseString(json).getAsJsonObject();
+
+            if (obj.get("r").getAsInt() != 0) {
+                return Map.of("isSuccess", false, "errorMsg", "获取详情失败");
+            }
+
+            var subject = obj.getAsJsonObject("subject");
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("id", id);
+            data.put("url", "https://movie.douban.com/subject/" + id + "/");
+
+            // Title — parse out year suffix like " (2023)"
+            String rawTitle = getStr(subject, "title");
+            data.put("title", rawTitle.replaceAll("\\s*\\(\\d{4}\\)$", "").trim());
+            data.put("year", rawTitle.replaceAll(".*\\((\\d{4})\\)$", "$1"));
+            if (data.get("year").equals(rawTitle)) data.put("year", getStr(subject, "release_year"));
+
+            // Cover — from param or empty (frontend can provide via query)
+            data.put("cover", cover != null ? cover : "");
+
+            // Rating
+            data.put("rating", getStr(subject, "rate"));
+            // star field is 1..5 scale; rating count not available here
+
+            // Directors, actors
+            var dirs = subject.getAsJsonArray("directors");
+            data.put("directors", dirs != null ? gson.fromJson(dirs, List.class) : List.of());
+            var actors = subject.getAsJsonArray("actors");
+            data.put("actors", actors != null ? gson.fromJson(actors, List.class) : List.of());
+
+            // Types (genres)
+            var types = subject.getAsJsonArray("types");
+            data.put("genres", types != null ? gson.fromJson(types, List.class) : List.of());
+
+            // Region
+            data.put("region", getStr(subject, "region"));
+
+            // Episodes count
+            data.put("episodes", getStr(subject, "episodes_count"));
+
+            // Duration
+            data.put("duration", getStr(subject, "duration"));
+
+            // Subtype (movie/tv)
+            data.put("subtype", getStr(subject, "subtype"));
+
+            // Try to fetch intro from Douban subject page (best-effort)
+            String intro = "";
+            try {
+                String pageUrl = "https://movie.douban.com/subject/" + id + "/";
+                var pageConn = new java.net.URL(pageUrl).openConnection();
+                pageConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                pageConn.setRequestProperty("Referer", "https://movie.douban.com/");
+                pageConn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+                pageConn.setConnectTimeout(5000);
+                pageConn.setReadTimeout(5000);
+                String html = new String(pageConn.getInputStream().readAllBytes(), "UTF-8");
+                // Try <span property="v:summary"> first, then <div class="related-info">, then meta[property="og:description"]
+                java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                    "<span[^>]+property=\"v:summary\"[^>]*>([\\s\\S]*?)</span>",
+                    java.util.regex.Pattern.CASE_INSENSITIVE
+                );
+                var m = p.matcher(html);
+                if (m.find()) {
+                    intro = m.group(1).replaceAll("<[^>]+>", "").trim();
+                }
+                if (intro.isEmpty()) {
+                    p = java.util.regex.Pattern.compile(
+                        "<meta[^>]+property=\"og:description\"[^>]+content=\"([^\"]+)\"",
+                        java.util.regex.Pattern.CASE_INSENSITIVE
+                    );
+                    m = p.matcher(html);
+                    if (m.find()) intro = m.group(1).trim();
+                }
+                // Clean up whitespace
+                intro = intro.replaceAll("\\s+", " ").trim();
+            } catch (Exception ignored) {
+                // Intro fetching is best-effort
+            }
+            data.put("intro", intro);
+
+            return Map.of("isSuccess", true, "data", data);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
     }
 
     @GetMapping("/proxy/image")

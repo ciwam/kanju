@@ -101,5 +101,11 @@ export const api = {
 
   getDouban(type, tag, limit = 20, start = 0) {
     return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`);
+  },
+
+  getDoubanSubject(id, cover = '') {
+    let url = `/douban/subject?id=${id}`
+    if (cover) url += `&cover=${encodeURIComponent(cover)}`
+    return request(url)
   }
 };

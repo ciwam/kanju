@@ -4,6 +4,7 @@ const routes = [
   { path: '/', name: 'Home', component: () => import('../views/Home.vue') },
   { path: '/search', name: 'Search', component: () => import('../views/Search.vue') },
   { path: '/detail', name: 'Detail', component: () => import('../views/Detail.vue') },
+  { path: '/subject/:id', name: 'SubjectDetail', component: () => import('../views/SubjectDetail.vue') },
   { path: '/player', name: 'Player', component: () => import('../views/Player.vue') },
   { path: '/live', name: 'Live', component: () => import('../views/Live.vue') },
   { path: '/history', name: 'History', component: () => import('../views/History.vue') },
