@@ -148,7 +148,7 @@ async function delSource(s) {
   background: var(--card);
   border-radius: 8px;
 }
-.source-info { flex: 1; }
+.source-info { flex: 1; min-width: 0; }
 .source-name { font-size: 15px; font-weight: 500; }
 .source-url {
   font-size: 12px;

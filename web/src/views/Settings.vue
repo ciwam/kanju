@@ -117,7 +117,7 @@ async function toggleSource(s) {
 .source-item.is-disabled {
   opacity: 0.5;
 }
-.source-info { flex: 1; }
+.source-info { flex: 1; min-width: 0; }
 .source-name { font-size: 15px; font-weight: 500; }
 .source-url {
   font-size: 12px;
