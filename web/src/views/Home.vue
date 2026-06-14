@@ -110,7 +110,9 @@ async function loadData() {
   initialLoading.value = false
 }
 
-openDouban = item => window.open(item.url, '_blank')
+function openDouban(item) {
+  window.open(item.url, '_blank')
+}
 </script>
 
 <style scoped>
