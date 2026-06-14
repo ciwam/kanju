@@ -21,15 +21,23 @@ let saveTimer = null
 /** Chain of save promises to avoid race conditions */
 let saveChain = Promise.resolve()
 
+// Snapshot route query values at mount time — route.query changes reactively
+// when the user navigates away, so we must not read it from onUnmounted/timers.
+let snapTitle = ''
+let snapEpisodeTitle = ''
+let snapPlayUrl = ''
+let snapSourceUrl = ''
+let snapCover = ''
+
 function doSaveHistory(position = 0, duration = 0) {
   // Chain saves sequentially so concurrent calls don't race each other
   saveChain = saveChain.then(() =>
     api.saveHistory({
-      title: route.query.videoTitle || '',
-      episodeTitle: route.query.title || '',
-      playUrl: route.query.url || '',
-      sourceUrl: route.query.sourceUrl || '',
-      cover: route.query.cover || '',
+      title: snapTitle,
+      episodeTitle: snapEpisodeTitle,
+      playUrl: snapPlayUrl,
+      sourceUrl: snapSourceUrl,
+      cover: snapCover,
       sourceName: '',
       position: Math.floor(position),
       duration: Math.floor(duration)
@@ -47,6 +55,13 @@ function onBeforeUnload() {
 }
 
 onMounted(async () => {
+  // Take a snapshot of route query values so they survive page transitions
+  snapTitle = route.query.videoTitle || ''
+  snapEpisodeTitle = route.query.title || ''
+  snapPlayUrl = route.query.url || ''
+  snapSourceUrl = route.query.sourceUrl || ''
+  snapCover = route.query.cover || ''
+
   const url = route.query.url
   if (!url) return
 

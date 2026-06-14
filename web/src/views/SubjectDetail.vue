@@ -247,7 +247,7 @@ function play(ep) {
       url: ep.url,
       title: ep.title,
       videoTitle: data.value?.title || '',
-      sourceUrl: route.query.url,
+      sourceUrl: data.value?.url || '',
       cover: data.value?.cover || ''
     }
   })
