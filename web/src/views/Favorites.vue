@@ -8,7 +8,7 @@
         class="history-item"
         @click="openDetail(f)"
       >
-        <img v-if="f.cover" :src="f.cover" @error="e => e.target.style.display='none'" />
+        <img v-if="f.cover" :src="proxyCover(f.cover)" @error="e => e.target.style.display='none'" />
         <div class="history-info">
           <div class="history-title">{{ f.title }}</div>
           <div class="history-ep">{{ f.sourceName }}</div>
@@ -45,6 +45,13 @@ function openDetail(f) {
   } else {
     router.push({ name: 'Detail', query: { url: f.detailUrl, title: f.title } })
   }
+}
+
+function proxyCover(url) {
+  if (!url) return ''
+  return url.startsWith('http')
+    ? `/api/proxy/image?url=${encodeURIComponent(url)}`
+    : url
 }
 </script>
 

@@ -9,7 +9,7 @@
         @click="play(h)"
       >
         <div class="hi-cover">
-          <img v-if="h.cover" :src="h.cover" @error="e => e.target.style.display='none'" />
+          <img v-if="h.cover" :src="proxyCover(h.cover)" @error="e => e.target.style.display='none'" />
           <div v-else class="hi-cover-ph">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
               <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
@@ -90,6 +90,13 @@ function formatAgo(ts) {
   if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前'
   if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前'
   return d.toLocaleDateString()
+}
+
+function proxyCover(url) {
+  if (!url) return ''
+  return url.startsWith('http')
+    ? `/api/proxy/image?url=${encodeURIComponent(url)}`
+    : url
 }
 </script>
 
