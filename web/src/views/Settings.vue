@@ -14,17 +14,8 @@
     <!-- Tab: 站源 -->
     <div v-if="activeTab === 'sources'" class="tab-content">
       <div class="source-actions">
-        <button @click="showImport">导入站源</button>
-        <button @click="exportSources">导出站源</button>
-      </div>
-
-      <div class="source-select">
-        <select v-model="selectedSource">
-          <option value="">全部站源</option>
-          <option v-for="s in sources" :key="s.base_url" :value="s.name">
-            {{ s.name || s.base_url }}
-          </option>
-        </select>
+        <button class="btn-import" @click="showImport">导入站源</button>
+        <button class="btn-export" @click="exportSources">导出站源</button>
       </div>
 
       <div v-if="loading" class="loading">加载中...</div>
@@ -76,7 +67,6 @@ const sources = ref([])
 const loading = ref(false)
 const showModal = ref(false)
 const importJson = ref('')
-const selectedSource = ref('')
 
 onMounted(async () => {
   loading.value = true
@@ -165,29 +155,28 @@ async function delSource(s) {
 .source-actions {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .source-actions button {
   flex: 1;
-  padding: 10px;
+  padding: 10px 16px;
   border-radius: 8px;
   border: none;
-  background: var(--bg3);
-  color: white;
   font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  transition: opacity 0.2s;
 }
-.source-select {
-  margin-bottom: 12px;
+.source-actions button:hover {
+  opacity: 0.85;
 }
-.source-select select {
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 14px;
+.btn-import {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-export {
+  background: var(--accent2);
+  color: #fff;
 }
 .source-item {
   display: flex;
