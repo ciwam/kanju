@@ -186,7 +186,8 @@ function play(ep) {
       url: ep.url,
       title: ep.title,
       videoTitle: title.value,
-      sourceUrl: route.query.url
+      sourceUrl: route.query.url,
+      cover: detail.value?.cover || ''
     }
   })
 }

@@ -47,7 +47,7 @@ onMounted(async () => {
       episodeTitle: route.query.title || '',
       playUrl: url,
       sourceUrl: route.query.sourceUrl || '',
-      cover: '',
+      cover: route.query.cover || '',
       sourceName: ''
     })
   } catch {}
