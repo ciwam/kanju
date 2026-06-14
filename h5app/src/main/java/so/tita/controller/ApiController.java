@@ -51,7 +51,7 @@ public class ApiController {
 
             // Search specific source
             for (var source : sources) {
-                if (sourceName.equals(source.get("name"))) {
+                if (sourceName.equals(source.getName())) {
                     String json = new Gson().toJson(source);
                     String result = siteSourceService.search(json, keyword);
                     return new Gson().fromJson(result, Map.class);
@@ -71,7 +71,7 @@ public class ApiController {
 
             var sources = dataService.getAllSiteSources();
             for (var source : sources) {
-                if (sourceName.isEmpty() || sourceName.equals(source.get("name"))) {
+                if (sourceName.isEmpty() || sourceName.equals(source.getName())) {
                     String json = new Gson().toJson(source);
                     String result = siteSourceService.getDetail(json, url);
                     return new Gson().fromJson(result, Map.class);

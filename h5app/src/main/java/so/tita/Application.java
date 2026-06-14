@@ -1,5 +1,6 @@
 package so.tita;
 
+import org.mybatis.spring.annotation.MapperScan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -12,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 @SpringBootApplication
+@MapperScan("so.tita.mapper")
 public class Application {
 
     private static final Logger log = LoggerFactory.getLogger(Application.class);

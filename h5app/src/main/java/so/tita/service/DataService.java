@@ -1,10 +1,13 @@
 package so.tita.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.google.gson.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import so.tita.entity.*;
+import so.tita.mapper.*;
 
 import java.util.*;
 
@@ -13,90 +16,146 @@ public class DataService {
 
     private static final Logger log = LoggerFactory.getLogger(DataService.class);
 
-    private final JdbcTemplate jdbcTemplate;
+    private final SiteSourceMapper siteSourceMapper;
+    private final HistoryMapper historyMapper;
+    private final FavoriteMapper favoriteMapper;
+    private final LiveChannelMapper liveChannelMapper;
 
-    public DataService(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    public DataService(SiteSourceMapper siteSourceMapper,
+                       HistoryMapper historyMapper,
+                       FavoriteMapper favoriteMapper,
+                       LiveChannelMapper liveChannelMapper) {
+        this.siteSourceMapper = siteSourceMapper;
+        this.historyMapper = historyMapper;
+        this.favoriteMapper = favoriteMapper;
+        this.liveChannelMapper = liveChannelMapper;
     }
+
+    // ---- SiteSource ----
 
     public void saveSiteSource(String json) {
         var obj = JsonParser.parseString(json).getAsJsonObject();
-        String sql = """
-            INSERT OR REPLACE INTO site_source (name, base_url, search_url, search_post_data,
-                rule_result_list, rule_result_cover, result_cover_prefix, rule_result_link,
-                result_link_prefix, rule_result_title, rule_detail_cover, rule_detail_cover_prefix,
-                rule_detail_intro, rule_channel_groups, rule_ep_list, rule_ep_title,
-                rule_ep_link, rule_ep_link_prefix, rule_index1_list, index1_title,
-                rule_index2_list, index2_title, rule_index3_list, index3_title,
-                rule_index4_list, index4_title, rule_index_link, index_link_prefix,
-                rule_index_title, rule_index_cover, index_cover_prefix, rule_index_actor,
-                web_index_url, user_agent, req_type, req_charset, html_charset,
-                serial_number, is_disable)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """;
-        jdbcTemplate.update(sql,
-            getStr(obj, "name"), getStr(obj, "baseUrl"), getStr(obj, "searchUrl"),
-            getStr(obj, "searchPostData"), getStr(obj, "ruleResultList"),
-            getStr(obj, "ruleResultCover"), getStr(obj, "resultCoverPrefix"),
-            getStr(obj, "ruleResultLink"), getStr(obj, "resultLinkPrefix"),
-            getStr(obj, "ruleResultTitle"), getStr(obj, "ruleDetailCover"),
-            getStr(obj, "ruleDetailCoverPrefix"), getStr(obj, "ruleDetailIntro"),
-            getStr(obj, "ruleChannelGroups"), getStr(obj, "ruleEpListM3u8"),
-            getStr(obj, "ruleEpTitle"), getStr(obj, "ruleEpLink"),
-            getStr(obj, "ruleEpLinkPrefix"), getStr(obj, "ruleIndex1List"),
-            getStr(obj, "index1VideoTitle"), getStr(obj, "ruleIndex2List"),
-            getStr(obj, "index2VideoTitle"), getStr(obj, "ruleIndex3List"),
-            getStr(obj, "index3VideoTitle"), getStr(obj, "ruleIndex4List"),
-            getStr(obj, "index4VideoTitle"), getStr(obj, "ruleIndexLink"),
-            getStr(obj, "indexLinkPrefix"), getStr(obj, "ruleIndexTitle"),
-            getStr(obj, "ruleIndexCover"), getStr(obj, "indexCoverPrefix"),
-            getStr(obj, "ruleIndexActor"), getStr(obj, "webIndexUrl"),
-            getStr(obj, "userAgent"), getStrDefault(obj, "reqType", "get"),
-            getStrDefault(obj, "reqCharset", "utf-8"),
-            getStrDefault(obj, "htmlCharset", "utf-8"),
-            getIntDefault(obj, "serialNumber", 1),
-            getBool(obj, "isDisable") ? 1 : 0
-        );
+        SiteSource s = new SiteSource();
+        s.setName(getStr(obj, "name"));
+        s.setBaseUrl(getStr(obj, "baseUrl"));
+        s.setSearchUrl(getStr(obj, "searchUrl"));
+        s.setSearchPostData(getStr(obj, "searchPostData"));
+        s.setRuleResultList(getStr(obj, "ruleResultList"));
+        s.setRuleResultCover(getStr(obj, "ruleResultCover"));
+        s.setResultCoverPrefix(getStr(obj, "resultCoverPrefix"));
+        s.setRuleResultLink(getStr(obj, "ruleResultLink"));
+        s.setResultLinkPrefix(getStr(obj, "resultLinkPrefix"));
+        s.setRuleResultTitle(getStr(obj, "ruleResultTitle"));
+        s.setRuleDetailCover(getStr(obj, "ruleDetailCover"));
+        s.setRuleDetailCoverPrefix(getStr(obj, "ruleDetailCoverPrefix"));
+        s.setRuleDetailIntro(getStr(obj, "ruleDetailIntro"));
+        s.setRuleChannelGroups(getStr(obj, "ruleChannelGroups"));
+        s.setRuleEpList(getStr(obj, "ruleEpListM3u8"));
+        s.setRuleEpTitle(getStr(obj, "ruleEpTitle"));
+        s.setRuleEpLink(getStr(obj, "ruleEpLink"));
+        s.setRuleEpLinkPrefix(getStr(obj, "ruleEpLinkPrefix"));
+        s.setRuleIndex1List(getStr(obj, "ruleIndex1List"));
+        s.setIndex1Title(getStr(obj, "index1VideoTitle"));
+        s.setRuleIndex2List(getStr(obj, "ruleIndex2List"));
+        s.setIndex2Title(getStr(obj, "index2VideoTitle"));
+        s.setRuleIndex3List(getStr(obj, "ruleIndex3List"));
+        s.setIndex3Title(getStr(obj, "index3VideoTitle"));
+        s.setRuleIndex4List(getStr(obj, "ruleIndex4List"));
+        s.setIndex4Title(getStr(obj, "index4VideoTitle"));
+        s.setRuleIndexLink(getStr(obj, "ruleIndexLink"));
+        s.setIndexLinkPrefix(getStr(obj, "indexLinkPrefix"));
+        s.setRuleIndexTitle(getStr(obj, "ruleIndexTitle"));
+        s.setRuleIndexCover(getStr(obj, "ruleIndexCover"));
+        s.setIndexCoverPrefix(getStr(obj, "indexCoverPrefix"));
+        s.setRuleIndexActor(getStr(obj, "ruleIndexActor"));
+        s.setWebIndexUrl(getStr(obj, "webIndexUrl"));
+        s.setUserAgent(getStr(obj, "userAgent"));
+        s.setReqType(getStrDefault(obj, "reqType", "get"));
+        s.setReqCharset(getStrDefault(obj, "reqCharset", "utf-8"));
+        s.setHtmlCharset(getStrDefault(obj, "htmlCharset", "utf-8"));
+        s.setSerialNumber(getIntDefault(obj, "serialNumber", 1));
+        s.setIsDisable(getBool(obj, "isDisable") ? 1 : 0);
+
+        // INSERT OR REPLACE: delete existing by base_url then insert
+        LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SiteSource::getBaseUrl, s.getBaseUrl());
+        SiteSource existing = siteSourceMapper.selectOne(wrapper);
+        if (existing != null) {
+            s.setId(existing.getId());
+            siteSourceMapper.updateById(s);
+        } else {
+            siteSourceMapper.insert(s);
+        }
     }
 
-    public List<Map<String, Object>> getAllSiteSources() {
-        return jdbcTemplate.queryForList("SELECT * FROM site_source ORDER BY serial_number");
+    public List<SiteSource> getAllSiteSources() {
+        return siteSourceMapper.selectList(
+            new LambdaQueryWrapper<SiteSource>().orderByAsc(SiteSource::getSerialNumber));
     }
 
     public void deleteSiteSource(String baseUrl) {
-        jdbcTemplate.update("DELETE FROM site_source WHERE base_url = ?", baseUrl);
+        LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SiteSource::getBaseUrl, baseUrl);
+        siteSourceMapper.delete(wrapper);
     }
+
+    // ---- History ----
 
     public void saveHistory(String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
-        jdbcTemplate.update("""
-            INSERT INTO history (title, cover, source_name, source_url, episode_title, play_url, play_position, duration)
-            VALUES (?,?,?,?,?,?,?,?)
-        """, title, cover, sourceName, sourceUrl, episodeTitle, playUrl, position, duration);
+        History h = new History();
+        h.setTitle(title);
+        h.setCover(cover);
+        h.setSourceName(sourceName);
+        h.setSourceUrl(sourceUrl);
+        h.setEpisodeTitle(episodeTitle);
+        h.setPlayUrl(playUrl);
+        h.setPlayPosition(position);
+        h.setDuration(duration);
+        historyMapper.insert(h);
     }
 
-    public List<Map<String, Object>> getHistory() {
-        return jdbcTemplate.queryForList("SELECT * FROM history ORDER BY created_at DESC LIMIT 100");
+    public List<History> getHistory() {
+        return historyMapper.selectList(
+            new LambdaQueryWrapper<History>()
+                .orderByDesc(History::getCreatedAt)
+                .last("LIMIT 100"));
     }
+
+    // ---- Favorite ----
 
     public void saveFavorite(String title, String cover, String sourceName, String detailUrl) {
-        jdbcTemplate.update("""
-            INSERT OR IGNORE INTO favorite (title, cover, source_name, detail_url) VALUES (?,?,?,?)
-        """, title, cover, sourceName, detailUrl);
+        // INSERT OR IGNORE: check duplicate first
+        LambdaQueryWrapper<Favorite> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Favorite::getDetailUrl, detailUrl);
+        if (favoriteMapper.selectCount(wrapper) == 0) {
+            Favorite f = new Favorite();
+            f.setTitle(title);
+            f.setCover(cover);
+            f.setSourceName(sourceName);
+            f.setDetailUrl(detailUrl);
+            favoriteMapper.insert(f);
+        }
     }
 
-    public List<Map<String, Object>> getFavorites() {
-        return jdbcTemplate.queryForList("SELECT * FROM favorite ORDER BY created_at DESC");
+    public List<Favorite> getFavorites() {
+        return favoriteMapper.selectList(
+            new LambdaQueryWrapper<Favorite>().orderByDesc(Favorite::getCreatedAt));
     }
 
     public void removeFavorite(String detailUrl) {
-        jdbcTemplate.update("DELETE FROM favorite WHERE detail_url = ?", detailUrl);
+        LambdaQueryWrapper<Favorite> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Favorite::getDetailUrl, detailUrl);
+        favoriteMapper.delete(wrapper);
     }
+
+    // ---- LiveChannel ----
 
     public void saveLiveChannels(String json) {
         var arr = JsonParser.parseString(json).getAsJsonArray();
-        jdbcTemplate.update("DELETE FROM live_channel");
+        // Clear existing channels
+        liveChannelMapper.delete(new QueryWrapper<>());
         int order = 0;
         for (var item : arr) {
             if (item.getAsJsonObject().has("groupName")) {
@@ -106,23 +165,28 @@ public class DataService {
                     String name = ch.getAsJsonObject().get("name").getAsString();
                     var urls = ch.getAsJsonObject().getAsJsonArray("urls");
                     for (int i = 0; i < urls.size(); i++) {
-                        jdbcTemplate.update(
-                            "INSERT INTO live_channel (group_name, name, url, sort_order) VALUES (?,?,?,?)",
-                            group, name, urls.get(i).getAsString(), order++
-                        );
+                        LiveChannel lc = new LiveChannel();
+                        lc.setGroupName(group);
+                        lc.setName(name);
+                        lc.setUrl(urls.get(i).getAsString());
+                        lc.setSortOrder(order++);
+                        liveChannelMapper.insert(lc);
                     }
                 }
             }
         }
     }
 
-    public List<Map<String, Object>> getLiveChannels(String group) {
+    public List<LiveChannel> getLiveChannels(String group) {
+        LambdaQueryWrapper<LiveChannel> wrapper = new LambdaQueryWrapper<>();
         if (group != null && !group.isEmpty()) {
-            return jdbcTemplate.queryForList(
-                "SELECT * FROM live_channel WHERE group_name = ? ORDER BY sort_order", group);
+            wrapper.eq(LiveChannel::getGroupName, group);
         }
-        return jdbcTemplate.queryForList("SELECT * FROM live_channel ORDER BY sort_order");
+        wrapper.orderByAsc(LiveChannel::getSortOrder);
+        return liveChannelMapper.selectList(wrapper);
     }
+
+    // ---- JSON helpers ----
 
     private String getStr(JsonObject obj, String key) {
         return obj.has(key) && !obj.get(key).isJsonNull() && !obj.get(key).getAsString().isEmpty()
