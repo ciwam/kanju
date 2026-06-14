@@ -317,12 +317,16 @@ public class SiteSourceService {
                 channel.addProperty("name", sourceNames[i].trim());
 
                 var episodes = new JsonArray();
-                String[] eps = sourceUrls[i].split("\\$");
-                // Even indices: titles, odd indices: URLs
-                for (int j = 0; j + 1 < eps.length; j += 2) {
+                // MacCMS format: "第01集$url1#第02集$url2#第03集$url3"
+                // # separates episodes, $ separates title from URL within each episode
+                String[] epItems = sourceUrls[i].split("#");
+                for (String epItem : epItems) {
+                    if (epItem.isEmpty()) continue;
+                    String[] parts = epItem.split("\\$", 2);
+                    if (parts.length < 2) continue;
                     var episode = new JsonObject();
-                    episode.addProperty("title", eps[j].trim());
-                    String epUrl = eps[j + 1].trim();
+                    episode.addProperty("title", parts[0].trim());
+                    String epUrl = parts[1].trim();
                     if (!epUrl.startsWith("http")) {
                         epUrl = resolveUrl(url, baseUrl, epUrl);
                     }
