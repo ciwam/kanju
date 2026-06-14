@@ -1,6 +1,7 @@
 package so.tita.controller;
 
 import com.google.gson.*;
+import org.jsoup.Jsoup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
@@ -316,16 +317,18 @@ public class ApiController {
             String intro = "";
             try {
                 String pageUrl = "https://movie.douban.com/subject/" + id + "/";
-                var pageConn = new java.net.URL(pageUrl).openConnection();
-                pageConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                pageConn.setRequestProperty("Referer", "https://movie.douban.com/");
-                pageConn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-                pageConn.setConnectTimeout(5000);
-                pageConn.setReadTimeout(5000);
-                String html = new String(pageConn.getInputStream().readAllBytes(), "UTF-8");
-                // Try <span property="v:summary"> first, then <div class="related-info">, then meta[property="og:description"]
+                var doc = Jsoup.connect(pageUrl)
+                    .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                    .referrer("https://movie.douban.com/")
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+                    .timeout(8000)
+                    .followRedirects(true)
+                    .get();
+                String html = doc.html();
+                // Try <span property="v:summary"> first
                 java.util.regex.Pattern p = java.util.regex.Pattern.compile(
-                    "<span[^>]+property=\"v:summary\"[^>]*>([\\s\\S]*?)</span>",
+                    "<span[^>]+property="v:summary"[^>]*>([\s\S]*?)</span>",
                     java.util.regex.Pattern.CASE_INSENSITIVE
                 );
                 var m = p.matcher(html);
@@ -333,15 +336,28 @@ public class ApiController {
                     intro = m.group(1).replaceAll("<[^>]+>", "").trim();
                 }
                 if (intro.isEmpty()) {
+                    // Fallback: meta[property="og:description"]
                     p = java.util.regex.Pattern.compile(
-                        "<meta[^>]+property=\"og:description\"[^>]+content=\"([^\"]+)\"",
+                        "<meta[^>]+property="og:description"[^>]+content="([^"]+)"",
+                        java.util.regex.Pattern.CASE_INSENSITIVE
+                    );
+                    m = p.matcher(html);
+                    if (m.find()) intro = m.group(1).trim();
+                }
+                if (intro.isEmpty()) {
+                    // Fallback: JSON-LD description
+                    p = java.util.regex.Pattern.compile(
+                        ""description"\s*:\s*"([^"]+)"",
                         java.util.regex.Pattern.CASE_INSENSITIVE
                     );
                     m = p.matcher(html);
                     if (m.find()) intro = m.group(1).trim();
                 }
                 // Clean up whitespace
-                intro = intro.replaceAll("\\s+", " ").trim();
+                intro = intro.replaceAll("\s+", " ").trim();
+                if (!intro.isEmpty()) {
+                    log.info("Douban intro fetched for subject {} ", id);
+                }
             } catch (Exception ignored) {
                 // Intro fetching is best-effort
             }

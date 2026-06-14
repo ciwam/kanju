@@ -93,10 +93,10 @@
           <span class="genre-pill" v-for="g in data.genres" :key="g">{{ g }}</span>
         </div>
 
-        <!-- Intro -->
-        <div class="intro-section" v-if="data.intro">
+        <!-- Intro (Douban → site source fallback) -->
+        <div class="intro-section" v-if="displayIntro">
           <h3 class="section-title">剧情简介</h3>
-          <p class="intro-text">{{ data.intro }}</p>
+          <p class="intro-text">{{ displayIntro }}</p>
         </div>
 
         <!-- Search Results for Playback (episodes/channels) -->
@@ -134,10 +134,6 @@
                 </button>
               </div>
             </div>
-            <!-- If detail has an intro from site source, show it -->
-            <div class="site-intro" v-if="detailData.intro && detailData.intro !== data.intro">
-              <p>{{ detailData.intro }}</p>
-            </div>
           </div>
         </template>
 
@@ -174,6 +170,11 @@ const detailData = ref(null)
 const starPercent = computed(() => {
   const r = parseFloat(data.value?.rating || 0)
   return (r / 10 * 100) + '%'
+})
+
+// Intro: try Douban first, fall back to site source detail
+const displayIntro = computed(() => {
+  return data.value?.intro || detailData.value?.intro || ''
 })
 
 onMounted(async () => {
@@ -599,17 +600,6 @@ async function addFavorite() {
 }
 .ep-btn:active {
   transform: scale(0.96);
-}
-
-.site-intro {
-  margin-top: 12px;
-  padding: 14px 18px;
-  background: var(--card);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text2);
 }
 
 .no-source-tip {
