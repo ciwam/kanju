@@ -68,7 +68,7 @@ do_deploy() {
     REMOTE_JAR_EXISTS=$($SSH_CMD "test -f ${REMOTE_DIR}/${JAR_NAME} && echo 'yes' || echo 'no'" || true)
     if [ "$REMOTE_JAR_EXISTS" = "yes" ]; then
         echo ">>> 备份远程 jar 到 ${REMOTE_TMP}/${BACKUP_NAME} ..."
-        $SSH_CMD "cp ${REMOTE_DIR}/${JAR_NAME} ${REMOTE_TMP}/${BACKUP_NAME}"
+        $SSH_CMD "mkdir -p ${REMOTE_TMP} && cp ${REMOTE_DIR}/${JAR_NAME} ${REMOTE_TMP}/${BACKUP_NAME}"
     else
         echo ">>> 远程 jar 不存在，跳过备份"
     fi
