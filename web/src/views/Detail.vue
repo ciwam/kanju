@@ -502,12 +502,41 @@ async function toggleFavorite() {
   }
   .detail-player {
     width: 100%;
+    aspect-ratio: 16/9;
+    border-radius: var(--radius);
   }
   .sk-layout {
     flex-direction: column;
   }
   .sk-player {
     width: 100%;
+  }
+  /* Mobile info adjustments */
+  .new-detail {
+    padding: 12px;
+  }
+  .di-title {
+    font-size: 18px;
+    margin-top: 12px;
+  }
+  .di-meta {
+    gap: 6px;
+  }
+  .detail-info {
+    padding: 0;
+  }
+  .detail-episodes {
+    margin-bottom: 24px;
+  }
+  .ep-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  .channel-block {
+    margin-bottom: 12px;
+  }
+  .error-box {
+    padding: 60px 20px;
   }
 }
 </style>

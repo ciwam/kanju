@@ -440,4 +440,28 @@ function openDouban(item) {
   background: var(--border);
   animation: bili-pulse 1.5s ease-in-out infinite;
 }
+
+/* ===== Mobile Adjustments ===== */
+@media (max-width: 768px) {
+  .category-bar-wrap {
+    top: 0;
+    padding: 8px 0 6px;
+  }
+  .cat-pill {
+    padding: 5px 14px;
+    font-size: 13px;
+  }
+  .sec-title {
+    font-size: 16px;
+  }
+  .card-info {
+    padding: 6px 8px 8px;
+  }
+  .card-title {
+    font-size: 12px;
+  }
+  .load-more-area {
+    padding: 16px 0 20px;
+  }
+}
 </style>

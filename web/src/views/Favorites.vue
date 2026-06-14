@@ -75,4 +75,19 @@ function proxyCover(url) {
 .history-info { flex: 1; }
 .history-title { font-size: 14px; font-weight: 500; }
 .history-ep { font-size: 12px; color: var(--text2); margin-top: 4px; }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .history-item {
+    padding: 8px;
+    margin-bottom: 6px;
+  }
+  .history-item img {
+    width: 50px;
+    height: 68px;
+  }
+  .history-title {
+    font-size: 13px;
+  }
+}
 </style>

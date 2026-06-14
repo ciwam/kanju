@@ -167,4 +167,19 @@ async function delSource(s) {
   cursor: pointer;
 }
 .btn-del { background: #c0392b; color: white; }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .source-actions button {
+    padding: 8px;
+    font-size: 13px;
+  }
+  .source-item {
+    padding: 10px;
+    margin-bottom: 6px;
+  }
+  .source-name {
+    font-size: 14px;
+  }
+}
 </style>

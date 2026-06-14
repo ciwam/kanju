@@ -160,4 +160,11 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
 }
+
+/* Mobile - full screen safe area */
+@media (max-width: 768px) {
+  .player-page {
+    padding-top: var(--safe-bottom);
+  }
+}
 </style>

@@ -46,6 +46,13 @@ function onError(e) {
 .video-card.md { width: 140px; }
 .video-card.sm { width: 110px; }
 
+/* Responsive: auto width when inside a grid */
+@media (max-width: 768px) {
+  .video-card {
+    width: 100% !important;
+  }
+}
+
 .cover {
   position: relative;
   width: 100%;

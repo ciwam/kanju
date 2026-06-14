@@ -95,4 +95,22 @@ function playLive(ch) {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 8px;
 }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .group-tabs {
+    padding: 8px 0 6px;
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 10;
+    margin: 0 -12px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .live-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+}
 </style>

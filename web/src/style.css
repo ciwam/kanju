@@ -22,6 +22,16 @@
   --header-h: 56px;
   --max-w: 1200px;
   --rating-color: #f5ba44;
+  --bottom-nav-h: 58px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Mobile variables */
+@media (max-width: 768px) {
+  :root {
+    --header-h: 50px;
+    --bottom-nav-h: 54px;
+  }
 }
 
 [data-theme="dark"] {
@@ -61,13 +71,27 @@ body {
 .main {
   flex: 1;
   padding-top: var(--header-h);
+  padding-bottom: 0;
   overflow-y: auto;
+}
+
+/* Bottom nav padding on mobile */
+@media (max-width: 768px) {
+  .main {
+    padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom));
+  }
 }
 
 .page {
   max-width: var(--max-w);
   margin: 0 auto;
   padding: 16px;
+}
+
+@media (max-width: 768px) {
+  .page {
+    padding: 12px 12px 20px;
+  }
 }
 
 .empty-tip {
@@ -162,4 +186,109 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text3);
+}
+
+/* Hide scrollbar on mobile (keep function) */
+@media (max-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+}
+
+/* ===== Bottom Navigation (Mobile) ===== */
+.bottom-nav {
+  display: none;
+}
+@media (max-width: 768px) {
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 200;
+    height: calc(var(--bottom-nav-h) + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
+    background: var(--bg2);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -1px 6px rgba(0,0,0,0.06);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .bottom-nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    width: 100%;
+    height: var(--bottom-nav-h);
+  }
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex: 1;
+    height: 100%;
+    color: var(--text2);
+    text-decoration: none;
+    transition: color 0.2s;
+    -webkit-tap-highlight-color: transparent;
+    position: relative;
+  }
+  .nav-item svg {
+    width: 22px;
+    height: 22px;
+  }
+  .nav-item span {
+    font-size: 10px;
+    line-height: 1.2;
+    font-weight: 500;
+  }
+  .nav-item.active {
+    color: var(--accent);
+  }
+  .nav-item.active::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+}
+
+/* ===== Mobile Touch Optimizations ===== */
+@media (max-width: 768px) {
+  .cat-pill,
+  .group-tab,
+  .ep-btn,
+  .action-btn,
+  .source-btns button,
+  .source-actions button,
+  .search-box button,
+  .welcome-btn,
+  .back-btn,
+  .dm-fav,
+  .btn-toggle,
+  .btn-del,
+  .btn-cancel,
+  .btn-confirm {
+    min-height: 40px;
+  }
+
+  .category-bar,
+  .group-tabs,
+  .episode-grid,
+  .ep-grid {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  body {
+    -webkit-text-size-adjust: 100%;
+  }
 }

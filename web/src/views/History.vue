@@ -202,4 +202,21 @@ function proxyCover(url) {
   font-size: 11px;
   color: var(--text2);
 }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .history-item {
+    padding: 10px;
+    margin-bottom: 8px;
+  }
+  .hi-cover {
+    width: 64px;
+  }
+  .hi-title {
+    font-size: 14px;
+  }
+  .hi-meta {
+    font-size: 11px;
+  }
+}
 </style>

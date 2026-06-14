@@ -581,5 +581,39 @@ async function toggleFavorite() {
   .sk-top {
     flex-wrap: wrap;
   }
+  /* Mobile enhancements */
+  .subject-detail {
+    padding: 12px;
+  }
+  .dt-title {
+    font-size: 20px;
+  }
+  .dm-poster {
+    width: 100px;
+    margin-bottom: 8px;
+  }
+  .dm-rating-num {
+    font-size: 28px;
+  }
+  .dm-star {
+    font-size: 18px;
+  }
+  .dm-meta {
+    font-size: 13px;
+  }
+  .detail-intro {
+    padding: 12px 16px;
+    margin-bottom: 20px;
+  }
+  .detail-episodes {
+    margin-bottom: 24px;
+  }
+  .ep-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  .sk-cover {
+    width: 120px;
+  }
 }
 </style>

@@ -98,4 +98,24 @@ function openDetail(item) {
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 12px;
 }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .search-box {
+    padding: 6px 0;
+    top: 0;
+  }
+  .search-box input {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .search-box button {
+    padding: 8px 16px;
+    font-size: 14px;
+  }
+  .video-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+}
 </style>

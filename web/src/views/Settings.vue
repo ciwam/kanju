@@ -138,4 +138,22 @@ async function toggleSource(s) {
 }
 .btn-toggle { background: var(--accent); color: #fff; }
 .btn-toggle.disabled { background: var(--accent2); color: #fff; }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .settings-page {
+    padding: 12px;
+  }
+  .tab-item {
+    padding: 8px 16px;
+    font-size: 14px;
+  }
+  .source-item {
+    padding: 10px;
+    margin-bottom: 6px;
+  }
+  .source-name {
+    font-size: 14px;
+  }
+}
 </style>
