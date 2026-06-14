@@ -8,11 +8,29 @@
         class="history-item"
         @click="play(h)"
       >
-        <img v-if="h.cover" :src="h.cover" @error="e => e.target.style.display='none'" />
-        <div class="history-info">
-          <div class="history-title">{{ h.title }}</div>
-          <div class="history-ep">{{ h.episode_title }}</div>
-          <div class="history-time">{{ formatTime(h.created_at) }}</div>
+        <div class="hi-cover">
+          <img v-if="h.cover" :src="h.cover" @error="e => e.target.style.display='none'" />
+          <div v-else class="hi-cover-ph">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
+              <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
+            </svg>
+          </div>
+        </div>
+        <div class="hi-info">
+          <div class="hi-title">{{ h.title }}</div>
+          <div class="hi-meta" v-if="h.episodeTitle || h.duration">
+            <span class="hi-ep" v-if="h.episodeTitle">{{ h.episodeTitle }}</span>
+            <span class="hi-progress" v-if="h.duration && h.duration > 0">
+              <span class="hi-pos">{{ formatTimePos(h.playPosition) }}</span>
+              <span class="hi-sep">/</span>
+              <span class="hi-dur">{{ formatTimePos(h.duration) }}</span>
+              <span class="hi-pct">{{ calcPercent(h.playPosition, h.duration) }}</span>
+            </span>
+          </div>
+          <div class="hi-bar" v-if="h.duration && h.duration > 0">
+            <span class="hi-bar-fill" :style="{ width: calcPercent(h.playPosition, h.duration) }"></span>
+          </div>
+          <div class="hi-time">{{ formatAgo(h.created_at) || formatAgo(h.createdAt) }}</div>
         </div>
       </div>
     </template>
@@ -41,13 +59,32 @@ onMounted(async () => {
 function play(h) {
   router.push({
     name: 'Player',
-    query: { url: h.play_url, title: h.episode_title, videoTitle: h.title, sourceUrl: h.source_url }
+    query: { url: h.play_url || h.playUrl, title: h.episode_title || h.episodeTitle, videoTitle: h.title, sourceUrl: h.source_url || h.sourceUrl }
   })
 }
 
-function formatTime(ts) {
+function formatTimePos(seconds) {
+  if (!seconds && seconds !== 0) return ''
+  const s = Math.floor(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+  }
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
+
+function calcPercent(pos, dur) {
+  if (!dur || dur <= 0 || !pos) return '0%'
+  const pct = Math.min(100, Math.round(pos / dur * 100))
+  return pct + '%'
+}
+
+function formatAgo(ts) {
   if (!ts) return ''
   const d = new Date(ts)
+  if (isNaN(d.getTime())) return ''
   const diff = Date.now() - d
   if (diff < 60000) return '刚刚'
   if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前'
@@ -59,22 +96,97 @@ function formatTime(ts) {
 <style scoped>
 .history-item {
   display: flex;
-  gap: 10px;
-  padding: 10px;
-  margin-bottom: 8px;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
   background: var(--card);
-  border-radius: 8px;
+  border-radius: var(--radius);
   cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
 }
-.history-item img {
-  width: 60px;
-  height: 80px;
-  object-fit: cover;
-  border-radius: 4px;
+.history-item:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+}
+.hi-cover {
+  width: 80px;
+  flex-shrink: 0;
+  aspect-ratio: 2/3;
+  border-radius: 6px;
+  overflow: hidden;
   background: var(--bg3);
 }
-.history-info { flex: 1; }
-.history-title { font-size: 14px; font-weight: 500; }
-.history-ep { font-size: 12px; color: var(--text2); margin-top: 4px; }
-.history-time { font-size: 11px; color: var(--text2); margin-top: 8px; }
+.hi-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hi-cover-ph {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg3);
+}
+.hi-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.hi-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hi-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.hi-ep {
+  color: var(--accent);
+  font-weight: 500;
+}
+.hi-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text2);
+}
+.hi-pos { color: var(--text); font-variant-numeric: tabular-nums; }
+.hi-sep { opacity: 0.4; }
+.hi-dur { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.hi-pct {
+  font-size: 11px;
+  color: var(--accent);
+  margin-left: 4px;
+}
+.hi-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg3);
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+.hi-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.3s;
+}
+.hi-time {
+  font-size: 11px;
+  color: var(--text2);
+}
 </style>
