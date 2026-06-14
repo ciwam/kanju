@@ -43,7 +43,12 @@ preflight() {
 do_build() {
     local mode="$1"
     echo ">>> 构建项目 (${mode}) ..."
-    ./build.sh "build-${mode}"
+    if [ "$mode" = "release" ]; then
+        ./build.sh build
+    else
+        ./build.sh frontend
+        ./build.sh jar
+    fi
 }
 
 do_deploy() {
