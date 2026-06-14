@@ -13,11 +13,6 @@
 
     <!-- Tab: 站源 -->
     <div v-if="activeTab === 'sources'" class="tab-content">
-      <div class="source-actions">
-        <button class="btn-import" @click="showImport">导入站源</button>
-        <button class="btn-export" @click="exportSources">导出站源</button>
-      </div>
-
       <div v-if="loading" class="loading">加载中...</div>
       <template v-else>
         <div
@@ -33,23 +28,8 @@
             <button class="btn-del" @click="delSource(s)">删除</button>
           </div>
         </div>
-        <div v-if="!sources.length" class="empty-tip">暂无站源，请导入站源JSON</div>
+        <div v-if="!sources.length" class="empty-tip">暂无站源</div>
       </template>
-
-      <!-- Import Modal -->
-      <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
-        <div class="modal">
-          <h3>导入站源</h3>
-          <textarea
-            v-model="importJson"
-            placeholder='粘贴站源JSON数据...&#10;&#10;支持格式:&#10;1. 单个站源对象 {...}&#10;2. 站源数组 [{...}, {...}]'
-          ></textarea>
-          <div class="modal-buttons">
-            <button class="btn-cancel" @click="showModal = false">取消</button>
-            <button class="btn-confirm" @click="doImport">导入</button>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -65,8 +45,6 @@ const activeTab = ref('sources')
 
 const sources = ref([])
 const loading = ref(false)
-const showModal = ref(false)
-const importJson = ref('')
 
 onMounted(async () => {
   loading.value = true
@@ -76,38 +54,6 @@ onMounted(async () => {
   } catch {}
   loading.value = false
 })
-
-function showImport() {
-  importJson.value = ''
-  showModal.value = true
-}
-
-async function doImport() {
-  if (!importJson.value.trim()) return
-  try {
-    let list = JSON.parse(importJson.value)
-    if (!Array.isArray(list)) list = [list]
-    await api.batchSaveSources(list)
-    showModal.value = false
-    alert(`成功导入 ${list.length} 个站源`)
-    const data = await api.getSources()
-    sources.value = data.isSuccess ? (data.data || []) : []
-  } catch (e) {
-    alert('导入失败: ' + e.message)
-  }
-}
-
-function exportSources() {
-  if (!sources.value.length) {
-    alert('暂无站源可导出')
-    return
-  }
-  const blob = new Blob([JSON.stringify(sources.value, null, 2)], { type: 'application/json' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `tita_sources_${Date.now()}.json`
-  a.click()
-}
 
 async function delSource(s) {
   if (!confirm('确定删除该站源？')) return
@@ -151,33 +97,6 @@ async function delSource(s) {
   border-bottom-color: var(--accent);
 }
 
-/* Source actions */
-.source-actions {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.source-actions button {
-  flex: 1;
-  padding: 10px 16px;
-  border-radius: 8px;
-  border: none;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-.source-actions button:hover {
-  opacity: 0.85;
-}
-.btn-import {
-  background: var(--accent);
-  color: #fff;
-}
-.btn-export {
-  background: var(--accent2);
-  color: #fff;
-}
 .source-item {
   display: flex;
   align-items: center;
