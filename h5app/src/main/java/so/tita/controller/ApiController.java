@@ -91,16 +91,86 @@ public class ApiController {
         try {
             String url = body.get("url");
             String sourceName = body.getOrDefault("sourceName", "");
+            String title = body.getOrDefault("title", "");
 
             var sources = dataService.getAllSiteSources();
+
+            // If sourceName is specified, query only that specific source
+            if (!sourceName.isEmpty()) {
+                for (var source : sources) {
+                    if (sourceName.equals(source.getName())) {
+                        String json = gson.toJson(source);
+                        String result = siteSourceService.getDetail(json, url);
+                        return gson.fromJson(result, Map.class);
+                    }
+                }
+                return Map.of("isSuccess", false, "errorMsg", "站源未找到");
+            }
+
+            // Aggregate channels from ALL sources
+            List<Map<String, Object>> allChannels = new ArrayList<>();
+            String cover = "";
+            String intro = "";
+            boolean anySuccess = false;
+
             for (var source : sources) {
-                if (sourceName.isEmpty() || sourceName.equals(source.getName())) {
-                    String json = gson.toJson(source);
-                    String result = siteSourceService.getDetail(json, url);
-                    return gson.fromJson(result, Map.class);
+                try {
+                    String sourceJson = gson.toJson(source);
+                    // Try the URL directly first (covers the source that produced this URL)
+                    String detailResult = siteSourceService.getDetail(sourceJson, url);
+                    var detailResp = gson.fromJson(detailResult, Map.class);
+
+                    if (isSuccessWithData(detailResp)) {
+                        if (detailResp.containsKey("channels")) {
+                            @SuppressWarnings("unchecked")
+                            List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
+                            allChannels.addAll(channels);
+                            anySuccess = true;
+                        }
+                        if (cover.isEmpty() && detailResp.containsKey("cover")) {
+                            cover = String.valueOf(detailResp.get("cover"));
+                        }
+                        if (intro.isEmpty() && detailResp.containsKey("intro")) {
+                            intro = String.valueOf(detailResp.get("intro"));
+                        }
+                    } else if (!title.isEmpty() && "json_api".equals(source.getSourceType())) {
+                        // For json_api sources that didn't match the URL,
+                        // search by title to find this source's vod_id
+                        String searchResult = siteSourceService.search(sourceJson, title);
+                        var searchResp = JsonParser.parseString(searchResult).getAsJsonObject();
+                        if (searchResp.has("data") && !searchResp.getAsJsonArray("data").isEmpty()) {
+                            String firstUrl = searchResp.getAsJsonArray("data").get(0).getAsJsonObject().get("url").getAsString();
+                            String srcDetail = siteSourceService.getDetail(sourceJson, firstUrl);
+                            var srcResp = gson.fromJson(srcDetail, Map.class);
+                            if (srcResp.containsKey("channels")) {
+                                @SuppressWarnings("unchecked")
+                                List<Map<String, Object>> channels = (List<Map<String, Object>>) srcResp.get("channels");
+                                // Tag each channel with the source name for display
+                                for (var ch : channels) {
+                                    ch.put("_sourceName", source.getName());
+                                }
+                                allChannels.addAll(channels);
+                                anySuccess = true;
+                            }
+                            if (cover.isEmpty() && srcResp.containsKey("cover")) {
+                                cover = String.valueOf(srcResp.get("cover"));
+                            }
+                            if (intro.isEmpty() && srcResp.containsKey("intro")) {
+                                intro = String.valueOf(srcResp.get("intro"));
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Source failed, skip
                 }
             }
-            return Map.of("isSuccess", false, "errorMsg", "站源未找到");
+
+            Map<String, Object> merged = new LinkedHashMap<>();
+            merged.put("isSuccess", anySuccess);
+            if (!cover.isEmpty()) merged.put("cover", cover);
+            if (!intro.isEmpty()) merged.put("intro", intro);
+            merged.put("channels", allChannels);
+            return merged;
         } catch (Exception e) {
             return Map.of("isSuccess", false, "errorMsg", e.getMessage());
         }
@@ -252,6 +322,12 @@ public class ApiController {
 
     private String getStr(JsonObject obj, String key) {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
+
+    private boolean isSuccessWithData(Map<String, Object> resp) {
+        return resp != null && Boolean.TRUE.equals(resp.get("isSuccess"))
+            && resp.containsKey("channels") && resp.get("channels") instanceof List
+            && !((List<?>) resp.get("channels")).isEmpty();
     }
 
     @GetMapping("/douban/subject")

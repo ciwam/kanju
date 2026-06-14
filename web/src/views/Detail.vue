@@ -159,7 +159,7 @@ onMounted(async () => {
 
   loading.value = true
   try {
-    const data = await api.getDetail(url)
+    const data = await api.getDetail(url, '', title.value)
     if (data.isSuccess) {
       detail.value = data
     } else {

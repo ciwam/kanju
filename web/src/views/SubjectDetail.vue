@@ -229,7 +229,7 @@ async function searchSources() {
     if (res.isSuccess && res.data && res.data.length) {
       // Take the first result and get its detail (channels + episodes)
       const first = res.data[0]
-      const detailRes = await api.getDetail(first.url, first.sourceName || '')
+      const detailRes = await api.getDetail(first.url, first.sourceName || '', title)
       if (detailRes.isSuccess) {
         detailData.value = detailRes
       }

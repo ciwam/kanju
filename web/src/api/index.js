@@ -26,10 +26,10 @@ export const api = {
     });
   },
 
-  getDetail(url, sourceName = '') {
+  getDetail(url, sourceName = '', title = '') {
     return request('/detail', {
       method: 'POST',
-      body: JSON.stringify({ url, sourceName })
+      body: JSON.stringify({ url, sourceName, title })
     });
   },
 
