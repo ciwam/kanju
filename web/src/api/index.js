@@ -1,4 +1,5 @@
 const API_BASE = '/api';
+const DOUBAN_API = 'https://movie.douban.com/j';
 
 async function request(url, options = {}) {
   const resp = await fetch(`${API_BASE}${url}`, {
@@ -6,6 +7,15 @@ async function request(url, options = {}) {
     ...options
   });
   return resp.json();
+}
+
+async function fetchDouban(url) {
+  try {
+    const resp = await fetch(url);
+    return await resp.json();
+  } catch {
+    return { subjects: [] };
+  }
 }
 
 export const api = {
@@ -87,5 +97,9 @@ export const api = {
   getLiveChannels(group) {
     const query = group ? `?group=${encodeURIComponent(group)}` : '';
     return request(`/live${query}`);
+  },
+
+  getDouban(type, tag, limit = 20, start = 0) {
+    return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`);
   }
 };

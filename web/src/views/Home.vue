@@ -46,11 +46,12 @@
               v-for="(item, i) in tvList"
               :key="'tv' + i"
               class="grid-card"
-              @click="openDetail(item)"
+              @click="openDouban(item)"
             >
               <div class="grid-cover">
                 <img v-if="item.cover" :src="item.cover" loading="lazy" @error="e => e.target.style.display='none'" />
                 <span v-else class="no-cvr">暂无封面</span>
+                <span v-if="item.rate" class="grid-rate">{{ item.rate }}</span>
               </div>
               <div class="grid-title">{{ item.title }}</div>
             </div>
@@ -146,18 +147,23 @@ onActivated(() => { if (!initialLoading.value) loadAll() })
 async function loadAll() {
   initialLoading.value = true
   await Promise.allSettled([
-    loadSection('tv', tvList, '热门电视剧'),
-    loadSection('movie', movieList, '热门电影'),
-    loadSection('anime', animeList, '热门动漫')
+    loadDouban('tv', '热门', tvList),
+    loadDouban('movie', '热门', movieList),
+    loadDouban('tv', '日本动画', animeList)
   ])
   initialLoading.value = false
 }
 
-async function loadSection(key, listRef, keyword) {
+async function loadDouban(type, tag, listRef) {
   try {
-    const data = await api.search(keyword)
-    if (data.isSuccess) {
-      listRef.value = (data.data || []).slice(0, 8)
+    const data = await api.getDouban(type, tag, 8)
+    if (data.isSuccess && data.data) {
+      listRef.value = data.data.map(item => ({
+        title: item.title,
+        cover: item.cover,
+        url: item.url,
+        rate: item.rate
+      }))
     }
   } catch { /* silent */ }
 }
@@ -167,6 +173,11 @@ function openDetail(item) {
     name: 'Detail',
     query: { url: item.url || item.detail_url, title: item.title }
   })
+}
+
+function openDouban(item) {
+  // Ratel link opens in new window — douban is for reference only
+  window.open(item.url, '_blank')
 }
 </script>
 
@@ -256,6 +267,7 @@ function openDetail(item) {
 }
 
 .grid-cover {
+  position: relative;
   width: 100%;
   aspect-ratio: 2/3;
   border-radius: 8px;
@@ -273,6 +285,17 @@ function openDetail(item) {
 .no-cvr {
   font-size: 12px;
   color: var(--text2);
+}
+.grid-rate {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0,0,0,0.65);
+  color: #ffc107;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .grid-title {

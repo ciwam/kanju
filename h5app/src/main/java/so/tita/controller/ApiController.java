@@ -215,4 +215,39 @@ public class ApiController {
         var channels = dataService.getLiveChannels(group);
         return Map.of("isSuccess", true, "data", channels);
     }
+
+    @GetMapping("/douban")
+    public Map<String, Object> douban(@RequestParam String type, @RequestParam String tag,
+                                      @RequestParam(defaultValue = "20") int limit,
+                                      @RequestParam(defaultValue = "0") int start) {
+        try {
+            String url = "https://movie.douban.com/j/search_subjects?type=" + type
+                + "&tag=" + java.net.URLEncoder.encode(tag, "UTF-8")
+                + "&page_limit=" + limit + "&page_start=" + start;
+            var conn = new java.net.URL(url).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            String json = new String(conn.getInputStream().readAllBytes(), "UTF-8");
+            var obj = JsonParser.parseString(json).getAsJsonObject();
+            var arr = obj.getAsJsonArray("subjects");
+            List<Map<String, Object>> list = new ArrayList<>();
+            for (var item : arr) {
+                var v = item.getAsJsonObject();
+                Map<String, Object> m = new HashMap<>();
+                m.put("title", getStr(v, "title"));
+                m.put("cover", getStr(v, "cover"));
+                m.put("url", getStr(v, "url"));
+                m.put("rate", getStr(v, "rate"));
+                list.add(m);
+            }
+            return Map.of("isSuccess", true, "data", list);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    private String getStr(JsonObject obj, String key) {
+        return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
 }
