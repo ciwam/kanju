@@ -107,11 +107,15 @@ public class DataService {
     public void saveHistory(String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
-        // Upsert: find existing by sourceUrl + episodeTitle
+        // Upsert: find latest existing by sourceUrl + episodeTitle
+        // Use selectList + LIMIT 1 to avoid TooManyResultsException from duplicates
         LambdaQueryWrapper<History> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(History::getSourceUrl, sourceUrl);
-        wrapper.eq(History::getEpisodeTitle, episodeTitle);
-        History existing = historyMapper.selectOne(wrapper);
+        wrapper.eq(History::getSourceUrl, sourceUrl)
+               .eq(History::getEpisodeTitle, episodeTitle)
+               .orderByDesc(History::getCreatedAt)
+               .last("LIMIT 1");
+        List<History> existingList = historyMapper.selectList(wrapper);
+        History existing = existingList.isEmpty() ? null : existingList.get(0);
 
         if (existing != null) {
             existing.setTitle(title);
