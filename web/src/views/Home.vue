@@ -35,84 +35,33 @@
         >{{ cat.label }}</span>
       </div>
 
-      <!-- Content area -->
-      <template v-if="activeCat === 'all' || activeCat === 'tv'">
-        <section class="section-block" v-if="tvList.length">
-          <div class="sec-header">
-            <h2 class="sec-title">热门电视剧</h2>
-          </div>
-          <div class="grid-4">
-            <div
-              v-for="(item, i) in tvList"
-              :key="'tv' + i"
-              class="grid-card"
-              @click="openDouban(item)"
-            >
-              <div class="grid-cover">
-                <img v-if="item.cover" :src="item.cover" loading="lazy" @error="e => e.target.style.display='none'" />
-                <span v-else class="no-cvr">暂无封面</span>
-                <span v-if="item.rate" class="grid-rate">{{ item.rate }}</span>
-              </div>
-              <div class="grid-title">{{ item.title }}</div>
+      <!-- Content area: single grid for active category -->
+      <section class="section-block" v-if="items.length">
+        <div class="sec-header">
+          <h2 class="sec-title">{{ currentCat.label }}</h2>
+        </div>
+        <div class="grid-4">
+          <div
+            v-for="(item, i) in items"
+            :key="i"
+            class="grid-card"
+            @click="openDouban(item)"
+          >
+            <div class="grid-cover">
+              <img v-if="item.cover" :src="item.cover" loading="lazy" @error="e => e.target.style.display='none'" />
+              <span v-else class="no-cvr">暂无封面</span>
+              <span v-if="item.rate" class="grid-rate">{{ item.rate }}</span>
             </div>
+            <div class="grid-title">{{ item.title }}</div>
           </div>
-        </section>
-      </template>
-
-      <template v-if="activeCat === 'all' || activeCat === 'movie'">
-        <section class="section-block" v-if="movieList.length">
-          <div class="sec-header">
-            <h2 class="sec-title">热门电影</h2>
-          </div>
-          <div class="grid-4">
-            <div
-              v-for="(item, i) in movieList"
-              :key="'mv' + i"
-              class="grid-card"
-              @click="openDetail(item)"
-            >
-              <div class="grid-cover">
-                <img v-if="item.cover" :src="item.cover" loading="lazy" @error="e => e.target.style.display='none'" />
-                <span v-else class="no-cvr">暂无封面</span>
-              </div>
-              <div class="grid-title">{{ item.title }}</div>
-            </div>
-          </div>
-        </section>
-      </template>
-
-      <template v-if="activeCat === 'all' || activeCat === 'anime'">
-        <section class="section-block" v-if="animeList.length">
-          <div class="sec-header">
-            <h2 class="sec-title">热门动漫</h2>
-          </div>
-          <div class="grid-4">
-            <div
-              v-for="(item, i) in animeList"
-              :key="'an' + i"
-              class="grid-card"
-              @click="openDetail(item)"
-            >
-              <div class="grid-cover">
-                <img v-if="item.cover" :src="item.cover" loading="lazy" @error="e => e.target.style.display='none'" />
-                <span v-else class="no-cvr">暂无封面</span>
-              </div>
-              <div class="grid-title">{{ item.title }}</div>
-            </div>
-          </div>
-        </section>
-      </template>
-
-      <!-- Empty section hint -->
-      <div v-if="!allEmpty && !tvList.length && !movieList.length && !animeList.length" class="empty-tip">
-        内容加载中，请稍后重试
-      </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onActivated } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 
@@ -121,46 +70,36 @@ const proxyCover = (url) => url ? `/api/proxy/image?url=${encodeURIComponent(url
 const router = useRouter()
 const activeCat = ref('all')
 const initialLoading = ref(true)
+const items = ref([])
 
-const tvList = ref([])
-const movieList = ref([])
-const animeList = ref([])
+const currentCat = computed(() => categories.find(c => c.key === activeCat.value) || categories[0])
 
 const categories = [
-  { key: 'all', label: '热门' },
-  { key: 'anime', label: '动漫' },
-  { key: 'movie', label: '电影' },
-  { key: 'tv', label: '电视剧' },
-  { key: 'variety', label: '综艺' },
-  { key: 'doc', label: '纪录片' }
+  { key: 'all', label: '综合', type: 'movie', tag: '综合' },
+  { key: 'domestic', label: '国产剧', type: 'tv', tag: '国产剧' },
+  { key: 'western', label: '欧美剧', type: 'tv', tag: '欧美剧' },
+  { key: 'japanese', label: '日剧', type: 'tv', tag: '日剧' },
+  { key: 'korean', label: '韩剧', type: 'tv', tag: '韩剧' },
+  { key: 'anime', label: '动画', type: 'tv', tag: '日本动画' },
+  { key: 'doc', label: '纪录片', type: 'tv', tag: '纪录片' }
 ]
 
-const allEmpty = computed(() =>
-  !tvList.value.length && !movieList.value.length && !animeList.value.length
-)
+const allEmpty = computed(() => !items.value.length)
 
 function switchCat(key) {
   activeCat.value = key
+  loadData()
 }
 
-onMounted(() => loadAll())
-onActivated(() => { if (!initialLoading.value) loadAll() })
+onMounted(() => loadData())
 
-async function loadAll() {
-  initialLoading.value = true
-  await Promise.allSettled([
-    loadDouban('tv', '热门', tvList),
-    loadDouban('movie', '热门', movieList),
-    loadDouban('tv', '日本动画', animeList)
-  ])
-  initialLoading.value = false
-}
-
-async function loadDouban(type, tag, listRef) {
+async function loadData() {
+  const cat = currentCat.value
+  if (initialLoading.value) initialLoading.value = true
   try {
-    const data = await api.getDouban(type, tag, 8)
+    const data = await api.getDouban(cat.type, cat.tag, 20)
     if (data.isSuccess && data.data) {
-      listRef.value = data.data.map(item => ({
+      items.value = data.data.map(item => ({
         title: item.title,
         cover: `/api/proxy/image?url=${encodeURIComponent(item.cover)}`,
         url: item.url,
@@ -168,19 +107,10 @@ async function loadDouban(type, tag, listRef) {
       }))
     }
   } catch { /* silent */ }
+  initialLoading.value = false
 }
 
-function openDetail(item) {
-  router.push({
-    name: 'Detail',
-    query: { url: item.url || item.detail_url, title: item.title }
-  })
-}
-
-function openDouban(item) {
-  // Ratel link opens in new window — douban is for reference only
-  window.open(item.url, '_blank')
-}
+openDouban = item => window.open(item.url, '_blank')
 </script>
 
 <style scoped>
