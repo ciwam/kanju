@@ -116,6 +116,8 @@ import { ref, computed, onMounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 
+const proxyCover = (url) => url ? `/api/proxy/image?url=${encodeURIComponent(url)}` : ''
+
 const router = useRouter()
 const activeCat = ref('all')
 const initialLoading = ref(true)
@@ -160,7 +162,7 @@ async function loadDouban(type, tag, listRef) {
     if (data.isSuccess && data.data) {
       listRef.value = data.data.map(item => ({
         title: item.title,
-        cover: item.cover,
+        cover: `/api/proxy/image?url=${encodeURIComponent(item.cover)}`,
         url: item.url,
         rate: item.rate
       }))

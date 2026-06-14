@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import so.tita.service.DataService;
 import so.tita.service.SiteSourceService;
 
-import java.lang.reflect.Modifier;
+import jakarta.servlet.http.HttpServletResponse;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -226,6 +226,7 @@ public class ApiController {
                 + "&page_limit=" + limit + "&page_start=" + start;
             var conn = new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             String json = new String(conn.getInputStream().readAllBytes(), "UTF-8");
@@ -249,5 +250,23 @@ public class ApiController {
 
     private String getStr(JsonObject obj, String key) {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
+
+    @GetMapping("/proxy/image")
+    public void proxyImage(@RequestParam String url, HttpServletResponse response) {
+        try {
+            var conn = new java.net.URL(url).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setRequestProperty("Referer", "https://movie.douban.com/");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            response.setContentType(conn.getContentType());
+            response.setHeader("Cache-Control", "public, max-age=86400");
+            try (var in = conn.getInputStream(); var out = response.getOutputStream()) {
+                in.transferTo(out);
+            }
+        } catch (Exception e) {
+            response.setStatus(404);
+        }
     }
 }
