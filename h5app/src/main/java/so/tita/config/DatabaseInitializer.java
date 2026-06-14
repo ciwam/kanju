@@ -6,6 +6,9 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+
 @Component
 public class DatabaseInitializer implements CommandLineRunner {
 
@@ -61,7 +64,9 @@ public class DatabaseInitializer implements CommandLineRunner {
                 html_charset TEXT DEFAULT 'utf-8',
                 serial_number INTEGER DEFAULT 1,
                 is_disable INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                source_type TEXT NOT NULL DEFAULT 'html',
+                api_detail_url TEXT
             )
         """);
 
@@ -102,5 +107,48 @@ public class DatabaseInitializer implements CommandLineRunner {
         """);
 
         log.info("Database tables initialized successfully.");
+
+        // Migration: add new columns for existing databases
+        try {
+            jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN source_type TEXT NOT NULL DEFAULT 'html'");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN api_detail_url TEXT");
+        } catch (Exception ignored) {}
+
+        // Seed preset sources
+        seedPresetSources();
+    }
+
+    private void seedPresetSources() {
+        seedSource("https://caiji.maotaizy.cc", "茅台资源站",
+            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+        seedSource("https://cj.lziapi.com", "量子资源",
+            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+        seedSource("https://cj.lzcaiji.com", "量子资源(备用)",
+            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+    }
+
+    private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl) {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM site_source WHERE base_url = ?",
+            Integer.class, baseUrl);
+        if (count == null || count == 0) {
+            jdbcTemplate.update("""
+                INSERT INTO site_source
+                (name, base_url, search_url, api_detail_url, source_type,
+                 serial_number, is_disable, user_agent, req_charset, html_charset)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+                name, baseUrl, searchUrl, detailUrl, "json_api",
+                0, 0,
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "utf-8", "utf-8"
+            );
+            log.info("Preset source '{}' seeded.", name);
+        }
     }
 }

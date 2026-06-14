@@ -29,6 +29,14 @@ public class SiteSourceService {
 
     public String search(String siteSourceJson, String keyword) throws Exception {
         var obj = JsonParser.parseString(siteSourceJson).getAsJsonObject();
+        String sourceType = getStrDefault(obj, "sourceType", "html");
+        if ("json_api".equals(sourceType)) {
+            return searchViaJsonApi(obj, keyword);
+        }
+        return searchViaHtml(obj, keyword);
+    }
+
+    private String searchViaHtml(JsonObject obj, String keyword) throws Exception {
         String searchUrl = getStr(obj, "searchUrl");
         if (searchUrl.isEmpty()) return "{\"isSuccess\":false,\"errorMsg\":\"未配置搜索地址\"}";
 
@@ -79,6 +87,27 @@ public class SiteSourceService {
 
     public String getDetail(String siteSourceJson, String detailUrl) throws Exception {
         var obj = JsonParser.parseString(siteSourceJson).getAsJsonObject();
+
+        // Check if this is a JSON API detail URL (from search results)
+        if (detailUrl != null && detailUrl.startsWith("json_api://vod/")) {
+            String vodId = detailUrl.substring("json_api://vod/".length());
+            return getDetailViaJsonApi(obj, vodId);
+        }
+
+        String sourceType = getStrDefault(obj, "sourceType", "html");
+        if ("json_api".equals(sourceType)) {
+            String vodId = detailUrl;
+            // Try to extract vod_id from URL — it may be a numeric ID directly or embedded in a URL
+            if (detailUrl != null && detailUrl.matches("\\d+")) {
+                vodId = detailUrl;
+            }
+            return getDetailViaJsonApi(obj, vodId);
+        }
+
+        return getDetailViaHtml(obj, detailUrl);
+    }
+
+    private String getDetailViaHtml(JsonObject obj, String detailUrl) throws Exception {
         String ua = getStr(obj, "userAgent");
         String charset = getStrDefault(obj, "reqCharset", "utf-8");
         String htmlCharset = getStrDefault(obj, "htmlCharset", "utf-8");
@@ -198,6 +227,112 @@ public class SiteSourceService {
         resp.addProperty("url", playUrl);
         resp.addProperty("type", "iframe");
         return resp.toString();
+    }
+
+    // ---- JSON API (MacCMS) handlers ----
+
+    private String searchViaJsonApi(JsonObject obj, String keyword) throws Exception {
+        String baseUrl = getStr(obj, "baseUrl");
+        String searchUrl = getStr(obj, "searchUrl");
+        if (searchUrl.isEmpty()) return "{\"isSuccess\":false,\"errorMsg\":\"未配置搜索地址\"}";
+
+        String url = baseUrl + searchUrl.replace("{search}", URLEncoder.encode(keyword, "UTF-8"));
+        String ua = getStr(obj, "userAgent");
+        String charset = getStrDefault(obj, "reqCharset", "utf-8");
+
+        String jsonText = fetchPage(url, ua, charset);
+        JsonObject apiResp = JsonParser.parseString(jsonText).getAsJsonObject();
+
+        int code = apiResp.get("code").getAsInt();
+        if (code != 1) return "{\"isSuccess\":false,\"errorMsg\":\"API返回错误\"}";
+
+        JsonArray list = apiResp.getAsJsonArray("list");
+        var results = new JsonArray();
+        if (list != null) {
+            for (var item : list) {
+                JsonObject vod = item.getAsJsonObject();
+                var video = new JsonObject();
+                video.addProperty("title", getStr(vod, "vod_name"));
+                video.addProperty("cover", getStr(vod, "vod_pic"));
+                String vodId = getStr(vod, "vod_id");
+                video.addProperty("url", "json_api://vod/" + vodId);
+                results.add(video);
+            }
+        }
+
+        var resp = new JsonObject();
+        resp.addProperty("isSuccess", true);
+        resp.add("data", results);
+        return resp.toString();
+    }
+
+    private String getDetailViaJsonApi(JsonObject obj, String vodId) throws Exception {
+        String baseUrl = getStr(obj, "baseUrl");
+        String detailUrl = getStr(obj, "apiDetailUrl");
+        if (detailUrl.isEmpty()) {
+            // Fallback: derive from searchUrl
+            detailUrl = getStr(obj, "searchUrl").replace("ac=list&wd={search}", "ac=detail&ids={id}");
+        }
+        if (detailUrl.isEmpty()) return "{\"isSuccess\":false,\"errorMsg\":\"未配置详情地址\"}";
+
+        String url = baseUrl + detailUrl.replace("{id}", vodId);
+        String ua = getStr(obj, "userAgent");
+        String charset = getStrDefault(obj, "reqCharset", "utf-8");
+
+        String jsonText = fetchPage(url, ua, charset);
+        JsonObject apiResp = JsonParser.parseString(jsonText).getAsJsonObject();
+
+        JsonArray list = apiResp.getAsJsonArray("list");
+        if (list == null || list.isEmpty()) {
+            return "{\"isSuccess\":false,\"errorMsg\":\"详情获取失败\"}";
+        }
+
+        JsonObject vod = list.get(0).getAsJsonObject();
+
+        var result = new JsonObject();
+        result.addProperty("isSuccess", true);
+        result.addProperty("cover", getStr(vod, "vod_pic"));
+
+        // Strip HTML tags from content
+        String content = getStr(vod, "vod_content");
+        if (!content.isEmpty()) {
+            content = content.replaceAll("<[^>]+>", "").trim();
+        }
+        result.addProperty("intro", content);
+
+        // Parse MacCMS play URLs
+        String playFrom = getStr(vod, "vod_play_from");   // "mtm3u8,mtyun"
+        String playUrl = getStr(vod, "vod_play_url");     // "正片$https://xxx.m3u8$$$正片$https://xxx"
+
+        var channels = new JsonArray();
+        if (!playFrom.isEmpty() && !playUrl.isEmpty()) {
+            String[] sourceUrls = playUrl.split("\\$\\$\\$");
+            String[] sourceNames = playFrom.split(",");
+
+            for (int i = 0; i < sourceUrls.length && i < sourceNames.length; i++) {
+                var channel = new JsonObject();
+                channel.addProperty("name", sourceNames[i].trim());
+
+                var episodes = new JsonArray();
+                String[] eps = sourceUrls[i].split("\\$");
+                // Even indices: titles, odd indices: URLs
+                for (int j = 0; j + 1 < eps.length; j += 2) {
+                    var episode = new JsonObject();
+                    episode.addProperty("title", eps[j].trim());
+                    String epUrl = eps[j + 1].trim();
+                    if (!epUrl.startsWith("http")) {
+                        epUrl = resolveUrl(url, baseUrl, epUrl);
+                    }
+                    episode.addProperty("url", epUrl);
+                    episodes.add(episode);
+                }
+                channel.add("episodes", episodes);
+                channels.add(channel);
+            }
+        }
+
+        result.add("channels", channels);
+        return result.toString();
     }
 
     private String fetchPage(String url, String userAgent, String charset) throws Exception {

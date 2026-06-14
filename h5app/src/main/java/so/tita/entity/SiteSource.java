@@ -52,6 +52,8 @@ public class SiteSource {
     private Integer serialNumber;
     private Integer isDisable;
     private LocalDateTime createdAt;
+    private String sourceType;
+    private String apiDetailUrl;
 
     // --- Getters and Setters ---
 
@@ -174,6 +176,12 @@ public class SiteSource {
 
     public Integer getIsDisable() { return isDisable; }
     public void setIsDisable(Integer isDisable) { this.isDisable = isDisable; }
+
+    public String getSourceType() { return sourceType; }
+    public void setSourceType(String sourceType) { this.sourceType = sourceType; }
+
+    public String getApiDetailUrl() { return apiDetailUrl; }
+    public void setApiDetailUrl(String apiDetailUrl) { this.apiDetailUrl = apiDetailUrl; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

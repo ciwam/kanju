@@ -7,6 +7,8 @@ import org.springframework.web.bind.annotation.*;
 import so.tita.service.DataService;
 import so.tita.service.SiteSourceService;
 
+import java.lang.reflect.Modifier;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @RestController
@@ -15,6 +17,13 @@ import java.util.*;
 public class ApiController {
 
     private static final Logger log = LoggerFactory.getLogger(ApiController.class);
+
+    private static final Gson gson = new GsonBuilder()
+        .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, type, ctx) ->
+            src == null ? JsonNull.INSTANCE : new JsonPrimitive(src.toString()))
+        .registerTypeAdapter(LocalDateTime.class, (JsonDeserializer<LocalDateTime>) (json, type, ctx) ->
+            json == null || json.isJsonNull() ? null : LocalDateTime.parse(json.getAsString()))
+        .create();
 
     private final SiteSourceService siteSourceService;
     private final DataService dataService;
@@ -33,15 +42,27 @@ public class ApiController {
             var sources = dataService.getAllSiteSources();
             if (sourceName.isEmpty()) {
                 // Search all enabled sources
-                var allResults = new JsonArray();
+                var allResults = new ArrayList<Map<String, Object>>();
                 for (var source : sources) {
                     try {
-                        String json = new Gson().toJson(source);
+                        String json = gson.toJson(source);
                         String result = siteSourceService.search(json, keyword);
                         var r = JsonParser.parseString(result).getAsJsonObject();
                         if (r.has("data")) {
                             for (var item : r.getAsJsonArray("data")) {
-                                allResults.add(item);
+                                var obj = item.getAsJsonObject();
+                                Map<String, Object> map = new HashMap<>();
+                                for (var key : obj.keySet()) {
+                                    var val = obj.get(key);
+                                    if (val.isJsonPrimitive()) {
+                                        var prim = val.getAsJsonPrimitive();
+                                        if (prim.isString()) map.put(key, prim.getAsString());
+                                        else if (prim.isNumber()) map.put(key, prim.getAsNumber());
+                                        else if (prim.isBoolean()) map.put(key, prim.getAsBoolean());
+                                    }
+                                }
+                                map.put("sourceName", source.getName());
+                                allResults.add(map);
                             }
                         }
                     } catch (Exception ignored) {}
@@ -52,9 +73,9 @@ public class ApiController {
             // Search specific source
             for (var source : sources) {
                 if (sourceName.equals(source.getName())) {
-                    String json = new Gson().toJson(source);
+                    String json = gson.toJson(source);
                     String result = siteSourceService.search(json, keyword);
-                    return new Gson().fromJson(result, Map.class);
+                    return gson.fromJson(result, Map.class);
                 }
             }
             return Map.of("isSuccess", false, "errorMsg", "站源未找到");
@@ -72,9 +93,9 @@ public class ApiController {
             var sources = dataService.getAllSiteSources();
             for (var source : sources) {
                 if (sourceName.isEmpty() || sourceName.equals(source.getName())) {
-                    String json = new Gson().toJson(source);
+                    String json = gson.toJson(source);
                     String result = siteSourceService.getDetail(json, url);
-                    return new Gson().fromJson(result, Map.class);
+                    return gson.fromJson(result, Map.class);
                 }
             }
             return Map.of("isSuccess", false, "errorMsg", "站源未找到");
@@ -88,7 +109,7 @@ public class ApiController {
         try {
             String url = body.get("url");
             String result = siteSourceService.getPlayUrl(url);
-            return new Gson().fromJson(result, Map.class);
+            return gson.fromJson(result, Map.class);
         } catch (Exception e) {
             return Map.of("isSuccess", false, "errorMsg", e.getMessage());
         }

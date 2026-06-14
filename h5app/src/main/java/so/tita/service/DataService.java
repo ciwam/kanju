@@ -75,6 +75,8 @@ public class DataService {
         s.setHtmlCharset(getStrDefault(obj, "htmlCharset", "utf-8"));
         s.setSerialNumber(getIntDefault(obj, "serialNumber", 1));
         s.setIsDisable(getBool(obj, "isDisable") ? 1 : 0);
+        s.setSourceType(getStrDefault(obj, "sourceType", "html"));
+        s.setApiDetailUrl(getStr(obj, "apiDetailUrl"));
 
         // INSERT OR REPLACE: delete existing by base_url then insert
         LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
