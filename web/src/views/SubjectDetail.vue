@@ -34,118 +34,101 @@
 
     <!-- Content: Douban-style layout -->
     <template v-else-if="data">
-      <div class="page">
-        <!-- ── Top Row: poster | info | intro ── -->
-        <div class="subject-top">
-          <!-- Left: Title + Poster -->
-          <div class="subject-left">
-            <h1 class="s-title">{{ data.title }}</h1>
-            <div class="s-poster">
-              <img v-if="coverSrc" :src="coverSrc" @error="e => e.target.style.display='none'" />
-              <div v-else class="poster-placeholder">
-                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-                  <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-                </svg>
-              </div>
+      <div class="page subject-detail">
+        <!-- ── Title row ── -->
+        <div class="detail-header">
+          <h1 class="dt-title">{{ data.title }}</h1>
+          <p class="dt-subtitle" v-if="data.year || data.region || data.duration || data.episodes">
+            <template v-if="data.year">{{ data.year }}</template>
+            <template v-if="data.region"> · {{ data.region }}</template>
+            <template v-if="data.duration"> · {{ data.duration }}</template>
+            <template v-if="data.episodes"> · {{ data.episodes }} 集</template>
+          </p>
+        </div>
+
+        <!-- ── Main: poster + info side by side ── -->
+        <div class="detail-main">
+          <div class="dm-poster">
+            <img v-if="coverSrc" :src="coverSrc" @error="e => e.target.style.display='none'" />
+            <div v-else class="poster-ph">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
+                <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
+              </svg>
             </div>
           </div>
-
-          <!-- Middle: Year/Region, Rating, Crew -->
-          <div class="subject-mid">
-            <p class="s-year" v-if="data.year || data.region || data.duration || data.episodes">
-              <template v-if="data.year">{{ data.year }}</template>
-              <template v-if="data.region"> · {{ data.region }}</template>
-              <template v-if="data.duration"> · {{ data.duration }}</template>
-              <template v-if="data.episodes"> · {{ data.episodes }} 集</template>
-            </p>
-
+          <div class="dm-info">
             <!-- Rating -->
-            <div class="s-rating" v-if="data.rating">
-              <span class="s-rating-num">{{ data.rating }}</span>
-              <div class="s-rating-stars">
-                <span class="star-icon" v-for="i in 5" :key="i"
-                  :class="{ filled: i <= Math.round(parseFloat(data.rating || 0) / 2) }">★</span>
+            <div class="dm-rating" v-if="data.rating">
+              <span class="dm-rating-num">{{ data.rating }}</span>
+              <div class="dm-stars">
+                <span class="dm-star" v-for="i in 5" :key="i"
+                  :class="{ on: i <= Math.round(parseFloat(data.rating || 0) / 2) }">★</span>
               </div>
             </div>
 
-            <!-- Directors & Actors -->
-            <div class="s-meta">
-              <div class="s-meta-row" v-if="data.directors?.length">
-                <span class="s-meta-label">导演</span>
-                <span class="s-meta-value">{{ data.directors.join(' / ') }}</span>
-              </div>
-              <div class="s-meta-row" v-if="data.actors?.length">
-                <span class="s-meta-label">主演</span>
-                <span class="s-meta-value">{{ data.actors.slice(0, 6).join(' / ') }}</span>
-              </div>
+            <!-- Directors -->
+            <div class="dm-meta" v-if="data.directors?.length">
+              <span class="dm-label">导演</span>
+              <span class="dm-value">{{ data.directors.join(' / ') }}</span>
+            </div>
+            <div class="dm-meta" v-if="data.actors?.length">
+              <span class="dm-label">主演</span>
+              <span class="dm-value">{{ data.actors.slice(0, 6).join(' / ') }}</span>
             </div>
 
             <!-- Genres -->
-            <div class="s-genres" v-if="data.genres?.length">
-              <span class="s-genre" v-for="g in data.genres" :key="g">{{ g }}</span>
+            <div class="dm-genres" v-if="data.genres?.length">
+              <span class="dm-genre" v-for="g in data.genres" :key="g">{{ g }}</span>
             </div>
 
-            <!-- Favorite -->
-            <button class="s-fav-btn" @click="addFavorite">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
-              </svg>
-              收藏
-            </button>
-          </div>
-
-          <!-- Right: Intro -->
-          <div class="subject-right" v-if="displayIntro">
-            <h4 class="s-intro-title">剧情简介</h4>
-            <p class="s-intro-text">{{ displayIntro }}</p>
+            <!-- Actions -->
+            <div class="dm-actions">
+              <button class="dm-fav" @click="addFavorite">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
+                </svg>
+                收藏
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- ── Bottom Row: Episodes ── -->
-        <div class="subject-bottom">
-          <!-- Search loading -->
-          <div v-if="searchLoading" class="search-ep-status">
-            <span class="load-spinner"></span>
+        <!-- ── Intro ── -->
+        <div class="detail-intro" v-if="displayIntro">
+          <p class="di-text">{{ displayIntro }}</p>
+        </div>
+
+        <!-- ── Episodes ── -->
+        <div class="detail-episodes">
+          <div v-if="searchLoading" class="ep-status">
+            <span class="ep-spinner"></span>
             正在搜索播放源...
           </div>
 
-          <!-- Episodes -->
           <template v-else-if="detailData">
-            <div class="episodes-section">
-              <h3 class="sec-title">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
-                  <polygon points="5 3 19 12 5 21 5 3"/>
-                </svg>
-                在线播放
-              </h3>
-              <div
-                v-for="(ch, ci) in detailData.channels"
-                :key="ci"
-                class="channel-block"
-              >
-                <div class="channel-header">
-                  <span class="channel-name">{{ ch.name || '线路 ' + (ci + 1) }}</span>
-                  <span class="channel-count" v-if="ch.episodes?.length">{{ ch.episodes.length }} 集</span>
-                </div>
-                <div class="episode-grid">
-                  <button
-                    v-for="(ep, ei) in ch.episodes"
-                    :key="ei"
-                    class="ep-btn"
-                    @click="play(ep)"
-                  >
-                    {{ ep.title || '第' + (ei + 1) + '集' }}
-                  </button>
-                </div>
+            <h3 class="ep-heading">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+              在线播放
+            </h3>
+            <div v-for="(ch, ci) in detailData.channels" :key="ci" class="ep-channel">
+              <div class="ep-ch-hd">
+                <span class="ep-ch-name">{{ ch.name || '线路 ' + (ci + 1) }}</span>
+                <span class="ep-ch-count" v-if="ch.episodes?.length">{{ ch.episodes.length }} 集</span>
+              </div>
+              <div class="ep-grid">
+                <button v-for="(ep, ei) in ch.episodes" :key="ei" class="ep-btn" @click="play(ep)">
+                  {{ ep.title || '第' + (ei + 1) + '集' }}
+                </button>
               </div>
             </div>
           </template>
 
-          <!-- No results -->
-          <div v-else-if="searched && !detailData" class="no-source-tip">
-            <p>未找到可播放的源，可尝试手动搜索</p>
-            <button class="s-fav-btn primary" @click="goSearch">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <div v-else-if="searched && !detailData" class="ep-none">
+            <p>未找到可播放的源</p>
+            <button class="dm-fav primary" @click="goSearch">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
               </svg>
               去搜索
@@ -153,8 +136,7 @@
           </div>
         </div>
       </div>
-    </template>
-  </div>
+    </template>  </div>
 </template>
 <script setup>
 import { ref, computed, onMounted } from 'vue'
@@ -276,7 +258,7 @@ async function addFavorite() {
       sourceName: ''
     })
     // Simple visual feedback
-    const btn = document.querySelector('.s-fav-btn')
+    const btn = document.querySelector('.dm-fav')
     if (btn) {
       btn.innerHTML = '✓ 已收藏'
       setTimeout(() => {
@@ -288,39 +270,43 @@ async function addFavorite() {
 </script>
 
 <style scoped>
-/* ===== Douban-style Layout ===== */
-.subject-top {
-  display: flex;
-  gap: 28px;
-  margin-bottom: 32px;
+/* ===== Title ===== */
+.detail-header {
+  margin-bottom: 20px;
 }
-
-/* ── Left: Title + Poster ── */
-.subject-left {
-  width: 200px;
-  flex-shrink: 0;
-}
-.s-title {
-  font-size: 22px;
+.dt-title {
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.3;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   color: var(--text);
 }
-.s-poster {
-  width: 100%;
+.dt-subtitle {
+  font-size: 14px;
+  color: var(--text2);
+}
+
+/* ===== Poster + Info ===== */
+.detail-main {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.dm-poster {
+  width: 160px;
+  flex-shrink: 0;
   aspect-ratio: 2/3;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--bg3);
   box-shadow: var(--shadow);
 }
-.s-poster img {
+.dm-poster img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.poster-placeholder {
+.poster-ph {
   width: 100%;
   height: 100%;
   display: flex;
@@ -329,70 +315,63 @@ async function addFavorite() {
   background: var(--bg3);
 }
 
-/* ── Middle: Year, Rating, Crew ── */
-.subject-mid {
+.dm-info {
   flex: 1;
   min-width: 0;
-  padding-top: 4px;
-}
-.s-year {
-  font-size: 14px;
-  color: var(--text2);
-  margin-bottom: 16px;
+  padding-top: 2px;
 }
 
 /* Rating */
-.s-rating {
+.dm-rating {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
-.s-rating-num {
-  font-size: 36px;
+.dm-rating-num {
+  font-size: 34px;
   font-weight: 700;
   color: var(--rating-color);
   line-height: 1;
 }
-.s-rating-stars {
+.dm-stars {
   display: flex;
-  gap: 2px;
+  gap: 3px;
 }
-.star-icon {
+.dm-star {
   font-size: 20px;
   color: var(--border);
   line-height: 1;
 }
-.star-icon.filled {
+.dm-star.on {
   color: var(--rating-color);
 }
 
 /* Meta */
-.s-meta {
-  margin-bottom: 12px;
-}
-.s-meta-row {
+.dm-meta {
+  font-size: 14px;
+  line-height: 1.8;
   display: flex;
-  font-size: 13px;
-  line-height: 1.7;
 }
-.s-meta-label {
+.dm-label {
   flex-shrink: 0;
   color: var(--text2);
-  width: 40px;
+  width: 44px;
 }
-.s-meta-value {
+.dm-value {
   color: var(--text);
+  flex: 1;
 }
 
 /* Genres */
-.s-genres {
+.dm-genres {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 16px;
+  margin-top: 12px;
+  margin-bottom: 14px;
 }
-.s-genre {
+.dm-genre {
   padding: 3px 12px;
   border-radius: 14px;
   border: 1px solid var(--accent);
@@ -401,12 +380,16 @@ async function addFavorite() {
   font-size: 12px;
 }
 
-/* Favorite button */
-.s-fav-btn {
+/* Favorite btn */
+.dm-actions {
+  display: flex;
+  gap: 10px;
+}
+.dm-fav {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 18px;
+  padding: 8px 20px;
   border-radius: 20px;
   border: 1px solid var(--border);
   background: var(--bg2);
@@ -415,76 +398,65 @@ async function addFavorite() {
   cursor: pointer;
   transition: all 0.2s;
 }
-.s-fav-btn:hover {
+.dm-fav:hover {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
 }
-.s-fav-btn.primary {
+.dm-fav.primary {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
 }
 
-/* ── Right: Intro ── */
-.subject-right {
-  width: 320px;
-  flex-shrink: 0;
+/* ===== Intro ===== */
+.detail-intro {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 28px;
+  box-shadow: var(--shadow);
 }
-.s-intro-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: 8px;
-}
-.s-intro-text {
-  font-size: 13px;
+.di-text {
+  font-size: 14px;
   line-height: 1.7;
-  color: var(--text2);
-  display: -webkit-box;
-  -webkit-line-clamp: 12;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  color: var(--text);
+  letter-spacing: 0.3px;
 }
 
-/* ── Bottom: Episodes ── */
-.subject-bottom {
+/* ===== Episodes ===== */
+.detail-episodes {
   border-top: 1px solid var(--border);
-  padding-top: 24px;
+  padding-top: 20px;
 }
-.episodes-section {
-  max-width: 70%;
-  margin-left: auto;
-}
-.sec-title {
+.ep-heading {
   font-size: 16px;
   font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 16px;
+  color: var(--text);
+}
+.ep-channel {
   margin-bottom: 14px;
 }
-
-.channel-block {
-  margin-bottom: 12px;
-}
-.channel-header {
+.ep-ch-hd {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
-.channel-name {
+.ep-ch-name {
   font-size: 14px;
   font-weight: 600;
   color: var(--accent);
 }
-.channel-count {
+.ep-ch-count {
   font-size: 12px;
   color: var(--text2);
 }
-
-.episode-grid {
+.ep-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -498,7 +470,6 @@ async function addFavorite() {
   font-size: 13px;
   cursor: pointer;
   transition: all 0.2s;
-  white-space: nowrap;
 }
 .ep-btn:hover {
   border-color: var(--accent);
@@ -509,8 +480,8 @@ async function addFavorite() {
   transform: scale(0.96);
 }
 
-/* ── Search status ── */
-.search-ep-status {
+/* Status */
+.ep-status {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -519,7 +490,7 @@ async function addFavorite() {
   color: var(--text2);
   font-size: 14px;
 }
-.load-spinner {
+.ep-spinner {
   display: inline-block;
   width: 16px;
   height: 16px;
@@ -531,8 +502,7 @@ async function addFavorite() {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
-
-.no-source-tip {
+.ep-none {
   text-align: center;
   padding: 40px 20px;
   color: var(--text2);
@@ -542,7 +512,7 @@ async function addFavorite() {
   gap: 12px;
 }
 
-/* ── Error ── */
+/* ===== Error ===== */
 .error-box {
   text-align: center;
   padding: 80px 20px;
@@ -564,14 +534,14 @@ async function addFavorite() {
 }
 .back-btn:hover { opacity: 0.85; }
 
-/* ── Skeleton ── */
+/* ===== Skeleton ===== */
 .sk-top {
   display: flex;
-  gap: 28px;
-  padding-top: 20px;
+  gap: 24px;
+  padding-top: 16px;
 }
 .sk-cover {
-  width: 200px;
+  width: 160px;
   aspect-ratio: 2/3;
   border-radius: var(--radius);
   flex-shrink: 0;
@@ -581,30 +551,20 @@ async function addFavorite() {
   padding-top: 4px;
 }
 .sk-right {
-  width: 320px;
+  width: 280px;
   flex-shrink: 0;
 }
 
-/* ── Responsive ── */
-@media (max-width: 860px) {
-  .subject-top {
+/* ===== Responsive ===== */
+@media (max-width: 700px) {
+  .detail-main {
     flex-direction: column;
-    gap: 16px;
   }
-  .subject-left {
-    width: 100%;
-    display: flex;
-    gap: 16px;
-  }
-  .s-poster {
+  .dm-poster {
     width: 120px;
   }
-  .subject-right {
-    width: 100%;
-  }
-  .episodes-section {
-    max-width: 100%;
-    margin-left: 0;
+  .sk-top {
+    flex-wrap: wrap;
   }
 }
 </style>
