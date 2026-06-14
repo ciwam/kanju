@@ -121,9 +121,6 @@ public class DatabaseInitializer implements CommandLineRunner {
     }
 
     private void seedPresetSources() {
-        seedSource("https://caiji.maotaizy.cc", "茅台资源站",
-            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
-            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
         seedSource("https://cj.lziapi.com", "量子资源",
             "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
             "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
