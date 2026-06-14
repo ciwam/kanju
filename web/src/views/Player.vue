@@ -18,18 +18,24 @@ const videoUrl = ref('')
 const isIframe = ref(false)
 let dp = null
 let saveTimer = null
+/** Chain of save promises to avoid race conditions */
+let saveChain = Promise.resolve()
 
 function doSaveHistory(position = 0, duration = 0) {
-  api.saveHistory({
-    title: route.query.videoTitle || '',
-    episodeTitle: route.query.title || '',
-    playUrl: route.query.url || '',
-    sourceUrl: route.query.sourceUrl || '',
-    cover: route.query.cover || '',
-    sourceName: '',
-    position: Math.floor(position),
-    duration: Math.floor(duration)
-  })
+  // Chain saves sequentially so concurrent calls don't race each other
+  saveChain = saveChain.then(() =>
+    api.saveHistory({
+      title: route.query.videoTitle || '',
+      episodeTitle: route.query.title || '',
+      playUrl: route.query.url || '',
+      sourceUrl: route.query.sourceUrl || '',
+      cover: route.query.cover || '',
+      sourceName: '',
+      position: Math.floor(position),
+      duration: Math.floor(duration)
+    }).catch(() => {})
+  )
+  return saveChain
 }
 
 function onBeforeUnload() {
@@ -63,7 +69,7 @@ onMounted(async () => {
   }
 
   // Initial save (create or update without position)
-  doSaveHistory()
+  await doSaveHistory()
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 
