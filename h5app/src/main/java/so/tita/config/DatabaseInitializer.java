@@ -127,6 +127,18 @@ public class DatabaseInitializer implements CommandLineRunner {
         seedSource("https://cj.lzcaiji.com", "量子资源(备用)",
             "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
             "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+        // 量子M3U8资源 (from lzm3u8)
+        seedSource("https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/", "量子M3U8资源",
+            "?ac=list&wd={search}",
+            "?ac=detail&ids={id}");
+        // 金鹰资源网
+        seedSource("https://jyzyapi.com", "金鹰资源网",
+            "/provide/vod/at/json/?ac=list&wd={search}",
+            "/provide/vod/at/json/?ac=detail&ids={id}");
+        // 非凡资源
+        seedSource("http://api.ffzyapi.com", "非凡资源",
+            "/api.php/provide/vod/at/json/?ac=list&wd={search}",
+            "/api.php/provide/vod/at/json/?ac=detail&ids={id}");
     }
 
     private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl) {
