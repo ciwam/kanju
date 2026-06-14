@@ -1,1 +1,6 @@
 other/
+h5app/target/
+h5app/data/
+web/node_modules/
+web/dist/
+.claude

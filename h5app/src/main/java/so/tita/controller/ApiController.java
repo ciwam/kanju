@@ -1,0 +1,197 @@
+package so.tita.controller;
+
+import com.google.gson.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.*;
+import so.tita.service.DataService;
+import so.tita.service.SiteSourceService;
+
+import java.util.*;
+
+@RestController
+@RequestMapping("/api")
+@CrossOrigin(origins = "*")
+public class ApiController {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiController.class);
+
+    private final SiteSourceService siteSourceService;
+    private final DataService dataService;
+
+    public ApiController(SiteSourceService siteSourceService, DataService dataService) {
+        this.siteSourceService = siteSourceService;
+        this.dataService = dataService;
+    }
+
+    @PostMapping("/search")
+    public Map<String, Object> search(@RequestBody Map<String, String> body) {
+        try {
+            String keyword = body.get("keyword");
+            String sourceName = body.getOrDefault("sourceName", "");
+
+            var sources = dataService.getAllSiteSources();
+            if (sourceName.isEmpty()) {
+                // Search all enabled sources
+                var allResults = new JsonArray();
+                for (var source : sources) {
+                    try {
+                        String json = new Gson().toJson(source);
+                        String result = siteSourceService.search(json, keyword);
+                        var r = JsonParser.parseString(result).getAsJsonObject();
+                        if (r.has("data")) {
+                            for (var item : r.getAsJsonArray("data")) {
+                                allResults.add(item);
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+                return Map.of("isSuccess", true, "data", allResults);
+            }
+
+            // Search specific source
+            for (var source : sources) {
+                if (sourceName.equals(source.get("name"))) {
+                    String json = new Gson().toJson(source);
+                    String result = siteSourceService.search(json, keyword);
+                    return new Gson().fromJson(result, Map.class);
+                }
+            }
+            return Map.of("isSuccess", false, "errorMsg", "站源未找到");
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/detail")
+    public Map<String, Object> detail(@RequestBody Map<String, String> body) {
+        try {
+            String url = body.get("url");
+            String sourceName = body.getOrDefault("sourceName", "");
+
+            var sources = dataService.getAllSiteSources();
+            for (var source : sources) {
+                if (sourceName.isEmpty() || sourceName.equals(source.get("name"))) {
+                    String json = new Gson().toJson(source);
+                    String result = siteSourceService.getDetail(json, url);
+                    return new Gson().fromJson(result, Map.class);
+                }
+            }
+            return Map.of("isSuccess", false, "errorMsg", "站源未找到");
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/play")
+    public Map<String, Object> play(@RequestBody Map<String, String> body) {
+        try {
+            String url = body.get("url");
+            String result = siteSourceService.getPlayUrl(url);
+            return new Gson().fromJson(result, Map.class);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @GetMapping("/sources")
+    public Map<String, Object> getSources() {
+        var sources = dataService.getAllSiteSources();
+        return Map.of("isSuccess", true, "data", sources);
+    }
+
+    @PostMapping("/sources")
+    public Map<String, Object> saveSource(@RequestBody String body) {
+        try {
+            dataService.saveSiteSource(body);
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/sources/delete")
+    public Map<String, Object> deleteSource(@RequestBody Map<String, String> body) {
+        try {
+            dataService.deleteSiteSource(body.get("baseUrl"));
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/sources/batch")
+    public Map<String, Object> batchSaveSources(@RequestBody String body) {
+        try {
+            var arr = JsonParser.parseString(body).getAsJsonArray();
+            for (var item : arr) {
+                dataService.saveSiteSource(item.toString());
+            }
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @GetMapping("/history")
+    public Map<String, Object> getHistory() {
+        var history = dataService.getHistory();
+        return Map.of("isSuccess", true, "data", history);
+    }
+
+    @PostMapping("/history")
+    public Map<String, Object> saveHistory(@RequestBody Map<String, Object> body) {
+        try {
+            dataService.saveHistory(
+                (String) body.getOrDefault("title", ""),
+                (String) body.getOrDefault("cover", ""),
+                (String) body.getOrDefault("sourceName", ""),
+                (String) body.getOrDefault("sourceUrl", ""),
+                (String) body.getOrDefault("episodeTitle", ""),
+                (String) body.getOrDefault("playUrl", ""),
+                body.containsKey("position") ? (int) body.get("position") : 0,
+                body.containsKey("duration") ? (int) body.get("duration") : 0
+            );
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @GetMapping("/favorites")
+    public Map<String, Object> getFavorites() {
+        var favs = dataService.getFavorites();
+        return Map.of("isSuccess", true, "data", favs);
+    }
+
+    @PostMapping("/favorites")
+    public Map<String, Object> saveFavorite(@RequestBody Map<String, String> body) {
+        try {
+            dataService.saveFavorite(
+                body.getOrDefault("title", ""),
+                body.getOrDefault("cover", ""),
+                body.getOrDefault("sourceName", ""),
+                body.get("detailUrl")
+            );
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/favorites/delete")
+    public Map<String, Object> removeFavorite(@RequestBody Map<String, String> body) {
+        try {
+            dataService.removeFavorite(body.get("detailUrl"));
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @GetMapping("/live")
+    public Map<String, Object> getLiveChannels(@RequestParam(required = false) String group) {
+        var channels = dataService.getLiveChannels(group);
+        return Map.of("isSuccess", true, "data", channels);
+    }
+}

@@ -1,0 +1,19 @@
+* text=auto
+
+# Java
+*.java text diff=java
+*.properties text
+*.xml text
+
+# Windows
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Unix
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Binary
+*.jar binary
+*.class binary
+*.db binary
