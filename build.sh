@@ -87,7 +87,10 @@ build_frontend() {
         return 1
     fi
 
-    log_info "前端构建完成 → web/dist/"
+    # Copy frontend dist into Spring Boot static resources
+    rm -rf h5app/src/main/resources/static
+    cp -r web/dist h5app/src/main/resources/static
+    log_info "前端构建完成 → web/dist/ → h5app/src/main/resources/static/"
 }
 
 build_jar() {

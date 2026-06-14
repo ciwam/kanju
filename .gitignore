@@ -2,6 +2,8 @@ other/
 h5app/target/
 h5app/data/
 h5app/dependency-reduced-pom.xml
+h5app/src/main/resources/static/
 web/node_modules/
 web/dist/
 .claude
+data
