@@ -66,21 +66,6 @@
           </svg>
           <span>首页</span>
         </router-link>
-        <router-link to="/live" class="nav-item" :class="{ active: $route.path === '/live' }">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="14" rx="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/>
-            <line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
-          <span>直播</span>
-        </router-link>
-        <router-link to="/search" class="nav-item" :class="{ active: $route.path === '/search' }">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <span>搜索</span>
-        </router-link>
         <router-link to="/history" class="nav-item" :class="{ active: $route.path === '/history' }">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"/>
