@@ -38,7 +38,13 @@ onMounted(async () => {
 })
 
 function openDetail(f) {
-  router.push({ name: 'Detail', query: { url: f.detailUrl, title: f.title } })
+  // Douban subject URL → SubjectDetail page; otherwise → Detail page
+  const doubanId = f.detailUrl?.match(/subject\/(\d+)/)?.[1]
+  if (doubanId) {
+    router.push({ name: 'SubjectDetail', params: { id: doubanId }, query: { cover: f.cover } })
+  } else {
+    router.push({ name: 'Detail', query: { url: f.detailUrl, title: f.title } })
+  }
 }
 </script>
 
