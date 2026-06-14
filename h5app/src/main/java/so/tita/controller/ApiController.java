@@ -328,7 +328,7 @@ public class ApiController {
                 String html = doc.html();
                 // Try <span property="v:summary"> first
                 java.util.regex.Pattern p = java.util.regex.Pattern.compile(
-                    "<span[^>]+property="v:summary"[^>]*>([\s\S]*?)</span>",
+                    "<span[^>]+property=\"v:summary\"[^>]*>([\\s\\S]*?)</span>",
                     java.util.regex.Pattern.CASE_INSENSITIVE
                 );
                 var m = p.matcher(html);
@@ -338,7 +338,7 @@ public class ApiController {
                 if (intro.isEmpty()) {
                     // Fallback: meta[property="og:description"]
                     p = java.util.regex.Pattern.compile(
-                        "<meta[^>]+property="og:description"[^>]+content="([^"]+)"",
+                        "<meta[^>]+property=\"og:description\"[^>]+content=\"([^\"]+)\"",
                         java.util.regex.Pattern.CASE_INSENSITIVE
                     );
                     m = p.matcher(html);
@@ -347,16 +347,16 @@ public class ApiController {
                 if (intro.isEmpty()) {
                     // Fallback: JSON-LD description
                     p = java.util.regex.Pattern.compile(
-                        ""description"\s*:\s*"([^"]+)"",
+                        "\"description\"\\s*:\\s*\"([^\"]+)\"",
                         java.util.regex.Pattern.CASE_INSENSITIVE
                     );
                     m = p.matcher(html);
                     if (m.find()) intro = m.group(1).trim();
                 }
                 // Clean up whitespace
-                intro = intro.replaceAll("\s+", " ").trim();
+                intro = intro.replaceAll("\\s+", " ").trim();
                 if (!intro.isEmpty()) {
-                    log.info("Douban intro fetched for subject {} ", id);
+                    log.info("Douban intro fetched for subject {}", id);
                 }
             } catch (Exception ignored) {
                 // Intro fetching is best-effort
