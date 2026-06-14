@@ -216,10 +216,20 @@ async function searchSources() {
   const title = data.value?.title
   if (!title) return
 
+  // Extract CJK-only title for better site source matching
+  // e.g. "完美的世界 A Perfect World" → "完美的世界"
+  const cjkTitle = title.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || title
+
   searchLoading.value = true
   searched.value = true
   try {
-    const res = await api.search(title)
+    // Try CJK-only title first, fall back to full title if no results
+    let res = await api.search(cjkTitle)
+    if (!res.isSuccess || !res.data || !res.data.length) {
+      if (cjkTitle !== title) {
+        res = await api.search(title)
+      }
+    }
     if (res.isSuccess && res.data && res.data.length) {
       // Take the first result and get its detail (channels + episodes)
       const first = res.data[0]
