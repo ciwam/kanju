@@ -1,14 +1,5 @@
 <template>
   <div class="page">
-    <!-- Theme Toggle -->
-    <div class="theme-section">
-      <span class="theme-label">深色模式</span>
-      <label class="switch">
-        <input type="checkbox" :checked="isDark" @change="toggleTheme" />
-        <span class="slider"></span>
-      </label>
-    </div>
-
     <div class="source-actions">
       <button @click="showImport">导入站源</button>
       <button @click="exportSources">导出站源</button>
@@ -67,14 +58,6 @@ const loading = ref(false)
 const showModal = ref(false)
 const importJson = ref('')
 const selectedSource = inject('selectedSource', ref(''))
-const isDark = ref(document.documentElement.dataset.theme === 'dark')
-
-function toggleTheme() {
-  isDark.value = !isDark.value
-  const theme = isDark.value ? 'dark' : 'light'
-  document.documentElement.dataset.theme = theme
-  localStorage.setItem('theme', theme)
-}
 
 onMounted(async () => {
   loading.value = true
@@ -129,54 +112,6 @@ async function delSource(s) {
 </script>
 
 <style scoped>
-.theme-section {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 0;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.theme-label {
-  font-size: 15px;
-  font-weight: 500;
-}
-.switch {
-  position: relative;
-  display: inline-block;
-  width: 48px;
-  height: 26px;
-}
-.switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-.slider {
-  position: absolute;
-  cursor: pointer;
-  inset: 0;
-  background: var(--bg3);
-  border-radius: 26px;
-  transition: background 0.3s;
-}
-.slider::before {
-  content: '';
-  position: absolute;
-  height: 20px;
-  width: 20px;
-  left: 3px;
-  bottom: 3px;
-  background: white;
-  border-radius: 50%;
-  transition: transform 0.3s;
-}
-.switch input:checked + .slider {
-  background: var(--accent);
-}
-.switch input:checked + .slider::before {
-  transform: translateX(22px);
-}
 .source-actions {
   display: flex;
   gap: 8px;
