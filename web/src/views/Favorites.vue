@@ -11,7 +11,7 @@
         <img v-if="f.cover" :src="f.cover" @error="e => e.target.style.display='none'" />
         <div class="history-info">
           <div class="history-title">{{ f.title }}</div>
-          <div class="history-ep">{{ f.source_name }}</div>
+          <div class="history-ep">{{ f.sourceName }}</div>
         </div>
       </div>
     </template>
@@ -38,7 +38,7 @@ onMounted(async () => {
 })
 
 function openDetail(f) {
-  router.push({ name: 'Detail', query: { url: f.detail_url, title: f.title } })
+  router.push({ name: 'Detail', query: { url: f.detailUrl, title: f.title } })
 }
 </script>
 

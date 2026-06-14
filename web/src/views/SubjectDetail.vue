@@ -83,11 +83,11 @@
 
             <!-- Actions -->
             <div class="dm-actions">
-              <button class="dm-fav" @click="addFavorite">
+              <button class="dm-fav" :class="{ favorited: isFavorited, primary: !isFavorited }" @click="toggleFavorite">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
                 </svg>
-                收藏
+                {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
           </div>
@@ -152,6 +152,7 @@ const coverSrc = ref('')
 const searchLoading = ref(false)
 const searched = ref(false)
 const detailData = ref(null)
+const isFavorited = ref(false)
 
 const starPercent = computed(() => {
   const r = parseFloat(data.value?.rating || 0)
@@ -197,6 +198,14 @@ onMounted(async () => {
 
   // Step 2: Auto-search for playable sources via site sources
   await searchSources()
+
+  // Step 3: Check if already favorited
+  try {
+    const favRes = await api.getFavorites()
+    if (favRes.isSuccess && favRes.data) {
+      isFavorited.value = favRes.data.some(f => f.detailUrl === data.value?.url)
+    }
+  } catch { /* silent */ }
 })
 
 async function searchSources() {
@@ -249,22 +258,19 @@ function goSearch() {
   }
 }
 
-async function addFavorite() {
+async function toggleFavorite() {
   try {
-    await api.saveFavorite({
-      title: data.value?.title || '',
-      cover: data.value?.cover || '',
-      detailUrl: data.value?.url || '',
-      sourceName: ''
-    })
-    // Simple visual feedback
-    const btn = document.querySelector('.dm-fav')
-    if (btn) {
-      btn.innerHTML = '✓ 已收藏'
-      setTimeout(() => {
-        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg> 收藏'
-      }, 2000)
+    if (isFavorited.value) {
+      await api.removeFavorite(data.value?.url || '')
+    } else {
+      await api.saveFavorite({
+        title: data.value?.title || '',
+        cover: data.value?.cover || '',
+        detailUrl: data.value?.url || '',
+        sourceName: ''
+      })
     }
+    isFavorited.value = !isFavorited.value
   } catch { /* silent */ }
 }
 </script>
@@ -407,6 +413,14 @@ async function addFavorite() {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
+}
+.dm-fav.favorited {
+  background: var(--bg2);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.dm-fav.favorited:hover {
+  background: rgba(251,114,153,0.08);
 }
 
 /* ===== Intro ===== */

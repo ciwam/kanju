@@ -47,9 +47,9 @@
               <span v-if="detail.episodes" class="meta-tag">{{ detail.episodes }}集</span>
             </div>
             <div class="hero-actions">
-              <button class="action-btn primary" @click="addFavorite">
+              <button class="action-btn" :class="isFavorited ? 'favorited' : 'primary'" @click="toggleFavorite">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
-                收藏
+                {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
           </div>
@@ -132,6 +132,7 @@ const title = ref('')
 const detail = ref(null)
 const loading = ref(false)
 const error = ref('')
+const isFavorited = ref(false)
 
 const coverSrc = computed(() => {
   if (detail.value?.cover) {
@@ -168,6 +169,14 @@ onMounted(async () => {
     error.value = '网络错误，请稍后重试'
   }
   loading.value = false
+
+  // Check if already favorited
+  try {
+    const favRes = await api.getFavorites()
+    if (favRes.isSuccess && favRes.data) {
+      isFavorited.value = favRes.data.some(f => f.detailUrl === url)
+    }
+  } catch { /* silent */ }
 })
 
 function play(ep) {
@@ -182,20 +191,19 @@ function play(ep) {
   })
 }
 
-async function addFavorite() {
+async function toggleFavorite() {
   try {
-    await api.saveFavorite({
-      title: title.value,
-      cover: detail.value?.cover || '',
-      detailUrl: route.query.url || '',
-      sourceName: detail.value?.source || ''
-    })
-    // Simple feedback
-    const btn = document.querySelector('.action-btn.primary')
-    if (btn) {
-      btn.textContent = '✓ 已收藏'
-      setTimeout(() => { btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg> 收藏' }, 2000)
+    if (isFavorited.value) {
+      await api.removeFavorite(route.query.url || '')
+    } else {
+      await api.saveFavorite({
+        title: title.value,
+        cover: detail.value?.cover || '',
+        detailUrl: route.query.url || '',
+        sourceName: detail.value?.source || ''
+      })
     }
+    isFavorited.value = !isFavorited.value
   } catch { /* silent */ }
 }
 </script>
@@ -318,6 +326,15 @@ async function addFavorite() {
 }
 .action-btn.primary:hover {
   background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+.action-btn.favorited {
+  background: var(--bg3);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.action-btn.favorited:hover {
+  background: rgba(251,114,153,0.08);
   transform: translateY(-1px);
 }
 .action-btn:active {
