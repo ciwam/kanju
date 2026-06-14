@@ -58,6 +58,13 @@ export const api = {
     });
   },
 
+  toggleSource(baseUrl) {
+    return request('/sources/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ baseUrl })
+    });
+  },
+
   batchSaveSources(sources) {
     return request('/sources/batch', {
       method: 'POST',

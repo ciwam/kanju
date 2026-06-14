@@ -102,6 +102,16 @@ public class DataService {
         siteSourceMapper.delete(wrapper);
     }
 
+    public void toggleSiteSource(String baseUrl) {
+        LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SiteSource::getBaseUrl, baseUrl);
+        SiteSource s = siteSourceMapper.selectOne(wrapper);
+        if (s != null) {
+            s.setIsDisable(s.getIsDisable() != null && s.getIsDisable() == 1 ? 0 : 1);
+            siteSourceMapper.updateById(s);
+        }
+    }
+
     // ---- History ----
 
     public void saveHistory(String title, String cover, String sourceName,

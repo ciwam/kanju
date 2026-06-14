@@ -19,13 +19,18 @@
           v-for="s in sources"
           :key="s.base_url"
           class="source-item"
+          :class="{ 'is-disabled': s.isDisable === 1 }"
         >
           <div class="source-info">
             <div class="source-name">{{ s.name }}</div>
             <div class="source-url">{{ s.base_url || s.baseUrl }}</div>
           </div>
           <div class="source-btns">
-            <button class="btn-del" @click="delSource(s)">删除</button>
+            <button
+              class="btn-toggle"
+              :class="{ disabled: s.isDisable === 1 }"
+              @click="toggleSource(s)"
+            >{{ s.isDisable === 1 ? '启用' : '禁用' }}</button>
           </div>
         </div>
         <div v-if="!sources.length" class="empty-tip">暂无站源</div>
@@ -55,13 +60,15 @@ onMounted(async () => {
   loading.value = false
 })
 
-async function delSource(s) {
-  if (!confirm('确定删除该站源？')) return
+async function toggleSource(s) {
+  const action = s.isDisable === 1 ? '启用' : '禁用'
+  if (!confirm(`确定${action}该站源？`)) return
   try {
-    await api.deleteSource(s.base_url || s.baseUrl)
-    sources.value = sources.value.filter(x => (x.base_url || x.baseUrl) !== (s.base_url || s.baseUrl))
+    await api.toggleSource(s.base_url || s.baseUrl)
+    // Toggle locally
+    s.isDisable = s.isDisable === 1 ? 0 : 1
   } catch {
-    alert('删除失败')
+    alert('操作失败')
   }
 }
 </script>
@@ -105,6 +112,10 @@ async function delSource(s) {
   margin-bottom: 8px;
   background: var(--card);
   border-radius: 8px;
+  transition: opacity 0.2s;
+}
+.source-item.is-disabled {
+  opacity: 0.5;
 }
 .source-info { flex: 1; }
 .source-name { font-size: 15px; font-weight: 500; }
@@ -123,6 +134,8 @@ async function delSource(s) {
   border: none;
   font-size: 12px;
   cursor: pointer;
+  transition: all 0.2s;
 }
-.btn-del { background: #c0392b; color: white; }
+.btn-toggle { background: var(--accent); color: #fff; }
+.btn-toggle.disabled { background: var(--accent2); color: #fff; }
 </style>

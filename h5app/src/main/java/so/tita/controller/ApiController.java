@@ -213,6 +213,16 @@ public class ApiController {
         }
     }
 
+    @PostMapping("/sources/toggle")
+    public Map<String, Object> toggleSource(@RequestBody Map<String, String> body) {
+        try {
+            dataService.toggleSiteSource(body.get("baseUrl"));
+            return Map.of("isSuccess", true);
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
     @PostMapping("/sources/batch")
     public Map<String, Object> batchSaveSources(@RequestBody String body) {
         try {
