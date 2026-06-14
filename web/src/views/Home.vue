@@ -25,7 +25,7 @@
         </div>
         <h3>欢迎使用 Tita</h3>
         <p>暂无内容，请先在设置中导入站源</p>
-        <button class="welcome-btn" @click="$router.push('/sources')">去导入站源</button>
+        <button class="welcome-btn" @click="$router.push('/settings')">去导入站源</button>
       </div>
 
       <!-- Main Content -->

@@ -9,7 +9,8 @@ const routes = [
   { path: '/live', name: 'Live', component: () => import('../views/Live.vue') },
   { path: '/history', name: 'History', component: () => import('../views/History.vue') },
   { path: '/favorites', name: 'Favorites', component: () => import('../views/Favorites.vue') },
-  { path: '/sources', name: 'Sources', component: () => import('../views/Sources.vue') }
+  { path: '/settings', name: 'Settings', component: () => import('../views/Settings.vue') },
+  { path: '/sources', redirect: '/settings' }
 ]
 
 const router = createRouter({
