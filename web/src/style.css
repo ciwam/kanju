@@ -59,34 +59,10 @@ body {
 
 .main {
   flex: 1;
-  padding: 56px 0 60px;
+  padding: 56px 0 0;
   overflow-y: auto;
 }
 .page { padding: 12px; }
-
-.bottom-nav {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 100;
-  display: flex;
-  background: var(--bg2);
-  border-top: 1px solid var(--border);
-  padding: 6px 0 env(safe-area-inset-bottom, 6px);
-}
-.nav-item {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 4px 0;
-  cursor: pointer;
-  color: var(--text2);
-  transition: color 0.2s;
-}
-.nav-item.active { color: var(--accent); }
-.nav-item span { font-size: 11px; margin-top: 2px; }
 
 .empty-tip {
   text-align: center;
