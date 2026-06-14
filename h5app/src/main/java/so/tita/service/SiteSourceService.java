@@ -301,13 +301,16 @@ public class SiteSourceService {
         result.addProperty("intro", content);
 
         // Parse MacCMS play URLs
-        String playFrom = getStr(vod, "vod_play_from");   // "mtm3u8,mtyun"
+        String playFrom = getStr(vod, "vod_play_from");   // "liangzi,lzm3u8" or "liangzi$$$lzm3u8"
         String playUrl = getStr(vod, "vod_play_url");     // "正片$https://xxx.m3u8$$$正片$https://xxx"
 
         var channels = new JsonArray();
         if (!playFrom.isEmpty() && !playUrl.isEmpty()) {
             String[] sourceUrls = playUrl.split("\\$\\$\\$");
-            String[] sourceNames = playFrom.split(",");
+            // Source names may be comma-separated or $$$-separated
+            String[] sourceNames = playFrom.contains("$$$")
+                ? playFrom.split("\\$\\$\\$")
+                : playFrom.split(",");
 
             for (int i = 0; i < sourceUrls.length && i < sourceNames.length; i++) {
                 var channel = new JsonObject();
