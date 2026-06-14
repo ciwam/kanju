@@ -3,13 +3,10 @@ import App from './App.vue'
 import router from './router'
 import './style.css'
 
-// Apply saved theme on startup
+// Apply saved theme on startup (before Vue mount to avoid flash)
 const saved = localStorage.getItem('theme')
-if (saved === 'dark') {
-  document.documentElement.dataset.theme = 'dark'
-} else {
-  // Default light
-  document.documentElement.dataset.theme = 'light'
-}
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+const isDark = saved === 'dark' || (!saved && prefersDark)
+document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
 
 createApp(App).use(router).mount('#app')
