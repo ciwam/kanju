@@ -206,30 +206,30 @@ async function addFavorite() {
   position: relative;
   background: var(--bg2);
   overflow: hidden;
-  min-height: 280px;
+  min-height: 240px;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 .hero-bg {
   position: absolute;
   inset: 0;
   background-size: cover;
   background-position: center;
-  filter: blur(30px) brightness(0.6);
+  filter: blur(10px) brightness(0.75);
   transform: scale(1.1);
 }
 .hero-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, transparent 40%, var(--bg2) 100%);
+  background: linear-gradient(to bottom, transparent 30%, var(--bg2) 100%);
 }
 .hero-content {
   position: relative;
   z-index: 1;
   display: flex;
   gap: 24px;
-  padding-top: 40px;
-  padding-bottom: 24px;
+  padding-top: 24px;
+  padding-bottom: 20px;
   width: 100%;
 }
 
@@ -261,8 +261,8 @@ async function addFavorite() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding-bottom: 4px;
+  justify-content: flex-start;
+  padding-top: 8px;
 }
 .hero-title {
   font-size: 24px;
