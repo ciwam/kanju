@@ -59,7 +59,13 @@ onMounted(async () => {
 function play(h) {
   router.push({
     name: 'Player',
-    query: { url: h.play_url || h.playUrl, title: h.episode_title || h.episodeTitle, videoTitle: h.title, sourceUrl: h.source_url || h.sourceUrl }
+    query: {
+      url: h.playUrl,
+      title: h.episodeTitle,
+      videoTitle: h.title,
+      sourceUrl: h.sourceUrl,
+      cover: h.cover || ''
+    }
   })
 }
 

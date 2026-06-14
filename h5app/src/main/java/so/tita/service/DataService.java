@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import so.tita.entity.*;
 import so.tita.mapper.*;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -106,16 +107,33 @@ public class DataService {
     public void saveHistory(String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
-        History h = new History();
-        h.setTitle(title);
-        h.setCover(cover);
-        h.setSourceName(sourceName);
-        h.setSourceUrl(sourceUrl);
-        h.setEpisodeTitle(episodeTitle);
-        h.setPlayUrl(playUrl);
-        h.setPlayPosition(position);
-        h.setDuration(duration);
-        historyMapper.insert(h);
+        // Upsert: find existing by sourceUrl + episodeTitle
+        LambdaQueryWrapper<History> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(History::getSourceUrl, sourceUrl);
+        wrapper.eq(History::getEpisodeTitle, episodeTitle);
+        History existing = historyMapper.selectOne(wrapper);
+
+        if (existing != null) {
+            existing.setTitle(title);
+            existing.setCover(cover);
+            existing.setSourceName(sourceName);
+            existing.setPlayUrl(playUrl);
+            existing.setPlayPosition(position);
+            existing.setDuration(duration);
+            existing.setCreatedAt(LocalDateTime.now());
+            historyMapper.updateById(existing);
+        } else {
+            History h = new History();
+            h.setTitle(title);
+            h.setCover(cover);
+            h.setSourceName(sourceName);
+            h.setSourceUrl(sourceUrl);
+            h.setEpisodeTitle(episodeTitle);
+            h.setPlayUrl(playUrl);
+            h.setPlayPosition(position);
+            h.setDuration(duration);
+            historyMapper.insert(h);
+        }
     }
 
     public List<History> getHistory() {

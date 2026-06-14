@@ -17,6 +17,28 @@ const route = useRoute()
 const videoUrl = ref('')
 const isIframe = ref(false)
 let dp = null
+let saveTimer = null
+
+function doSaveHistory(position = 0, duration = 0) {
+  api.saveHistory({
+    title: route.query.videoTitle || '',
+    episodeTitle: route.query.title || '',
+    playUrl: route.query.url || '',
+    sourceUrl: route.query.sourceUrl || '',
+    cover: route.query.cover || '',
+    sourceName: '',
+    position: Math.floor(position),
+    duration: Math.floor(duration)
+  })
+}
+
+function onBeforeUnload() {
+  if (dp && dp.video) {
+    doSaveHistory(dp.video.currentTime || 0, dp.video.duration || 0)
+  } else {
+    doSaveHistory()
+  }
+}
 
 onMounted(async () => {
   const url = route.query.url
@@ -40,17 +62,9 @@ onMounted(async () => {
     isIframe.value = true
   }
 
-  // Save history
-  try {
-    api.saveHistory({
-      title: route.query.videoTitle || '',
-      episodeTitle: route.query.title || '',
-      playUrl: url,
-      sourceUrl: route.query.sourceUrl || '',
-      cover: route.query.cover || '',
-      sourceName: ''
-    })
-  } catch {}
+  // Initial save (create or update without position)
+  doSaveHistory()
+  window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 function initPlayer(url, type) {
@@ -61,7 +75,6 @@ function initPlayer(url, type) {
 
   if (type === 'm3u8' || url.includes('.m3u8')) {
     video.type = 'customHls'
-    // 动态加载 hls.js，仅在 HLS 流时需要
     import('hls.js').then(({ default: Hls }) => {
       window.Hls = Hls
       dp = new DPlayer({ container, video, autoplay: true })
@@ -75,17 +88,35 @@ function initPlayer(url, type) {
 
   dp = new DPlayer({ container, video, autoplay: true })
 
+  // Save on pause with current position
+  dp.on('pause', () => {
+    doSaveHistory(dp.video?.currentTime || 0, dp.video?.duration || 0)
+  })
+
   dp.on('error', () => {
     isIframe.value = true
     videoUrl.value = url
   })
+
+  // Periodic save every 15 seconds during playback
+  saveTimer = setInterval(() => {
+    if (dp && dp.video && !dp.video.paused) {
+      doSaveHistory(dp.video.currentTime || 0, dp.video.duration || 0)
+    }
+  }, 15000)
 }
 
 onUnmounted(() => {
   if (dp) {
+    doSaveHistory(dp.video?.currentTime || 0, dp.video?.duration || 0)
     dp.destroy()
     dp = null
   }
+  if (saveTimer) {
+    clearInterval(saveTimer)
+    saveTimer = null
+  }
+  window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
 
