@@ -132,8 +132,9 @@ public class DataService {
             existing.setCover(cover);
             existing.setSourceName(sourceName);
             existing.setPlayUrl(playUrl);
-            existing.setPlayPosition(position);
-            existing.setDuration(duration);
+            // Only update progress when new value is non-zero (preserve existing progress)
+            if (position > 0) existing.setPlayPosition(position);
+            if (duration > 0) existing.setDuration(duration);
             existing.setCreatedAt(LocalDateTime.now());
             historyMapper.updateById(existing);
         } else {
