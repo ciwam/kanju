@@ -399,55 +399,53 @@ public class ApiController {
             // Subtype (movie/tv)
             data.put("subtype", getStr(subject, "subtype"));
 
-            // Intro: try from API response first, then fall back to scraping + constructed fallback
+            // Intro: try from API response first, then fall back to mobile page scraping
             String intro = getStr(subject, "intro");
             if (intro.isEmpty()) intro = getStr(subject, "description");
             if (intro.isEmpty()) intro = getStr(subject, "card_subtitle");
-            try {
-                String pageUrl = "https://movie.douban.com/subject/" + id + "/";
-                var doc = Jsoup.connect(pageUrl)
-                    .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                    .referrer("https://movie.douban.com/")
-                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                    .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                    .timeout(8000)
-                    .followRedirects(true)
-                    .get();
-                String html = doc.html();
-                // Try <span property="v:summary"> first
-                java.util.regex.Pattern p = java.util.regex.Pattern.compile(
-                    "<span[^>]+property=\"v:summary\"[^>]*>([\\s\\S]*?)</span>",
-                    java.util.regex.Pattern.CASE_INSENSITIVE
-                );
-                var m = p.matcher(html);
-                if (m.find()) {
-                    intro = m.group(1).replaceAll("<[^>]+>", "").trim();
-                }
-                if (intro.isEmpty()) {
-                    // Fallback: meta[property="og:description"]
-                    p = java.util.regex.Pattern.compile(
-                        "<meta[^>]+property=\"og:description\"[^>]+content=\"([^\"]+)\"",
+            if (intro.isEmpty()) {
+                try {
+                    // Use mobile Douban page (desktop page now returns anti-bot verification)
+                    String subtype = getStr(subject, "subtype");
+                    String mobileUrl = "Movie".equals(subtype)
+                        ? "https://m.douban.com/movie/subject/" + id + "/"
+                        : "https://m.douban.com/tv/subject/" + id + "/";
+                    var doc = Jsoup.connect(mobileUrl)
+                        .userAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
+                        .referrer("https://m.douban.com/")
+                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+                        .timeout(8000)
+                        .followRedirects(true)
+                        .get();
+                    String html = doc.html();
+
+                    // Extract from <meta name="description" content="...">
+                    // Format: "{title}豆瓣评分：{rating} 简介：{intro_text}"
+                    java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                        "<meta[^>]+name=\"description\"[^>]+content=\"([^\"]+)\"",
                         java.util.regex.Pattern.CASE_INSENSITIVE
                     );
-                    m = p.matcher(html);
-                    if (m.find()) intro = m.group(1).trim();
+                    var m = p.matcher(html);
+                    if (m.find()) {
+                        String desc = m.group(1).trim();
+                        // Strip the leading "title + 豆瓣评分：X.X 简介：" prefix
+                        int idx = desc.indexOf("简介：");
+                        if (idx >= 0) {
+                            intro = desc.substring(idx + 3).trim();
+                        } else {
+                            intro = desc;
+                        }
+                    }
+
+                    // Clean up whitespace
+                    intro = intro.replaceAll("\\s+", " ").trim();
+                    if (!intro.isEmpty()) {
+                        log.info("Douban intro fetched for subject {}", id);
+                    }
+                } catch (Exception ignored) {
+                    // Intro fetching is best-effort
                 }
-                if (intro.isEmpty()) {
-                    // Fallback: JSON-LD description
-                    p = java.util.regex.Pattern.compile(
-                        "\"description\"\\s*:\\s*\"([^\"]+)\"",
-                        java.util.regex.Pattern.CASE_INSENSITIVE
-                    );
-                    m = p.matcher(html);
-                    if (m.find()) intro = m.group(1).trim();
-                }
-                // Clean up whitespace
-                intro = intro.replaceAll("\\s+", " ").trim();
-                if (!intro.isEmpty()) {
-                    log.info("Douban intro fetched for subject {}", id);
-                }
-            } catch (Exception ignored) {
-                // Intro fetching is best-effort
             }
             data.put("intro", intro);
 
