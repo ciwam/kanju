@@ -80,7 +80,6 @@ function Header() {
       return
     }
     navigate(url)
-    setSearchWord('')
   }
 
   return (

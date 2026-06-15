@@ -44,8 +44,6 @@ export default function Search() {
   return (
     <div className="page">
       <div className="search-page">
-        {query && <h2 className="search-keyword">搜索: {query}</h2>}
-
         {loading && <div className="loading">搜索中...</div>}
 
         {!loading && searched && results.length === 0 && (
