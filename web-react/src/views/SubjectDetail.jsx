@@ -189,9 +189,21 @@ export default function SubjectDetail() {
             video: { url, type: 'customHls' },
             customType: {
               customHls: function(video, player) {
-                const hls = new Hls()
+                const hls = new Hls({
+                  maxBufferLength: 15,
+                  maxMaxBufferLength: 30,
+                  backBufferLength: 30,
+                  lowLatencyMode: true,
+                  enableWorker: true,
+                  startLevel: -1,
+                  nudgeOffset: 0.1,
+                  nudgeMaxRetry: 5
+                })
                 hls.loadSource(video.src)
                 hls.attachMedia(player.video)
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                  player.video.play().catch(() => {})
+                })
               }
             },
             autoplay: true
