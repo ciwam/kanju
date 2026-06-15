@@ -922,6 +922,38 @@ body {
   width: 100%;
   height: 100%;
 }
+
+/* Fullscreen support for DPlayer inside detail page */
+.detail-dplayer:fullscreen,
+.detail-dplayer:-webkit-full-screen,
+.detail-dplayer:-moz-full-screen {
+  width: 100vw;
+  height: 100vh;
+  background: #000;
+}
+
+/* Ensure DPlayer's internal video fills fullscreen */
+.detail-dplayer:fullscreen .dplayer,
+.detail-dplayer:-webkit-full-screen .dplayer,
+.detail-dplayer:-moz-full-screen .dplayer {
+  width: 100vw !important;
+  height: 100vh !important;
+}
+
+.detail-dplayer:fullscreen .dplayer-video-wrap,
+.detail-dplayer:-webkit-full-screen .dplayer-video-wrap,
+.detail-dplayer:-moz-full-screen .dplayer-video-wrap {
+  width: 100vw !important;
+  height: 100vh !important;
+}
+
+.detail-dplayer:fullscreen .dplayer-video-current,
+.detail-dplayer:-webkit-full-screen .dplayer-video-current,
+.detail-dplayer:-moz-full-screen .dplayer-video-current {
+  width: 100vw !important;
+  height: 100vh !important;
+  object-fit: contain;
+}
 .player-loading {
   display: flex;
   flex-direction: column;

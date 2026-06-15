@@ -27,6 +27,7 @@ export default function SubjectDetail() {
   const pendingEpUrl = searchParams.get('epUrl') || ''
   const detailDpRef = useRef(null)
   const stallCleanupRef = useRef(null)
+  const fsCleanupRef = useRef(null)
   const containerRef = useRef(null)
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0]
@@ -203,6 +204,45 @@ export default function SubjectDetail() {
     }).then(() => console.log('[Player] saveHistory success')).catch((e) => console.error('[Player] saveHistory error:', e))
   }
 
+  function setupFullscreenEvents(dp) {
+    if (!dp || !containerRef.current) return
+    const playerEl = containerRef.current.closest('.detail-player')
+    if (!playerEl) return
+
+    const enterFullscreen = () => {
+      playerEl.style.overflow = 'visible'
+      playerEl.style.borderRadius = '0'
+      playerEl.style.zIndex = '9999'
+    }
+    const exitFullscreen = () => {
+      playerEl.style.overflow = ''
+      playerEl.style.borderRadius = ''
+      playerEl.style.zIndex = ''
+    }
+
+    // DPlayer events (DPlayer emits 'fullscreen' and 'fullscreen_cancel')
+    dp.on('fullscreen', enterFullscreen)
+    dp.on('fullscreen_cancel', exitFullscreen)
+
+    // Also listen on document for Escape key or other browser fullscreen exits
+    const onFsChange = () => {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        exitFullscreen()
+      }
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
+    document.addEventListener('webkitfullscreenchange', onFsChange)
+
+    // Store cleanup ref
+    const prevCleanup = fsCleanupRef.current
+    fsCleanupRef.current = () => {
+      document.removeEventListener('fullscreenchange', onFsChange)
+      document.removeEventListener('webkitfullscreenchange', onFsChange)
+      exitFullscreen()
+      if (prevCleanup) prevCleanup()
+    }
+  }
+
   function initDetailPlayer(url, type) {
     console.log('[Player] ========== initDetailPlayer START ==========')
     console.log('[Player] url=', url, 'type=', type)
@@ -216,6 +256,11 @@ export default function SubjectDetail() {
       console.log('[Player] destroying previous DPlayer instance')
       detailDpRef.current.destroy()
       detailDpRef.current = null
+    }
+    if (fsCleanupRef.current) {
+      console.log('[Player] cleaning up previous fullscreen events')
+      fsCleanupRef.current()
+      fsCleanupRef.current = null
     }
     if (stallCleanupRef.current) {
       console.log('[Player] cleaning up previous stall recovery')
@@ -283,6 +328,7 @@ export default function SubjectDetail() {
             },
             autoplay: true
           })
+          setupFullscreenEvents(detailDpRef.current)
           console.log('[Player] DPlayer instance created (HLS)')
         }).catch(e => {
           console.error('[Player] Failed to load hls.js:', e)
@@ -291,6 +337,7 @@ export default function SubjectDetail() {
       }
       console.log('[Player] non-HLS, creating DPlayer with type=auto')
       detailDpRef.current = new DPlayer({ container, video: { url, type: 'auto' }, autoplay: true })
+      setupFullscreenEvents(detailDpRef.current)
       console.log('[Player] DPlayer instance created (auto)')
     }).catch(e => {
       console.error('[Player] Failed to load DPlayer:', e)
@@ -299,6 +346,7 @@ export default function SubjectDetail() {
 
   useEffect(() => {
     return () => {
+      if (fsCleanupRef.current) { fsCleanupRef.current(); fsCleanupRef.current = null }
       if (stallCleanupRef.current) { stallCleanupRef.current(); stallCleanupRef.current = null }
       if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
     }
