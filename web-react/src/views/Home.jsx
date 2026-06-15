@@ -5,7 +5,7 @@ import { VideoIcon, StarIcon } from '../components/icons'
 
 const tvTabs = [
   { key: 'hot', label: '最近热门剧集', children: [
-    { key: 'all', label: '综合', tag: '综艺' },
+    { key: 'all', label: '综合', tag: '热门' },
     { key: 'domestic', label: '国产剧', tag: '国产剧' },
     { key: 'western', label: '欧美剧', tag: '美剧' },
     { key: 'japanese', label: '日料', tag: '日剧' },
