@@ -144,13 +144,6 @@ public class ApiController {
         return Map.of("isSuccess", true, "data", favs);
     }
 
-    private static class DetailResult {
-        final List<Map<String, Object>> channels = new ArrayList<>();
-        String cover = "";
-        String intro = "";
-        boolean success = false;
-    }
-
     @PostMapping("/search")
     public Map<String, Object> search(@RequestBody Map<String, String> body) {
         try {
@@ -236,68 +229,61 @@ public class ApiController {
                 return Map.of("isSuccess", false, "errorMsg", "站源未找到");
             }
 
-            // Aggregate channels from ALL sources (parallel)
-            var channelFutures = new ArrayList<CompletableFuture<DetailResult>>();
-            for (var source : sources) {
-                final var src = source;
-                channelFutures.add(CompletableFuture.supplyAsync(() -> {
-                    DetailResult dr = new DetailResult();
-                    try {
-                        String sourceJson = gson.toJson(src);
-                        String detailResult = siteSourceService.getDetail(sourceJson, url);
-                        var detailResp = gson.fromJson(detailResult, Map.class);
-
-                        if (isSuccessWithData(detailResp)) {
-                            if (detailResp.containsKey("channels")) {
-                                @SuppressWarnings("unchecked")
-                                List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
-                                for (var ch : channels) {
-                                    ch.put("_sourceName", src.getName());
-                                }
-                                dr.channels.addAll(channels);
-                                dr.success = true;
-                            }
-                            if (detailResp.containsKey("cover")) dr.cover = String.valueOf(detailResp.get("cover"));
-                            if (detailResp.containsKey("intro")) dr.intro = String.valueOf(detailResp.get("intro"));
-                        } else if (!title.isEmpty() && "json_api".equals(src.getSourceType())) {
-                            String searchResult = siteSourceService.search(sourceJson, title);
-                            var searchResp = JsonParser.parseString(searchResult).getAsJsonObject();
-                            if (searchResp.has("data") && !searchResp.getAsJsonArray("data").isEmpty()) {
-                                String firstUrl = searchResp.getAsJsonArray("data").get(0).getAsJsonObject().get("url").getAsString();
-                                String srcDetail = siteSourceService.getDetail(sourceJson, firstUrl);
-                                var srcResp = gson.fromJson(srcDetail, Map.class);
-                                if (srcResp.containsKey("channels")) {
-                                    @SuppressWarnings("unchecked")
-                                    List<Map<String, Object>> channels = (List<Map<String, Object>>) srcResp.get("channels");
-                                    for (var ch : channels) {
-                                        ch.put("_sourceName", src.getName());
-                                    }
-                                    dr.channels.addAll(channels);
-                                    dr.success = true;
-                                }
-                                if (srcResp.containsKey("cover")) dr.cover = String.valueOf(srcResp.get("cover"));
-                                if (srcResp.containsKey("intro")) dr.intro = String.valueOf(srcResp.get("intro"));
-                            }
-                        }
-                    } catch (Exception e) {
-                        log.warn("Source detail query failed: {}", src.getName(), e);
-                    }
-                    return dr;
-                }, SEARCH_EXECUTOR));
-            }
-            CompletableFuture.allOf(channelFutures.toArray(new CompletableFuture[0]))
-                .get(SEARCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
+            // Aggregate channels from ALL sources
             List<Map<String, Object>> allChannels = new ArrayList<>();
             String cover = "";
             String intro = "";
             boolean anySuccess = false;
-            for (var f : channelFutures) {
-                DetailResult dr = f.join();
-                allChannels.addAll(dr.channels);
-                if (dr.success) anySuccess = true;
-                if (cover.isEmpty() && !dr.cover.isEmpty()) cover = dr.cover;
-                if (intro.isEmpty() && !dr.intro.isEmpty()) intro = dr.intro;
+
+            for (var source : sources) {
+                try {
+                    String sourceJson = gson.toJson(source);
+                    String detailResult = siteSourceService.getDetail(sourceJson, url);
+                    var detailResp = gson.fromJson(detailResult, Map.class);
+
+                    if (isSuccessWithData(detailResp)) {
+                        if (detailResp.containsKey("channels")) {
+                            @SuppressWarnings("unchecked")
+                            List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
+                            for (var ch : channels) {
+                                ch.put("_sourceName", source.getName());
+                            }
+                            allChannels.addAll(channels);
+                            anySuccess = true;
+                        }
+                        if (cover.isEmpty() && detailResp.containsKey("cover")) {
+                            cover = String.valueOf(detailResp.get("cover"));
+                        }
+                        if (intro.isEmpty() && detailResp.containsKey("intro")) {
+                            intro = String.valueOf(detailResp.get("intro"));
+                        }
+                    } else if (!title.isEmpty() && "json_api".equals(source.getSourceType())) {
+                        String searchResult = siteSourceService.search(sourceJson, title);
+                        var searchResp = JsonParser.parseString(searchResult).getAsJsonObject();
+                        if (searchResp.has("data") && !searchResp.getAsJsonArray("data").isEmpty()) {
+                            String firstUrl = searchResp.getAsJsonArray("data").get(0).getAsJsonObject().get("url").getAsString();
+                            String srcDetail = siteSourceService.getDetail(sourceJson, firstUrl);
+                            var srcResp = gson.fromJson(srcDetail, Map.class);
+                            if (srcResp.containsKey("channels")) {
+                                @SuppressWarnings("unchecked")
+                                List<Map<String, Object>> channels = (List<Map<String, Object>>) srcResp.get("channels");
+                                for (var ch : channels) {
+                                    ch.put("_sourceName", source.getName());
+                                }
+                                allChannels.addAll(channels);
+                                anySuccess = true;
+                            }
+                            if (cover.isEmpty() && srcResp.containsKey("cover")) {
+                                cover = String.valueOf(srcResp.get("cover"));
+                            }
+                            if (intro.isEmpty() && srcResp.containsKey("intro")) {
+                                intro = String.valueOf(srcResp.get("intro"));
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("Source detail query failed: {}", source.getName(), e);
+                }
             }
 
             Map<String, Object> merged = new LinkedHashMap<>();
