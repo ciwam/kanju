@@ -52,7 +52,9 @@ export default function Detail() {
       if (favRes.isSuccess && favRes.data) {
         setIsFavorited(favRes.data.some(f => f.detailUrl === url))
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to check favorite:', e)
+    }
   }
 
   async function loadPlayer(ep) {
@@ -97,7 +99,9 @@ export default function Detail() {
         })
       }
       setIsFavorited(!isFavorited)
-    } catch {}
+    } catch (e) {
+      console.error('Failed to toggle favorite:', e)
+    }
   }
 
   if (loading) {
@@ -132,7 +136,7 @@ export default function Detail() {
           {!showPlayer && firstEpisode ? (
             <div className="player-poster" onClick={playFirst}>
               {detail?.cover ? (
-                <img src={detail.cover} className="poster-img" alt="" />
+                <img src={detail.cover} className="poster-img" alt={title} />
               ) : (
                 <div className="poster-placeholder">
                   <VideoIcon size={48} color="var(--text3)" strokeWidth={1.5} />
@@ -153,6 +157,7 @@ export default function Detail() {
               className="player-iframe"
               allowFullScreen
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              title="视频播放器"
             />
           ) : (
             <div className="player-empty">

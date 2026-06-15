@@ -10,6 +10,7 @@ export default function Cctv() {
   const [currentChannel, setCurrentChannel] = useState(null)
   const [toastMsg, setToastMsg] = useState('')
   const dpRef = useRef(null)
+  const containerRef = useRef(null)
 
   useEffect(() => {
     loadChannels()
@@ -29,7 +30,9 @@ export default function Cctv() {
           selectChannel(found)
         }
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load channels:', e)
+    }
   }
 
   function selectChannel(ch) {
@@ -39,7 +42,7 @@ export default function Cctv() {
   }
 
   function initPlayer(url) {
-    const container = document.getElementById('dplayer')
+    const container = containerRef.current
     if (!container) return
 
     if (url.includes('.m3u8')) {
@@ -79,7 +82,9 @@ export default function Cctv() {
         }
         showToast(`已更新 ${res.updated.length} 个频道源：${res.updated.join('、')}`)
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to check sources:', e)
+    }
   }
 
   function showToast(msg) {
@@ -97,7 +102,7 @@ export default function Cctv() {
               <p>选择频道开始播放</p>
             </div>
           ) : (
-            <div id="dplayer" className="dplayer-container" />
+            <div ref={containerRef} className="dplayer-container" />
           )}
         </div>
         <div className="channel-sidebar">

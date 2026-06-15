@@ -16,7 +16,9 @@ export default function Favorites() {
     try {
       const data = await api.getFavorites()
       setList(data.isSuccess ? (data.data || []) : [])
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load favorites:', e)
+    }
     setLoading(false)
   }
 
@@ -42,7 +44,7 @@ export default function Favorites() {
         list.map(f => (
           <div key={f.id} className="history-item" onClick={() => openDetail(f)}>
             {f.cover ? (
-              <img src={proxyCover(f.cover)} onError={(e) => e.target.style.display = 'none'} />
+              <img src={proxyCover(f.cover)} loading="lazy" alt={f.title} onError={(e) => e.target.style.display = 'none'} />
             ) : (
               <div className="history-placeholder" />
             )}

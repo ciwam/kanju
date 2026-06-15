@@ -11,13 +11,14 @@ export default function Search() {
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
 
+  const query = searchParams.get('q') || ''
+
   useEffect(() => {
-    const q = searchParams.get('q')
-    if (q) {
-      setKeyword(q)
-      doSearch(q)
+    if (query) {
+      setKeyword(query)
+      doSearch(query)
     }
-  }, [searchParams.get('q')])
+  }, [query])
 
   async function doSearch(kw) {
     const searchKeyword = kw || keyword
@@ -32,7 +33,8 @@ export default function Search() {
       } else {
         setResults([])
       }
-    } catch {
+    } catch (e) {
+      console.error('Search failed:', e)
       setResults([])
     }
     setLoading(false)
@@ -69,13 +71,14 @@ export default function Search() {
 
         {results.length > 0 && (
           <div className="grid-5">
-            {results.map((item, i) => (
-              <div key={i} className="video-card" onClick={() => openDetail(item)}>
+            {results.map((item) => (
+              <div key={item.url} className="video-card" onClick={() => openDetail(item)}>
                 <div className="cover-wrap">
                   {item.cover ? (
                     <img
                       src={item.cover}
                       loading="lazy"
+                      alt={item.title}
                       onError={(e) => e.target.style.display = 'none'}
                     />
                   ) : (

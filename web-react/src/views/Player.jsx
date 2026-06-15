@@ -7,6 +7,7 @@ export default function Player() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const dpRef = useRef(null)
+  const containerRef = useRef(null)
   const saveChainRef = useRef(Promise.resolve())
 
   const url = searchParams.get('url') || ''
@@ -55,7 +56,7 @@ export default function Player() {
   }
 
   function initPlayer(videoUrl, type) {
-    const container = document.getElementById('player')
+    const container = containerRef.current
     if (!container) return
     if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
     container.innerHTML = ''
@@ -106,7 +107,7 @@ export default function Player() {
         position: Math.floor(dpRef.current.video.currentTime || 0),
         duration: Math.floor(dpRef.current.video.duration || 0)
       })
-    ).catch(() => {})
+    ).catch((e) => console.error('Failed to save progress:', e))
   }
 
   useEffect(() => {
@@ -143,9 +144,10 @@ export default function Player() {
             src={playerUrl}
             className="player-iframe"
             allowFullScreen
+            title="视频播放器"
           />
         ) : (
-          <div id="player" className="dplayer-container" />
+          <div ref={containerRef} className="dplayer-container" />
         )}
       </div>
     </div>

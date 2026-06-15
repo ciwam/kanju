@@ -24,6 +24,7 @@ export default function SubjectDetail() {
   const cover = searchParams.get('cover') || ''
   const pendingEpUrl = searchParams.get('epUrl') || ''
   const detailDpRef = useRef(null)
+  const containerRef = useRef(null)
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0]
   const displayIntro = (data?.intro || detailData?.intro || '').replace(/&[a-z]+;/gi, '').trim()
@@ -80,7 +81,9 @@ export default function SubjectDetail() {
       if (favRes.isSuccess && favRes.data) {
         setIsFavorited(favRes.data.some(f => f.detailUrl === data?.url))
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to check favorite:', e)
+    }
   }
 
   async function searchSources() {
@@ -98,7 +101,9 @@ export default function SubjectDetail() {
         const detailRes = await api.getDetail(res.data[0].url, '', title)
         if (detailRes.isSuccess) setDetailData(detailRes)
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to search sources:', e)
+    }
     setSearchLoading(false)
   }
 
@@ -135,11 +140,11 @@ export default function SubjectDetail() {
       playUrl: ep.url,
       position: 0,
       duration: 0
-    }).catch(() => {})
+    }).catch((e) => console.error('Failed to save history:', e))
   }
 
   function initDetailPlayer(url, type) {
-    const container = document.getElementById('detail-dplayer')
+    const container = containerRef.current
     if (!container) return
     if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
     container.innerHTML = ''
@@ -177,7 +182,9 @@ export default function SubjectDetail() {
         })
       }
       setIsFavorited(!isFavorited)
-    } catch {}
+    } catch (e) {
+      console.error('Failed to toggle favorite:', e)
+    }
   }
 
   if (loading) {
@@ -211,7 +218,7 @@ export default function SubjectDetail() {
           {!showPlayer && firstEpisode ? (
             <div className="player-poster" onClick={() => { setShowPlayer(true); loadPlayer(firstEpisode) }}>
               {coverSrc ? (
-                <img src={coverSrc} className="poster-img" alt="" />
+                <img src={coverSrc} className="poster-img" alt={data?.title || ''} />
               ) : (
                 <div className="poster-placeholder">
                   <VideoIcon size={48} color="var(--text3)" strokeWidth={1.5} />
@@ -227,13 +234,14 @@ export default function SubjectDetail() {
           ) : playerLoading ? (
             <div className="player-loading">加载播放源...</div>
           ) : playerUrl && !isIframe ? (
-            <div id="detail-dplayer" className="detail-dplayer" />
+            <div ref={containerRef} className="detail-dplayer" />
           ) : playerUrl ? (
             <iframe
               src={playerUrl}
               className="player-iframe"
               allowFullScreen
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              title="视频播放器"
             />
           ) : (
             <div className="player-empty">

@@ -174,6 +174,7 @@ body {
   background: var(--border);
   border-radius: 4px;
   animation: bili-pulse 1.5s ease-in-out infinite;
+  will-change: opacity;
 }
 
 ::-webkit-scrollbar {
@@ -394,7 +395,7 @@ body {
   color: var(--text2);
   text-decoration: none;
   border-radius: 6px;
-  transition: all 0.2s;
+  transition: color 0.2s, background-color 0.2s;
   white-space: nowrap;
 }
 
@@ -422,7 +423,7 @@ body {
   border-radius: 20px;
   padding: 7px 16px;
   gap: 8px;
-  transition: all 0.25s;
+  transition: border-color 0.25s, background-color 0.25s, box-shadow 0.25s;
   cursor: pointer;
 }
 
@@ -469,7 +470,7 @@ body {
   background: transparent;
   color: var(--text2);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s;
   text-decoration: none;
 }
 
@@ -593,7 +594,7 @@ body {
   font-size: 14px;
   line-height: 1.4;
   cursor: pointer;
-  transition: all 0.25s;
+  transition: border-color 0.25s, color 0.25s, background-color 0.25s;
   white-space: nowrap;
   user-select: none;
   display: inline-flex;
@@ -986,7 +987,7 @@ body {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: opacity 0.2s, background-color 0.2s;
 }
 .action-btn.primary {
   background: var(--accent);
@@ -1064,7 +1065,7 @@ body {
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: border-color 0.2s, color 0.2s, background-color 0.2s;
   white-space: nowrap;
 }
 .ep-btn:hover {
@@ -1400,7 +1401,7 @@ body {
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: border-color 0.2s, color 0.2s;
 }
 .btn-outline:hover {
   border-color: var(--accent);
@@ -1448,7 +1449,7 @@ body {
   cursor: pointer;
   background: var(--bg3);
   color: var(--text2);
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s;
 }
 .btn-toggle.active {
   background: var(--accent);
@@ -1462,7 +1463,7 @@ body {
   cursor: pointer;
   background: var(--bg3);
   color: var(--text2);
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s;
 }
 .btn-del:hover {
   background: #ff4d4f;
@@ -1490,7 +1491,7 @@ body {
   color: var(--text2);
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: border-color 0.2s, color 0.2s, background-color 0.2s;
 }
 .group-tab:hover {
   border-color: var(--accent);

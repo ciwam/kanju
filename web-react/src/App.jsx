@@ -1,28 +1,32 @@
 import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon } from './components/icons'
 import { ErrorProvider } from './components/ErrorContext'
-import Home from './views/Home'
-import Search from './views/Search'
-import Detail from './views/Detail'
-import SubjectDetail from './views/SubjectDetail'
-import Player from './views/Player'
-import Live from './views/Live'
-import Cctv from './views/Cctv'
-import HistoryPage from './views/History'
-import Favorites from './views/Favorites'
-import Settings from './views/Settings'
+
+const Home = lazy(() => import('./views/Home'))
+const Search = lazy(() => import('./views/Search'))
+const Detail = lazy(() => import('./views/Detail'))
+const SubjectDetail = lazy(() => import('./views/SubjectDetail'))
+const Player = lazy(() => import('./views/Player'))
+const Live = lazy(() => import('./views/Live'))
+const Cctv = lazy(() => import('./views/Cctv'))
+const HistoryPage = lazy(() => import('./views/History'))
+const Favorites = lazy(() => import('./views/Favorites'))
+const Settings = lazy(() => import('./views/Settings'))
 
 function Header() {
   const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === 'dark')
   const [searchWord, setSearchWord] = useState('')
   const searchInput = useRef(null)
   const navigate = useNavigate()
-  const location = useLocation()
 
   useEffect(() => {
-    setIsDark(document.documentElement.dataset.theme === 'dark')
-  }, [location])
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.dataset.theme === 'dark')
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
+  }, [])
 
   function toggleTheme() {
     const newTheme = !isDark
@@ -118,18 +122,20 @@ export default function App() {
         <div id="app">
           <Header />
           <main className="main">
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/search" element={<Search />} />
-              <Route path="/detail" element={<Detail />} />
-              <Route path="/subject/:id" element={<SubjectDetail />} />
-              <Route path="/player" element={<Player />} />
-              <Route path="/live" element={<Live />} />
-              <Route path="/cctv" element={<Cctv />} />
-              <Route path="/history" element={<HistoryPage />} />
-              <Route path="/favorites" element={<Favorites />} />
-              <Route path="/settings" element={<Settings />} />
-            </Routes>
+            <Suspense fallback={<div className="loading">加载中...</div>}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/search" element={<Search />} />
+                <Route path="/detail" element={<Detail />} />
+                <Route path="/subject/:id" element={<SubjectDetail />} />
+                <Route path="/player" element={<Player />} />
+                <Route path="/live" element={<Live />} />
+                <Route path="/cctv" element={<Cctv />} />
+                <Route path="/history" element={<HistoryPage />} />
+                <Route path="/favorites" element={<Favorites />} />
+                <Route path="/settings" element={<Settings />} />
+              </Routes>
+            </Suspense>
           </main>
           <BottomNav />
         </div>

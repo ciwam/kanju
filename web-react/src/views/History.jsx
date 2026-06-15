@@ -17,7 +17,9 @@ export default function History() {
     try {
       const data = await api.getHistory()
       setList(data.isSuccess ? (data.data || []) : [])
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load history:', e)
+    }
     setLoading(false)
   }
 
@@ -70,7 +72,7 @@ export default function History() {
           <div key={h.id} className="history-item" onClick={() => play(h)}>
             <div className="hi-cover">
               {h.cover ? (
-                <img src={proxyCover(h.cover)} onError={(e) => e.target.style.display = 'none'} />
+                <img src={proxyCover(h.cover)} loading="lazy" alt={h.title} onError={(e) => e.target.style.display = 'none'} />
               ) : (
                 <div className="hi-cover-ph">
                   <VideoIcon size={24} color="var(--text3)" strokeWidth={1.5} />

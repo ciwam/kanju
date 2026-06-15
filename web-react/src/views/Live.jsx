@@ -23,7 +23,9 @@ export default function Live() {
         const uniqueGroups = [...new Set(data.data.map(c => c.group_name).filter(Boolean))]
         setGroups(uniqueGroups)
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load channels:', e)
+    }
     setLoading(false)
   }
 
@@ -65,8 +67,8 @@ export default function Live() {
 
       {filteredChannels.length > 0 ? (
         <div className="grid-5">
-          {filteredChannels.map((ch, i) => (
-            <div key={i} className="live-card" onClick={() => playChannel(ch)}>
+          {filteredChannels.map((ch) => (
+            <div key={ch.name} className="live-card" onClick={() => playChannel(ch)}>
               <div className="live-icon">
                 <TvIcon size={28} />
               </div>

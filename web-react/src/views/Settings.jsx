@@ -7,6 +7,7 @@ export default function Settings() {
   const [showImport, setShowImport] = useState(false)
   const [importJson, setImportJson] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [toastMsg, setToastMsg] = useState('')
 
   useEffect(() => {
     loadSources()
@@ -17,7 +18,9 @@ export default function Settings() {
     try {
       const data = await api.getSources()
       setSources(data.isSuccess ? (data.data || []) : [])
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load sources:', e)
+    }
     setLoading(false)
   }
 
@@ -25,7 +28,9 @@ export default function Settings() {
     try {
       await api.toggleSource(baseUrl)
       loadSources()
-    } catch {}
+    } catch (e) {
+      console.error('Failed to toggle source:', e)
+    }
   }
 
   async function deleteSource(baseUrl) {
@@ -33,7 +38,14 @@ export default function Settings() {
       await api.deleteSource(baseUrl)
       setConfirmDelete(null)
       loadSources()
-    } catch {}
+    } catch (e) {
+      console.error('Failed to delete source:', e)
+    }
+  }
+
+  function showToast(msg) {
+    setToastMsg(msg)
+    setTimeout(() => setToastMsg(''), 3000)
   }
 
   async function importSources() {
@@ -45,7 +57,7 @@ export default function Settings() {
       setImportJson('')
       loadSources()
     } catch {
-      alert('JSON 格式错误')
+      showToast('JSON 格式错误')
     }
   }
 
@@ -79,8 +91,8 @@ export default function Settings() {
 
         {sources.length > 0 ? (
           <div className="source-list">
-            {sources.map((s, i) => (
-              <div key={i} className="source-item">
+            {sources.map((s) => (
+              <div key={s.baseUrl} className="source-item">
                 <div className="source-info">
                   <div className="source-name">{s.name || s.baseUrl}</div>
                   <div className="source-url">{s.baseUrl}</div>
@@ -129,6 +141,12 @@ export default function Settings() {
               <button className="btn-confirm" onClick={() => deleteSource(confirmDelete)}>删除</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="toast">
+          <span>{toastMsg}</span>
         </div>
       )}
     </div>

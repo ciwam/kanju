@@ -9,13 +9,14 @@ import so.tita.service.DataService;
 import so.tita.service.SiteSourceService;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.InetAddress;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
+@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000", "http://127.0.0.1:5173"})
 public class ApiController {
 
     private static final Logger log = LoggerFactory.getLogger(ApiController.class);
@@ -67,7 +68,9 @@ public class ApiController {
                                 allResults.add(map);
                             }
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        log.warn("Source search failed: {}", source.getName(), e);
+                    }
                 }
                 return Map.of("isSuccess", true, "data", allResults);
             }
@@ -82,7 +85,8 @@ public class ApiController {
             }
             return Map.of("isSuccess", false, "errorMsg", "站源未找到");
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Search failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "搜索失败，请稍后重试");
         }
     }
 
@@ -164,8 +168,8 @@ public class ApiController {
                             }
                         }
                     }
-                } catch (Exception ignored) {
-                    // Source failed, skip
+                } catch (Exception e) {
+                    log.warn("Source detail query failed: {}", source.getName(), e);
                 }
             }
 
@@ -176,7 +180,8 @@ public class ApiController {
             merged.put("channels", allChannels);
             return merged;
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Detail query failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "获取详情失败，请稍后重试");
         }
     }
 
@@ -187,7 +192,8 @@ public class ApiController {
             String result = siteSourceService.getPlayUrl(url);
             return gson.fromJson(result, Map.class);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Get play URL failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "获取播放地址失败");
         }
     }
 
@@ -203,7 +209,8 @@ public class ApiController {
             dataService.saveSiteSource(body);
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Save source failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "保存站源失败");
         }
     }
 
@@ -213,7 +220,8 @@ public class ApiController {
             dataService.deleteSiteSource(body.get("baseUrl"));
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Delete source failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "删除站源失败");
         }
     }
 
@@ -223,7 +231,8 @@ public class ApiController {
             dataService.toggleSiteSource(body.get("baseUrl"));
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Toggle source failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "切换站源状态失败");
         }
     }
 
@@ -236,7 +245,8 @@ public class ApiController {
             }
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Batch save sources failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "批量导入失败");
         }
     }
 
@@ -261,7 +271,8 @@ public class ApiController {
             );
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Save history failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "保存历史记录失败");
         }
     }
 
@@ -282,7 +293,8 @@ public class ApiController {
             );
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Save favorite failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "收藏失败");
         }
     }
 
@@ -292,7 +304,8 @@ public class ApiController {
             dataService.removeFavorite(body.get("detailUrl"));
             return Map.of("isSuccess", true);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Remove favorite failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "取消收藏失败");
         }
     }
 
@@ -436,7 +449,8 @@ public class ApiController {
             }
             return Map.of("isSuccess", true, "data", list);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Douban query failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "查询豆瓣失败，请稍后重试");
         }
     }
 
@@ -553,20 +567,25 @@ public class ApiController {
                     if (!intro.isEmpty()) {
                         log.info("Douban intro fetched for subject {}", id);
                     }
-                } catch (Exception ignored) {
-                    // Intro fetching is best-effort
+                } catch (Exception e) {
+                    log.debug("Intro fetching failed for subject {}", id, e);
                 }
             }
             data.put("intro", intro);
 
             return Map.of("isSuccess", true, "data", data);
         } catch (Exception e) {
-            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+            log.error("Douban subject query failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "获取影片详情失败");
         }
     }
 
     @GetMapping("/proxy/image")
     public void proxyImage(@RequestParam String url, HttpServletResponse response) {
+        if (!isUrlSafe(url)) {
+            response.setStatus(403);
+            return;
+        }
         try {
             var conn = new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
@@ -580,6 +599,31 @@ public class ApiController {
             }
         } catch (Exception e) {
             response.setStatus(404);
+        }
+    }
+
+    private boolean isUrlSafe(String urlStr) {
+        try {
+            var url = new java.net.URL(urlStr);
+            String protocol = url.getProtocol();
+            if (!"http".equals(protocol) && !"https".equals(protocol)) {
+                return false;
+            }
+            String host = url.getHost();
+            if (host == null || host.isEmpty()) {
+                return false;
+            }
+            InetAddress addr = InetAddress.getByName(host);
+            if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isSiteLocalAddress()
+                || addr.isLinkLocalAddress() || addr.isMulticastAddress()) {
+                return false;
+            }
+            if (host.equals("169.254.169.254") || host.startsWith("10.") || host.startsWith("192.168.")) {
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 }

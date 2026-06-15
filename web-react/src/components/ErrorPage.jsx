@@ -12,7 +12,7 @@ export default function ErrorPage({ onRetry }) {
         <div className="error-info">
           <div className="error-info-item">
             <span className="error-label">后端地址:</span>
-            <span className="error-value">http://localhost:28088</span>
+            <span className="error-value">{import.meta.env.VITE_API_URL || 'http://localhost:28088'}</span>
           </div>
           <div className="error-info-item">
             <span className="error-label">错误原因:</span>

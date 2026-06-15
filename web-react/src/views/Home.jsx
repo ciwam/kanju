@@ -22,6 +22,7 @@ export default function Home() {
   const [hasMore, setHasMore] = useState(true)
   const catBarRef = useRef(null)
   const scrollTimerRef = useRef(null)
+  const itemsCountRef = useRef(0)
 
   const currentCat = categories.find(c => c.key === activeCat) || categories[0]
   const allEmpty = !initialLoading && !items.length
@@ -45,23 +46,28 @@ export default function Home() {
         setItems([])
         setHasMore(false)
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load data:', e)
+    }
     setInitialLoading(false)
   }, [currentCat, mapItem])
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true)
     try {
-      const data = await api.getDouban(currentCat.type, currentCat.tag, 20, items.length)
+      const data = await api.getDouban(currentCat.type, currentCat.tag, 20, itemsCountRef.current)
       if (data.isSuccess && data.data && data.data.length) {
-        setItems(prev => [...prev, ...data.data.map(mapItem)])
+        setItems(prev => {
+          itemsCountRef.current = prev.length + data.data.length
+          return [...prev, ...data.data.map(mapItem)]
+        })
         setHasMore(data.data.length >= 20)
       } else {
         setHasMore(false)
       }
     } catch {}
     setLoadingMore(false)
-  }, [currentCat, items.length, mapItem])
+  }, [currentCat, mapItem])
 
   useEffect(() => {
     loadData()
@@ -153,13 +159,14 @@ export default function Home() {
 
       {items.length > 0 && (
         <div className="grid-5">
-          {items.map((item, i) => (
-            <div key={i} className="video-card" onClick={() => openDouban(item)}>
+          {items.map((item) => (
+            <div key={item.url} className="video-card" onClick={() => openDouban(item)}>
               <div className="cover-wrap">
                 {item.cover ? (
                   <img
                     src={item.cover}
                     loading="lazy"
+                    alt={item.title}
                     onError={(e) => e.target.style.display = 'none'}
                   />
                 ) : (
