@@ -71,9 +71,15 @@ function Header() {
   }
 
   function doSearch(e) {
-    e.preventDefault()
-    if (!searchWord.trim()) return
-    navigate(`/search?q=${encodeURIComponent(searchWord.trim())}`)
+    if (e) e.preventDefault()
+    const kw = searchWord.trim()
+    if (!kw) return
+    const url = `/search?q=${encodeURIComponent(kw)}`
+    if (window.location.pathname === '/search' && window.location.search === `?q=${encodeURIComponent(kw)}`) {
+      window.location.reload()
+      return
+    }
+    navigate(url)
     setSearchWord('')
   }
 
@@ -95,7 +101,9 @@ function Header() {
 
         <div className="header-center">
           <form className="search-box" onSubmit={doSearch} onClick={focusSearch}>
-            <SearchIcon className="search-icon" size={16} strokeWidth={2.5} />
+            <button type="button" className="search-icon-btn" onClick={doSearch}>
+              <SearchIcon size={16} strokeWidth={2.5} />
+            </button>
             <input
               ref={searchInput}
               value={searchWord}
