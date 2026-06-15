@@ -91,7 +91,7 @@ function Header() {
         <div className="header-left">
           <Link to="/" className="logo">
             <span className="logo-icon">T</span>
-            <span className="logo-text">Tita</span>
+            <span className="logo-text">看剧吧</span>
           </Link>
           <nav className="nav-links">
             <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} end>首页</NavLink>

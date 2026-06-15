@@ -131,7 +131,7 @@ export default function Home() {
         <div className="welcome-icon">
           <VideoIcon size={80} color="var(--accent)" strokeWidth={1.5} />
         </div>
-        <h3>欢迎使用 Tita</h3>
+        <h3>欢迎使用 看剧吧</h3>
         <p>暂无内容，请先在设置中导入站源</p>
         <button className="welcome-btn" onClick={() => navigate('/settings')}>去导入站源</button>
       </div>
