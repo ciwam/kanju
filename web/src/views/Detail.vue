@@ -97,9 +97,13 @@
                 {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
-            <!-- Intro inside info panel -->
-            <div class="di-intro" v-if="detail.intro">
-              <p class="di-intro-text">{{ detail.intro }}</p>
+            <!-- Intro inside info panel (always visible) -->
+            <div class="di-intro">
+              <p v-if="detail.intro" class="di-intro-text">{{ detail.intro }}</p>
+              <p v-else class="di-intro-pending">
+                <span class="intro-sk-line" style="width:90%"></span>
+                <span class="intro-sk-line" style="width:75%"></span>
+              </p>
             </div>
           </div>
         </div>
@@ -184,25 +188,19 @@ onMounted(async () => {
       detail.value = data
     } else {
       error.value = data.errorMsg || '获取详情失败'
-      loading.value = false
-      return
     }
   } catch {
     error.value = '网络错误，请稍后重试'
-    loading.value = false
-    return
   }
+  loading.value = false
 
-  // Check if already favorited (run in parallel, don't block rendering)
+  // Check if already favorited
   try {
     const favRes = await api.getFavorites()
     if (favRes.isSuccess && favRes.data) {
       isFavorited.value = favRes.data.some(f => f.detailUrl === url)
     }
   } catch { /* silent */ }
-
-  // Show everything together (intro + episodes both from detail API)
-  loading.value = false
 
   // Select first episode (load only, don't play)
   if (firstEpisode.value) {
@@ -506,6 +504,18 @@ async function toggleFavorite() {
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.di-intro-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.intro-sk-line {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--border);
+  animation: bili-pulse 1.5s ease-in-out infinite;
 }
 
 /* ===== Episodes ===== */

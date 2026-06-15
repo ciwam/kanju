@@ -101,9 +101,13 @@
                 {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
-            <!-- Intro inside info panel -->
-            <div class="di-intro" v-if="displayIntro">
-              <p class="di-intro-text">{{ displayIntro }}</p>
+            <!-- Intro inside info panel (always visible, fills in when data arrives) -->
+            <div class="di-intro">
+              <p v-if="displayIntro" class="di-intro-text">{{ displayIntro }}</p>
+              <p v-else class="di-intro-pending">
+                <span class="intro-sk-line" style="width:90%"></span>
+                <span class="intro-sk-line" style="width:75%"></span>
+              </p>
             </div>
           </div>
         </div>
@@ -155,7 +159,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 
@@ -198,7 +202,7 @@ onMounted(async () => {
     coverSrc.value = `/api/proxy/image?url=${encodeURIComponent(qCover)}`
   }
 
-  // Step 1: Load Douban subject data
+  // Step 1: Load Douban subject data → show immediately
   loading.value = true
   try {
     const res = await api.getDoubanSubject(id, qCover || '')
@@ -217,12 +221,10 @@ onMounted(async () => {
     loading.value = false
     return
   }
+  loading.value = false
 
-  // Step 2: Auto-search for playable sources (start in background)
-  // Keep loading=true until sources arrive so intro + episodes render together
-  const sourcesPromise = searchSources()
-
-  // Step 3: Check if already favorited (run in parallel)
+  // Step 2: Search sources & check favorites in parallel (don't block UI)
+  searchSources()
   try {
     const favRes = await api.getFavorites()
     if (favRes.isSuccess && favRes.data) {
@@ -230,13 +232,13 @@ onMounted(async () => {
     }
   } catch { /* silent */ }
 
-  // Step 4: Wait for sources, then show everything together
-  await sourcesPromise
-  loading.value = false
+  // Step 3: First episode will be auto-selected by watcher when sources arrive
+})
 
-  // Step 5: Select first episode (load only, don't play)
-  if (firstEpisode.value) {
-    activeEp.value = firstEpisode.value
+// Auto-select first episode when sources load
+watch(firstEpisode, (ep) => {
+  if (ep && !activeEp.value) {
+    activeEp.value = ep
   }
 })
 
@@ -566,6 +568,18 @@ async function toggleFavorite() {
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.di-intro-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.intro-sk-line {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--border);
+  animation: bili-pulse 1.5s ease-in-out infinite;
 }
 
 /* ===== Episodes ===== */
