@@ -71,8 +71,8 @@ export default function Search() {
 
         {results.length > 0 && (
           <div className="grid-5">
-            {results.map((item) => (
-              <div key={item.url} className="video-card" onClick={() => openDetail(item)}>
+            {results.map((item, idx) => (
+              <div key={`${item.sourceName || ''}-${item.url || idx}`} className="video-card" onClick={() => openDetail(item)}>
                 <div className="cover-wrap">
                   {item.cover ? (
                     <img
@@ -89,7 +89,7 @@ export default function Search() {
                 </div>
                 <div className="card-info">
                   <div className="card-title">{item.title}</div>
-                  {item.source && <div className="card-source">{item.source}</div>}
+                  {item.sourceName && <div className="card-source">{item.sourceName}</div>}
                 </div>
               </div>
             ))}
