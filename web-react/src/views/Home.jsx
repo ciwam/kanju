@@ -65,7 +65,9 @@ export default function Home() {
       } else {
         setHasMore(false)
       }
-    } catch {}
+    } catch (e) {
+      console.error('Failed to load more:', e)
+    }
     setLoadingMore(false)
   }, [currentCat, mapItem])
 

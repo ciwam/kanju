@@ -72,7 +72,7 @@ export default function SubjectDetail() {
     }
     setLoading(false)
     checkFavorite(res.data.url)
-    searchSources()
+    searchSources(res.data.title)
   }
 
   async function checkFavorite(detailUrl) {
@@ -86,8 +86,7 @@ export default function SubjectDetail() {
     }
   }
 
-  async function searchSources() {
-    const title = data?.title
+  async function searchSources(title) {
     if (!title) return
     const cjkTitle = title.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || title
 
