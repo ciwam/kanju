@@ -35,8 +35,8 @@
         <!-- Top Row: Player + Info -->
         <div class="detail-top">
           <div class="detail-player">
-            <!-- Poster state - click to play in Player view -->
-            <div v-if="firstEpisode" class="player-poster" @click="playFirst">
+            <!-- Poster state (load only, don't play) -->
+            <div v-if="!showPlayer && firstEpisode" class="player-poster" @click="playFirst">
               <img v-if="coverSrc" :src="coverSrc" class="poster-img" alt="" />
               <div v-else class="poster-placeholder">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
@@ -47,9 +47,22 @@
                 <div class="play-btn-circle">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 </div>
-                <span class="play-hint">{{ firstEpisode.title || '第1集' }}</span>
+                <span class="play-hint">点击播放 {{ firstEpisode.title || '第1集' }}</span>
               </div>
             </div>
+            <!-- Loading -->
+            <div v-else-if="playerLoading" class="player-loading">加载播放源...</div>
+            <!-- DPlayer container (non-iframe) -->
+            <div v-else-if="playerUrl && !isIframe" id="detail-dplayer" class="detail-dplayer"></div>
+            <!-- Iframe -->
+            <iframe
+              v-else-if="playerUrl"
+              :src="playerUrl"
+              class="player-iframe"
+              allowfullscreen
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            ></iframe>
+            <!-- Empty -->
             <div v-else class="player-empty">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
                 <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
@@ -148,7 +161,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 
@@ -162,7 +175,11 @@ const isFavorited = ref(false)
 const coverSrc = ref('')
 const searchLoading = ref(false)
 const searched = ref(false)
+const playerUrl = ref('')
+const playerLoading = ref(false)
+const isIframe = ref(false)
 const activeEp = ref(null)
+const showPlayer = ref(false)
 const pendingEpUrl = ref('')
 const pendingPosition = ref(0)
 
@@ -235,7 +252,8 @@ watch(detailData, (dd) => {
     const ep = ch.episodes?.find(e => e.url === pendingEpUrl.value)
     if (ep) {
       pendingEpUrl.value = ''
-      playEpisode(ep)
+      showPlayer.value = true
+      loadPlayer(ep)
       return
     }
   }
@@ -270,26 +288,51 @@ async function searchSources() {
   searchLoading.value = false
 }
 
-function playEpisode(ep) {
-  router.push({
-    name: 'Player',
-    query: {
-      url: ep.url,
-      title: ep.title || '',
-      videoTitle: data.value?.title || '',
-      sourceUrl: data.value?.url || '',
-      cover: data.value?.cover || coverSrc.value || ''
+async function loadPlayer(ep) {
+  activeEp.value = ep
+  playerLoading.value = true
+  playerUrl.value = ''
+  try {
+    const res = await api.getPlayUrl(ep.url)
+    if (res.isSuccess) {
+      playerUrl.value = res.url
+      isIframe.value = res.type === 'iframe'
+      if (!isIframe.value) {
+        await nextTick()
+        initDetailPlayer(res.url, res.type)
+      }
+    } else {
+      playerUrl.value = ep.url
+      isIframe.value = true
     }
-  })
+  } catch {
+    playerUrl.value = ep.url
+    isIframe.value = true
+  }
+  playerLoading.value = false
+
+  // Save history
+  api.saveHistory({
+    title: data.value?.title || '',
+    cover: data.value?.cover || coverSrc.value || '',
+    sourceName: '',
+    sourceUrl: data.value?.url || '',
+    episodeTitle: ep.title || '',
+    playUrl: ep.url,
+    position: 0,
+    duration: 0
+  }).catch(() => {})
 }
 
 function playFirst() {
   if (!firstEpisode.value) return
-  playEpisode(firstEpisode.value)
+  showPlayer.value = true
+  loadPlayer(firstEpisode.value)
 }
 
 function switchEp(ep) {
-  playEpisode(ep)
+  showPlayer.value = true
+  loadPlayer(ep)
 }
 
 function goSearch() {
@@ -297,6 +340,59 @@ function goSearch() {
     router.push({ name: 'Search', query: { q: data.value.title } })
   }
 }
+
+let detailDp = null
+function initDetailPlayer(url, type) {
+  const container = document.getElementById('detail-dplayer')
+  if (!container) return
+  // Clean up previous instance
+  if (detailDp) { detailDp.destroy(); detailDp = null }
+  container.innerHTML = ''
+
+  import('dplayer').then(({ default: DPlayer }) => {
+    const video = { url, type: 'auto' }
+    if (type === 'm3u8' || url.includes('.m3u8')) {
+      video.type = 'customHls'
+      import('hls.js').then(({ default: Hls }) => {
+        window.Hls = Hls
+        detailDp = new DPlayer({ container, video, autoplay: true })
+        setupDetailDpEvents()
+      })
+      return
+    }
+    detailDp = new DPlayer({ container, video, autoplay: true })
+    setupDetailDpEvents()
+  })
+}
+
+function setupDetailDpEvents() {
+  if (!detailDp) return
+  detailDp.on('pause', () => {
+    if (detailDp && detailDp.video) {
+      api.saveHistory({
+        title: data.value?.title || '',
+        cover: data.value?.cover || coverSrc.value || '',
+        sourceName: '',
+        sourceUrl: data.value?.url || '',
+        episodeTitle: activeEp.value?.title || '',
+        playUrl: activeEp.value?.url || '',
+        position: Math.floor(detailDp.video.currentTime || 0),
+        duration: Math.floor(detailDp.video.duration || 0)
+      }).catch(() => {})
+    }
+  })
+  detailDp.on('error', () => {
+    isIframe.value = true
+    if (activeEp.value) playerUrl.value = activeEp.value.url
+  })
+}
+
+onUnmounted(() => {
+  if (detailDp) {
+    detailDp.destroy()
+    detailDp = null
+  }
+})
 
 async function toggleFavorite() {
   try {
@@ -360,6 +456,10 @@ async function toggleFavorite() {
   width: 100%;
   height: 100%;
   border: none;
+}
+.detail-dplayer {
+  width: 100%;
+  height: 100%;
 }
 .player-loading {
   display: flex;
