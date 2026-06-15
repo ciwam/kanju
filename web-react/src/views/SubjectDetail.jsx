@@ -321,10 +321,10 @@ export default function SubjectDetail() {
             <div ref={containerRef} className="detail-dplayer" />
           ) : playerUrl ? (
             <iframe
-              src={playerUrl}
+              src={`/api/proxy/page?url=${encodeURIComponent(playerUrl)}`}
               className="player-iframe"
               allowFullScreen
-              
+              allow="autoplay; fullscreen; picture-in-picture"
               title="视频播放器"
             />
           ) : (

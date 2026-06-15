@@ -177,10 +177,10 @@ export default function Player() {
           <div className="player-loading">加载中...</div>
         ) : isIframe ? (
           <iframe
-            src={playerUrl}
+            src={`/api/proxy/page?url=${encodeURIComponent(playerUrl)}`}
             className="player-iframe"
             allowFullScreen
-            
+            allow="autoplay; fullscreen; picture-in-picture"
             title="视频播放器"
           />
         ) : (

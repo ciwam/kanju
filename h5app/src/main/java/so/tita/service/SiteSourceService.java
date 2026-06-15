@@ -198,26 +198,34 @@ public class SiteSourceService {
         }
 
         String html = fetchPage(playUrl, DESKTOP_UA, "utf-8");
+        String baseUrl = getBaseUrl(playUrl);
 
         Pattern[] patterns = {
             Pattern.compile("[\"']([^\"']*\\.m3u8[^\"']*)[\"']"),
             Pattern.compile("[\"']([^\"']*\\.mp4[^\"']*)[\"']"),
             Pattern.compile("[\"']([^\"']*\\.flv[^\"']*)[\"']"),
-            Pattern.compile("[\"']([^\"']*playlist[^\"']*)[\"']"),
-            Pattern.compile("src[\"']?\\s*[=:]\\s*[\"']([^\"']+)[\"']")
+            Pattern.compile("[\"']([^\"']*\\.mpd[^\"']*)[\"']"),
+            Pattern.compile("src[\"']?\\s*[=:]\\s*[\"']([^\"']+)[\"']"),
+            Pattern.compile("(?:url|file|path|video_url|play_url|source)[\"']?\\s*[=:]\\s*[\"']([^\"']*(?:\\.m3u8|\\.mp4|\\.flv)[^\"']*)[\"']"),
+            Pattern.compile("https?://[^\"'\\s]+\\.m3u8[^\"'\\s]*"),
+            Pattern.compile("https?://[^\"'\\s]+\\.mp4[^\"'\\s]*"),
+            Pattern.compile("https?://[^\"'\\s]+\\.flv[^\"'\\s]*")
         };
 
         for (Pattern p : patterns) {
             Matcher m = p.matcher(html);
-            if (m.find()) {
-                String url = m.group(1);
+            while (m.find()) {
+                String url = m.groupCount() > 0 ? m.group(1) : m.group(0);
+                if (url == null || url.isEmpty()) continue;
+                if (url.startsWith("data:") || url.startsWith("javascript:") || url.equals("about:blank")) continue;
                 if (!url.startsWith("http")) {
-                    url = resolveUrl(playUrl, getBaseUrl(playUrl), url);
+                    url = resolveUrl(playUrl, baseUrl, url);
                 }
+                String type = url.contains(".m3u8") ? "m3u8" : url.contains(".mp4") ? "mp4" : url.contains(".flv") ? "flv" : url.contains(".mpd") ? "mpd" : "iframe";
                 var resp = new JsonObject();
                 resp.addProperty("isSuccess", true);
                 resp.addProperty("url", url);
-                resp.addProperty("type", url.contains(".m3u8") ? "m3u8" : url.contains(".mp4") ? "mp4" : "flv");
+                resp.addProperty("type", type);
                 return resp.toString();
             }
         }

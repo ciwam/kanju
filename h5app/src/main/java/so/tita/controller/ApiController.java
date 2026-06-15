@@ -752,6 +752,37 @@ public class ApiController {
         }
     }
 
+    @GetMapping("/proxy/page")
+    public void proxyPage(@RequestParam String url, HttpServletResponse response) {
+        SafeUrl safe = isUrlSafe(url);
+        if (safe == null) {
+            response.setStatus(403);
+            return;
+        }
+        java.net.HttpURLConnection conn = null;
+        try {
+            conn = (java.net.HttpURLConnection) safe.url.openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            conn.setInstanceFollowRedirects(true);
+            conn.connect();
+            response.setContentType("text/html; charset=utf-8");
+            response.setHeader("Cache-Control", "no-cache");
+            try (var in = conn.getInputStream(); var out = response.getOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+        } catch (Exception e) {
+            response.setStatus(404);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     @GetMapping("/proxy/image")
     public void proxyImage(@RequestParam String url, HttpServletResponse response) {
         SafeUrl safe = isUrlSafe(url);
