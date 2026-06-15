@@ -124,6 +124,10 @@ public class ApiController {
                         if (detailResp.containsKey("channels")) {
                             @SuppressWarnings("unchecked")
                             List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
+                            // Tag each channel with the source name for display
+                            for (var ch : channels) {
+                                ch.put("_sourceName", source.getName());
+                            }
                             allChannels.addAll(channels);
                             anySuccess = true;
                         }

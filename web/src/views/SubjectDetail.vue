@@ -129,8 +129,8 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
                   <polygon points="5 3 19 12 5 21 5 3"/>
                 </svg>
-                <span>{{ ch.name || '线路 ' + (ci + 1) }}</span>
-                <span class="ch-source" v-if="ch._sourceName"> · {{ ch._sourceName }}</span>
+                <span>{{ ch._sourceName || ch.name || '线路 ' + (ci + 1) }}</span>
+                <span class="ch-source" v-if="ch._sourceName && ch.name && ch.name !== ch._sourceName"> · {{ ch.name }}</span>
               </div>
               <div class="episode-grid">
                 <button
@@ -179,7 +179,9 @@ const activeEp = ref(null)
 const showPlayer = ref(false)
 
 const displayIntro = computed(() => {
-  return data.value?.intro || detailData.value?.intro || ''
+  const raw = data.value?.intro || detailData.value?.intro || ''
+  // Strip HTML entities like &nbsp; &amp; etc.
+  return raw.replace(/&[a-z]+;/gi, '').trim()
 })
 
 // Find first episode from first channel in detailData

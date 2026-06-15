@@ -99,7 +99,7 @@
             </div>
             <!-- Intro inside info panel (always visible) -->
             <div class="di-intro">
-              <p v-if="detail.intro" class="di-intro-text">{{ detail.intro }}</p>
+              <p v-if="detail.intro" class="di-intro-text">{{ detail.intro.replace(/&[a-z]+;/gi, '').trim() }}</p>
               <p v-else class="di-intro-pending">
                 <span class="intro-sk-line" style="width:90%"></span>
                 <span class="intro-sk-line" style="width:75%"></span>
@@ -120,8 +120,8 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
-              <span>{{ ch.name || '线路 ' + (ci + 1) }}</span>
-              <span class="ch-source" v-if="ch._sourceName"> · {{ ch._sourceName }}</span>
+              <span>{{ ch._sourceName || ch.name || '线路 ' + (ci + 1) }}</span>
+              <span class="ch-source" v-if="ch._sourceName && ch.name && ch.name !== ch._sourceName"> · {{ ch.name }}</span>
             </div>
             <div class="episode-grid">
               <button
