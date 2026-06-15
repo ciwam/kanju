@@ -36,8 +36,8 @@ public class UserService {
         if (!username.matches("^[a-zA-Z0-9_\\u4e00-\\u9fff]+$")) {
             throw new RuntimeException("用户名只能包含字母、数字、下划线或中文");
         }
-        if (password == null || password.length() < 6) {
-            throw new RuntimeException("密码至少6个字符");
+        if (password == null || password.length() < 5) {
+            throw new RuntimeException("密码至少5个字符");
         }
         LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(User::getUsername, username.trim());

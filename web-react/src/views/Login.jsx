@@ -54,7 +54,7 @@ export default function Login() {
             onChange={e => setPassword(e.target.value)}
             placeholder="密码"
             required
-            minLength={6}
+            minLength={5}
             maxLength={50}
           />
           {error && <div className="auth-error">{error}</div>}
