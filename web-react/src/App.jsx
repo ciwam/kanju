@@ -90,7 +90,7 @@ function Header() {
       <div className="header-inner">
         <div className="header-left">
           <Link to="/" className="logo">
-            <span className="logo-icon">T</span>
+            <span className="logo-icon"><SunIcon size={20} strokeWidth={2} /></span>
             <span className="logo-text">看剧吧</span>
           </Link>
           <nav className="nav-links">
