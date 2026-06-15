@@ -21,6 +21,7 @@ export default function SubjectDetail() {
   const [isIframe, setIsIframe] = useState(false)
   const [activeEp, setActiveEp] = useState(null)
   const [showPlayer, setShowPlayer] = useState(false)
+  const [pendingPlayerInit, setPendingPlayerInit] = useState(null)
 
   const cover = searchParams.get('cover') || ''
   const pendingEpUrl = searchParams.get('epUrl') || ''
@@ -169,9 +170,9 @@ export default function SubjectDetail() {
         setIsIframe(res.type === 'iframe')
         console.log('[Player] isIframe=', res.type === 'iframe')
         if (res.type !== 'iframe') {
-          console.log('[Player] non-iframe, calling initDetailPlayer with url=', res.url, 'type=', res.type)
+          console.log('[Player] non-iframe, setting pendingPlayerInit with url=', res.url, 'type=', res.type)
           setPlayerLoading(false)
-          setTimeout(() => initDetailPlayer(res.url, res.type), 0)
+          setPendingPlayerInit({ url: res.url, type: res.type })
           return
         } else {
           console.log('[Player] iframe type, playerUrl=', res.url)
@@ -302,6 +303,14 @@ export default function SubjectDetail() {
       if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
     }
   }, [])
+
+  useEffect(() => {
+    if (pendingPlayerInit && containerRef.current) {
+      console.log('[Player] useEffect: container ready, calling initDetailPlayer')
+      initDetailPlayer(pendingPlayerInit.url, pendingPlayerInit.type)
+      setPendingPlayerInit(null)
+    }
+  }, [pendingPlayerInit])
 
   async function toggleFavorite() {
     console.log('[Detail] toggleFavorite current isFavorited=', isFavorited)
