@@ -135,116 +135,27 @@ function Header() {
   )
 }
 
-function MobileSearchOverlay({ open, onClose }) {
-  const [kw, setKw] = useState('')
-  const [results, setResults] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
-  const inputRef = useRef(null)
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 100)
-    } else {
-      setKw('')
-      setResults([])
-      setSearched(false)
-    }
-  }, [open])
-
-  async function doSearch(e) {
-    e?.preventDefault()
-    const clean = kw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
-    if (!clean) return
-    setLoading(true)
-    setSearched(true)
-    try {
-      const data = await api.search(clean)
-      setResults(data.isSuccess && data.data ? data.data : [])
-    } catch {
-      setResults([])
-    }
-    setLoading(false)
-  }
-
-  function openDetail(item) {
-    onClose()
-    navigate(`/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || '')}`)
-  }
-
-  if (!open) return null
-
-  return (
-    <div className="mobile-search-overlay">
-      <div className="ms-search-bar">
-        <form className="ms-search-form" onSubmit={doSearch}>
-          <SearchIcon size={18} strokeWidth={2.5} />
-          <input
-            ref={inputRef}
-            value={kw}
-            onChange={(e) => setKw(e.target.value)}
-            type="text"
-            placeholder="搜索影片..."
-          />
-          <button type="submit" className="ms-search-go">搜索</button>
-        </form>
-        <button className="ms-close" onClick={onClose}>取消</button>
-      </div>
-      <div className="ms-results">
-        {loading && <div className="loading">搜索中...</div>}
-        {!loading && searched && results.length === 0 && (
-          <div className="empty-tip">未找到相关影片</div>
-        )}
-        {results.map((item, idx) => (
-          <div key={`${item.sourceName || ''}-${item.url || idx}`} className="ms-result-item" onClick={() => openDetail(item)}>
-            <div className="ms-result-cover">
-              {item.cover ? (
-                <img src={item.cover} alt={item.title} onError={(e) => e.target.style.display = 'none'} />
-              ) : (
-                <div className="ms-no-cover"><VideoIcon size={20} color="var(--text3)" strokeWidth={1.5} /></div>
-              )}
-            </div>
-            <div className="ms-result-info">
-              <div className="ms-result-title">{item.title}</div>
-              {item.sourceName && <div className="ms-result-source">{item.sourceName}</div>}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function BottomNav() {
   const location = useLocation()
   const { user } = useAuth()
-  const [showSearch, setShowSearch] = useState(false)
 
   return (
-    <>
-      <MobileSearchOverlay open={showSearch} onClose={() => setShowSearch(false)} />
-      <nav className="bottom-nav">
-        <div className="bottom-nav-inner">
-          <Link to="/" className={`nav-item ${location.pathname === '/' ? 'active' : ''}`}>
-            <HomeIcon size={24} />
-            <span>首页</span>
-          </Link>
-          <button className="nav-item" onClick={() => setShowSearch(true)}>
-            <SearchIcon size={24} />
-            <span>搜索</span>
-          </button>
-          <Link to="/history" className={`nav-item ${location.pathname === '/history' ? 'active' : ''}`}>
-            <HistoryIcon size={24} />
-            <span>历史</span>
-          </Link>
-          <Link to={user ? '/settings' : '/login'} className={`nav-item ${location.pathname === '/settings' || location.pathname === '/login' ? 'active' : ''}`}>
-            {user ? <span className="user-avatar-sm">{user.username[0].toUpperCase()}</span> : <UserIcon size={24} />}
-            <span>{user ? '我的' : '登录'}</span>
-          </Link>
-        </div>
-      </nav>
-    </>
+    <nav className="bottom-nav">
+      <div className="bottom-nav-inner">
+        <Link to="/" className={`nav-item ${location.pathname === '/' ? 'active' : ''}`}>
+          <HomeIcon size={24} />
+          <span>首页</span>
+        </Link>
+        <Link to="/history" className={`nav-item ${location.pathname === '/history' ? 'active' : ''}`}>
+          <HistoryIcon size={24} />
+          <span>历史</span>
+        </Link>
+        <Link to={user ? '/settings' : '/login'} className={`nav-item ${location.pathname === '/settings' || location.pathname === '/login' ? 'active' : ''}`}>
+          {user ? <span className="user-avatar-sm">{user.username[0].toUpperCase()}</span> : <UserIcon size={24} />}
+          <span>{user ? '我的' : '登录'}</span>
+        </Link>
+      </div>
+    </nav>
   )
 }
 
