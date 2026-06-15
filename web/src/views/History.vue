@@ -65,7 +65,8 @@ function play(h) {
       query: {
         cover: h.cover || '',
         epUrl: h.playUrl || '',
-        epTitle: h.episodeTitle || ''
+        epTitle: h.episodeTitle || '',
+        position: h.playPosition || 0
       }
     })
   } else {

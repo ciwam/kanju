@@ -164,6 +164,7 @@ const searchLoading = ref(false)
 const searched = ref(false)
 const activeEp = ref(null)
 const pendingEpUrl = ref('')
+const pendingPosition = ref(0)
 
 const displayIntro = computed(() => {
   const raw = data.value?.intro || detailData.value?.intro || ''
@@ -191,6 +192,7 @@ onMounted(async () => {
     coverSrc.value = `/api/proxy/image?url=${encodeURIComponent(qCover)}`
   }
   pendingEpUrl.value = route.query.epUrl || ''
+  pendingPosition.value = parseInt(route.query.position) || 0
 
   // Step 1: Load Douban subject data → show immediately
   loading.value = true

@@ -61,6 +61,7 @@ onMounted(async () => {
   snapPlayUrl = route.query.url || ''
   snapSourceUrl = route.query.sourceUrl || ''
   snapCover = route.query.cover || ''
+  const startPos = parseInt(route.query.startPos) || 0
 
   const url = route.query.url
   if (!url) return
@@ -72,7 +73,7 @@ onMounted(async () => {
       isIframe.value = data.type === 'iframe'
       if (!isIframe.value) {
         await nextTick()
-        initPlayer(data.url, data.type)
+        initPlayer(data.url, data.type, startPos)
       }
     } else {
       videoUrl.value = url
@@ -88,7 +89,7 @@ onMounted(async () => {
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 
-function initPlayer(url, type) {
+function initPlayer(url, type, startPos = 0) {
   const container = document.getElementById('dplayer')
   if (!container) return
 
@@ -99,6 +100,9 @@ function initPlayer(url, type) {
     import('hls.js').then(({ default: Hls }) => {
       window.Hls = Hls
       dp = new DPlayer({ container, video, autoplay: true })
+      if (startPos > 0) {
+        dp.on('canplay', () => { dp.seek(startPos) })
+      }
       dp.on('error', () => {
         isIframe.value = true
         videoUrl.value = url
@@ -108,6 +112,9 @@ function initPlayer(url, type) {
   }
 
   dp = new DPlayer({ container, video, autoplay: true })
+  if (startPos > 0) {
+    dp.on('canplay', () => { dp.seek(startPos) })
+  }
 
   // Save on pause with current position
   dp.on('pause', () => {
