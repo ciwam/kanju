@@ -84,8 +84,6 @@ onMounted(async () => {
     isIframe.value = true
   }
 
-  // Initial save (create or update without position)
-  await doSaveHistory()
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 
@@ -94,15 +92,37 @@ function initPlayer(url, type, startPos = 0) {
   if (!container) return
 
   const video = { url, type: 'auto' }
+  let seeked = false
+
+  function trySeek() {
+    if (seeked || startPos <= 0) return
+    if (dp && dp.video && dp.video.duration && dp.video.duration > 0) {
+      seeked = true
+      dp.seek(startPos)
+    }
+  }
+
+  function setupSeek() {
+    if (!dp || !dp.video) return
+    // Try multiple events for reliability
+    dp.video.addEventListener('loadedmetadata', trySeek)
+    dp.video.addEventListener('canplay', trySeek)
+    // Also try after a short delay as fallback
+    setTimeout(trySeek, 500)
+    setTimeout(trySeek, 1500)
+    // Save initial history entry once playback actually starts
+    dp.on('playing', function saveInitial() {
+      doSaveHistory(dp.video?.currentTime || startPos, dp.video?.duration || 0)
+      dp.off('playing', saveInitial)
+    })
+  }
 
   if (type === 'm3u8' || url.includes('.m3u8')) {
     video.type = 'customHls'
     import('hls.js').then(({ default: Hls }) => {
       window.Hls = Hls
       dp = new DPlayer({ container, video, autoplay: true })
-      if (startPos > 0) {
-        dp.on('canplay', () => { dp.seek(startPos) })
-      }
+      setupSeek()
       dp.on('error', () => {
         isIframe.value = true
         videoUrl.value = url
@@ -112,9 +132,7 @@ function initPlayer(url, type, startPos = 0) {
   }
 
   dp = new DPlayer({ container, video, autoplay: true })
-  if (startPos > 0) {
-    dp.on('canplay', () => { dp.seek(startPos) })
-  }
+  setupSeek()
 
   // Save on pause with current position
   dp.on('pause', () => {
