@@ -298,6 +298,7 @@ async function loadPlayer(ep) {
       playerUrl.value = res.url
       isIframe.value = res.type === 'iframe'
       if (!isIframe.value) {
+        playerLoading.value = false
         await nextTick()
         initDetailPlayer(res.url, res.type)
       }
@@ -309,7 +310,9 @@ async function loadPlayer(ep) {
     playerUrl.value = ep.url
     isIframe.value = true
   }
-  playerLoading.value = false
+  if (isIframe.value) {
+    playerLoading.value = false
+  }
 
   // Save history
   api.saveHistory({
