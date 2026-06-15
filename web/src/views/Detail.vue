@@ -184,19 +184,25 @@ onMounted(async () => {
       detail.value = data
     } else {
       error.value = data.errorMsg || '获取详情失败'
+      loading.value = false
+      return
     }
   } catch {
     error.value = '网络错误，请稍后重试'
+    loading.value = false
+    return
   }
-  loading.value = false
 
-  // Check if already favorited
+  // Check if already favorited (run in parallel, don't block rendering)
   try {
     const favRes = await api.getFavorites()
     if (favRes.isSuccess && favRes.data) {
       isFavorited.value = favRes.data.some(f => f.detailUrl === url)
     }
   } catch { /* silent */ }
+
+  // Show everything together (intro + episodes both from detail API)
+  loading.value = false
 
   // Select first episode (load only, don't play)
   if (firstEpisode.value) {

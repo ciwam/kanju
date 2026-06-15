@@ -217,12 +217,12 @@ onMounted(async () => {
     loading.value = false
     return
   }
-  loading.value = false
 
-  // Step 2: Auto-search for playable sources
-  await searchSources()
+  // Step 2: Auto-search for playable sources (start in background)
+  // Keep loading=true until sources arrive so intro + episodes render together
+  const sourcesPromise = searchSources()
 
-  // Step 3: Check if already favorited
+  // Step 3: Check if already favorited (run in parallel)
   try {
     const favRes = await api.getFavorites()
     if (favRes.isSuccess && favRes.data) {
@@ -230,7 +230,11 @@ onMounted(async () => {
     }
   } catch { /* silent */ }
 
-  // Step 4: Select first episode (load only, don't play)
+  // Step 4: Wait for sources, then show everything together
+  await sourcesPromise
+  loading.value = false
+
+  // Step 5: Select first episode (load only, don't play)
   if (firstEpisode.value) {
     activeEp.value = firstEpisode.value
   }
