@@ -221,6 +221,14 @@ public class DataService {
         return liveChannelMapper.selectList(wrapper);
     }
 
+    public void updateLiveChannelUrl(Long id, String newUrl) {
+        LiveChannel ch = liveChannelMapper.selectById(id);
+        if (ch != null) {
+            ch.setUrl(newUrl);
+            liveChannelMapper.updateById(ch);
+        }
+    }
+
     // ---- JSON helpers ----
 
     private String getStr(JsonObject obj, String key) {

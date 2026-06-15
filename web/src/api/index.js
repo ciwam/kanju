@@ -106,6 +106,10 @@ export const api = {
     return request(`/live${query}`);
   },
 
+  checkLiveChannels() {
+    return request('/live/check', { method: 'POST' });
+  },
+
   getDouban(type, tag, limit = 20, start = 0) {
     return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`);
   },

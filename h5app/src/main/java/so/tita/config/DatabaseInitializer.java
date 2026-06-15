@@ -118,6 +118,9 @@ public class DatabaseInitializer implements CommandLineRunner {
 
         // Seed preset sources
         seedPresetSources();
+
+        // Seed live channels if empty
+        seedLiveChannels();
     }
 
     private void seedPresetSources() {
@@ -139,6 +142,39 @@ public class DatabaseInitializer implements CommandLineRunner {
         seedSource("http://api.ffzyapi.com", "非凡资源",
             "/api.php/provide/vod/at/json/?ac=list&wd={search}",
             "/api.php/provide/vod/at/json/?ac=detail&ids={id}");
+    }
+
+    private void seedLiveChannels() {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM live_channel", Integer.class);
+        if (count != null && count > 0) return;
+
+        String[][] channels = {
+            {"CCTV1", "http://69.30.245.50/live/cctv1.m3u8"},
+            {"CCTV2", "http://74.91.26.218:82/live/cctv2hd.m3u8"},
+            {"CCTV3", "http://74.91.26.218:82/live/cctv3hd.m3u8"},
+            {"CCTV4", "http://74.91.26.218:82/live/cctv4hd.m3u8"},
+            {"CCTV5", "http://198.204.240.250:82/live/cctv5.m3u8"},
+            {"CCTV5+", "http://198.204.240.250:82/live/cctv5plus.m3u8"},
+            {"CCTV6", "http://69.30.245.50/live/cctv6.m3u8"},
+            {"CCTV7", "http://74.91.26.218:82/live/cctv7hd.m3u8"},
+            {"CCTV8", "http://74.91.26.218:82/live/cctv8hd.m3u8"},
+            {"CCTV9", "https://xykt-fix.github.io/Y77.m3u8"},
+            {"CCTV10", "http://74.91.26.218:82/live/cctv10hd.m3u8"},
+            {"CCTV11", "http://74.91.26.218:82/live/cctv11hd.m3u8"},
+            {"CCTV12", "http://74.91.26.218:82/live/cctv12hd.m3u8"},
+            {"CCTV13", "http://74.91.26.218:82/live/cctv13hd.m3u8"},
+            {"CCTV14", "http://74.91.26.218:82/live/cctv14hd.m3u8"},
+            {"CCTV15", "http://74.91.26.218:82/live/cctv15hd.m3u8"},
+            {"CCTV16", "http://74.91.26.218:82/live/cctv16hd.m3u8"},
+            {"CCTV17", "http://74.91.26.218:82/live/cctv17hd.m3u8"}
+        };
+        for (int i = 0; i < channels.length; i++) {
+            jdbcTemplate.update(
+                "INSERT INTO live_channel (group_name, name, url, sort_order) VALUES (?, ?, ?, ?)",
+                "央视", channels[i][0], channels[i][1], i + 1);
+        }
+        log.info("Live channels seeded: {} channels.", channels.length);
     }
 
     private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl) {

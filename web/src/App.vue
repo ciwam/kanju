@@ -10,7 +10,7 @@
           </div>
           <nav class="nav-links">
             <router-link to="/" class="nav-link" :class="{ active: $route.path === '/' }">首页</router-link>
-            <a href="https://tv.cctv.com/" target="_blank" class="nav-link">CCTV</a>
+            <router-link to="/cctv" class="nav-link" :class="{ active: $route.path === '/cctv' }">CCTV</router-link>
             <router-link to="/history" class="nav-link" :class="{ active: $route.path === '/history' }">历史</router-link>
             <router-link to="/favorites" class="nav-link" :class="{ active: $route.path === '/favorites' }">收藏</router-link>
           </nav>

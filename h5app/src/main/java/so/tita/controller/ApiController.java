@@ -302,6 +302,118 @@ public class ApiController {
         return Map.of("isSuccess", true, "data", channels);
     }
 
+    private static final Map<String, String[]> CCTV_BACKUP_URLS = Map.ofEntries(
+        Map.entry("CCTV1", new String[]{
+            "http://69.30.245.50/live/cctv1.m3u8",
+            "http://198.204.240.250:82/live/cctv1.m3u8",
+            "http://74.91.26.218:82/live/cctv1hd.m3u8"
+        }),
+        Map.entry("CCTV2", new String[]{
+            "http://74.91.26.218:82/live/cctv2hd.m3u8",
+            "http://198.204.240.250:82/live/cctv2.m3u8"
+        }),
+        Map.entry("CCTV3", new String[]{
+            "http://74.91.26.218:82/live/cctv3hd.m3u8",
+            "http://198.204.240.250:82/live/cctv3.m3u8"
+        }),
+        Map.entry("CCTV4", new String[]{
+            "http://74.91.26.218:82/live/cctv4hd.m3u8",
+            "http://198.204.240.250:82/live/cctv4.m3u8"
+        }),
+        Map.entry("CCTV5", new String[]{
+            "http://198.204.240.250:82/live/cctv5.m3u8",
+            "http://74.91.26.218:82/live/cctv5hd.m3u8"
+        }),
+        Map.entry("CCTV5+", new String[]{
+            "http://198.204.240.250:82/live/cctv5plus.m3u8",
+            "http://74.91.26.218:82/live/cctv5plus.m3u8"
+        }),
+        Map.entry("CCTV6", new String[]{
+            "http://69.30.245.50/live/cctv6.m3u8",
+            "http://198.204.240.250:82/live/cctv6.m3u8"
+        }),
+        Map.entry("CCTV7", new String[]{
+            "http://74.91.26.218:82/live/cctv7hd.m3u8",
+            "http://198.204.240.250:82/live/cctv7.m3u8"
+        }),
+        Map.entry("CCTV8", new String[]{
+            "http://74.91.26.218:82/live/cctv8hd.m3u8",
+            "http://198.204.240.250:82/live/cctv8.m3u8"
+        }),
+        Map.entry("CCTV9", new String[]{
+            "https://xykt-fix.github.io/Y77.m3u8",
+            "http://74.91.26.218:82/live/cctv9hd.m3u8"
+        }),
+        Map.entry("CCTV10", new String[]{
+            "http://74.91.26.218:82/live/cctv10hd.m3u8",
+            "http://198.204.240.250:82/live/cctv10.m3u8"
+        }),
+        Map.entry("CCTV11", new String[]{
+            "http://74.91.26.218:82/live/cctv11hd.m3u8",
+            "http://198.204.240.250:82/live/cctv11.m3u8"
+        }),
+        Map.entry("CCTV12", new String[]{
+            "http://74.91.26.218:82/live/cctv12hd.m3u8",
+            "http://198.204.240.250:82/live/cctv12.m3u8"
+        }),
+        Map.entry("CCTV13", new String[]{
+            "http://74.91.26.218:82/live/cctv13hd.m3u8",
+            "http://198.204.240.250:82/live/cctv13.m3u8"
+        }),
+        Map.entry("CCTV14", new String[]{
+            "http://74.91.26.218:82/live/cctv14hd.m3u8",
+            "http://198.204.240.250:82/live/cctv14.m3u8"
+        }),
+        Map.entry("CCTV15", new String[]{
+            "http://74.91.26.218:82/live/cctv15hd.m3u8",
+            "http://198.204.240.250:82/live/cctv15.m3u8"
+        }),
+        Map.entry("CCTV16", new String[]{
+            "http://74.91.26.218:82/live/cctv16hd.m3u8"
+        }),
+        Map.entry("CCTV17", new String[]{
+            "http://74.91.26.218:82/live/cctv17hd.m3u8"
+        })
+    );
+
+    @PostMapping("/live/check")
+    public Map<String, Object> checkLiveChannels() {
+        var channels = dataService.getLiveChannels("央视");
+        List<String> updated = new ArrayList<>();
+        for (var ch : channels) {
+            String name = ch.getName();
+            String currentUrl = ch.getUrl();
+            boolean ok = isUrlReachable(currentUrl);
+            if (ok) continue;
+            String[] backups = CCTV_BACKUP_URLS.get(name);
+            if (backups == null) continue;
+            for (String backup : backups) {
+                if (backup.equals(currentUrl)) continue;
+                if (isUrlReachable(backup)) {
+                    dataService.updateLiveChannelUrl(ch.getId(), backup);
+                    updated.add(name);
+                    break;
+                }
+            }
+        }
+        return Map.of("isSuccess", true, "updated", updated);
+    }
+
+    private boolean isUrlReachable(String url) {
+        try {
+            var conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
+            conn.connect();
+            int code = conn.getResponseCode();
+            conn.disconnect();
+            return code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @GetMapping("/douban")
     public Map<String, Object> douban(@RequestParam String type, @RequestParam String tag,
                                       @RequestParam(defaultValue = "20") int limit,
