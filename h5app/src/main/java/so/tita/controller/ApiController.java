@@ -456,7 +456,11 @@ public class ApiController {
                     sb.append("导演: ");
                     var dirNames = new ArrayList<String>();
                     for (var d : dirs) {
-                        dirNames.add(d.getAsJsonObject().get("name").getAsString());
+                        if (d.isJsonObject()) {
+                            dirNames.add(d.getAsJsonObject().get("name").getAsString());
+                        } else {
+                            dirNames.add(d.getAsString());
+                        }
                     }
                     sb.append(String.join(" / ", dirNames)).append("。");
                 }
@@ -465,7 +469,12 @@ public class ApiController {
                     sb.append("主演: ");
                     var actNames = new ArrayList<String>();
                     for (int i = 0; i < Math.min(3, actors.size()); i++) {
-                        actNames.add(actors.get(i).getAsJsonObject().get("name").getAsString());
+                        var a = actors.get(i);
+                        if (a.isJsonObject()) {
+                            actNames.add(a.getAsJsonObject().get("name").getAsString());
+                        } else {
+                            actNames.add(a.getAsString());
+                        }
                     }
                     sb.append(String.join(" / ", actNames)).append("。");
                 }
