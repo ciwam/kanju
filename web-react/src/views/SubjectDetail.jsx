@@ -63,6 +63,9 @@ export default function SubjectDetail() {
         if (res.data.cover && !cover) {
           setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(res.data.cover)}`)
         }
+        setLoading(false)
+        checkFavorite(res.data.url)
+        searchSources(res.data.title)
       } else {
         console.warn('[Detail] getDoubanSubject failed:', res.errorMsg)
         setError(res.errorMsg || '获取详情失败')
@@ -75,9 +78,6 @@ export default function SubjectDetail() {
       setLoading(false)
       return
     }
-    setLoading(false)
-    checkFavorite(res.data.url)
-    searchSources(res.data.title)
   }
 
   async function checkFavorite(detailUrl) {
