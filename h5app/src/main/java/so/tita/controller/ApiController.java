@@ -206,16 +206,27 @@ public class ApiController {
 
             var sources = dataService.getActiveSiteSources();
 
-            // If sourceName is specified, query only that specific source
+            // If sourceName is specified, try that source first; fall back to all if no channels
             if (!sourceName.isEmpty()) {
                 for (var source : sources) {
                     if (sourceName.equals(source.getName())) {
                         String json = gson.toJson(source);
                         String result = siteSourceService.getDetail(json, url);
-                        return gson.fromJson(result, Map.class);
+                        var resp = gson.fromJson(result, Map.class);
+                        if (isSuccessWithData(resp)) {
+                            if (resp.containsKey("channels")) {
+                                @SuppressWarnings("unchecked")
+                                List<Map<String, Object>> channels = (List<Map<String, Object>>) resp.get("channels");
+                                for (var ch : channels) {
+                                    ch.put("_sourceName", source.getName());
+                                }
+                                resp.put("channels", channels);
+                            }
+                            return resp;
+                        }
+                        break;
                     }
                 }
-                return Map.of("isSuccess", false, "errorMsg", "站源未找到");
             }
 
             // Aggregate channels from ALL sources
