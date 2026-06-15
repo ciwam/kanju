@@ -4,9 +4,8 @@ import { api } from '../api'
 import { VideoIcon } from '../components/icons'
 
 export default function Search() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [keyword, setKeyword] = useState(searchParams.get('q') || '')
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
@@ -15,19 +14,17 @@ export default function Search() {
 
   useEffect(() => {
     if (query) {
-      setKeyword(query)
       doSearch(query)
     }
   }, [query])
 
   async function doSearch(kw) {
-    const searchKeyword = kw || keyword
-    if (!searchKeyword.trim()) return
+    if (!kw.trim()) return
 
     setLoading(true)
     setSearched(true)
     try {
-      const data = await api.search(searchKeyword.trim())
+      const data = await api.search(kw.trim())
       if (data.isSuccess && data.data) {
         setResults(data.data)
       } else {
@@ -40,11 +37,6 @@ export default function Search() {
     setLoading(false)
   }
 
-  function handleSubmit(e) {
-    e.preventDefault()
-    setSearchParams({ q: keyword.trim() })
-  }
-
   function openDetail(item) {
     navigate(`/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || '')}`)
   }
@@ -52,16 +44,7 @@ export default function Search() {
   return (
     <div className="page">
       <div className="search-page">
-        <form className="search-bar" onSubmit={handleSubmit}>
-          <input
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            type="text"
-            placeholder="输入影片名称搜索..."
-            autoFocus
-          />
-          <button type="submit">搜索</button>
-        </form>
+        {query && <h2 className="search-keyword">搜索: {query}</h2>}
 
         {loading && <div className="loading">搜索中...</div>}
 
