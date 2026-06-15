@@ -5,6 +5,8 @@ h5app/dependency-reduced-pom.xml
 h5app/src/main/resources/static/
 web/node_modules/
 web/dist/
+web-react/node_modules/
+web-react/dist/
 .claude
 data
 .vite
