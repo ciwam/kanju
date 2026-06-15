@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../components/AuthContext'
+import { UserIcon } from '../components/icons'
 
 export default function Settings() {
   const [sources, setSources] = useState([])
@@ -9,6 +12,8 @@ export default function Settings() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [toastMsg, setToastMsg] = useState('')
   const toastTimerRef = useRef(null)
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
 
   useEffect(() => {
     loadSources()
@@ -86,6 +91,29 @@ export default function Settings() {
     <div className="page settings-page">
       <div className="settings-header">
         <h2>设置</h2>
+      </div>
+
+      <div className="settings-section">
+        <div className="section-header">
+          <h3>用户</h3>
+        </div>
+        {user ? (
+          <div className="user-card">
+            <div className="user-card-info">
+              <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
+              <div>
+                <div className="user-card-name">{user.username}</div>
+                <div className="user-card-role">{user.role === 'admin' ? '管理员' : '普通用户'}</div>
+              </div>
+            </div>
+            <button className="btn-outline" onClick={() => { logout(); navigate('/') }}>退出登录</button>
+          </div>
+        ) : (
+          <Link to="/login" className="user-card user-card-guest">
+            <UserIcon size={32} color="var(--text3)" strokeWidth={1.5} />
+            <span>点击登录</span>
+          </Link>
+        )}
       </div>
 
       <div className="settings-section">

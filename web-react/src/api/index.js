@@ -19,10 +19,13 @@ function notifyError() {
 
 async function request(url, options = {}) {
   const { signal, ...fetchOptions } = options
+  const token = localStorage.getItem('token')
+  const headers = { 'Content-Type': 'application/json' }
+  if (token) headers['Authorization'] = `Bearer ${token}`
   let resp
   try {
     resp = await fetch(`${API_BASE}${url}`, {
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       signal,
       ...fetchOptions
     })
@@ -155,5 +158,39 @@ export const api = {
     let url = `/douban/subject?id=${id}`
     if (cover) url += `&cover=${encodeURIComponent(cover)}`
     return request(url, { signal })
+  },
+
+  login(username, password) {
+    return request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    })
+  },
+
+  register(username, password) {
+    return request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    })
+  },
+
+  logout(token) {
+    return request('/auth/logout', { method: 'POST' })
+  },
+
+  getMe(token) {
+    return request('/auth/me')
+  },
+
+  adminGetUsers() {
+    return request('/admin/users')
+  },
+
+  adminGetHistory(userId) {
+    return request(`/admin/history${userId ? `?userId=${userId}` : ''}`)
+  },
+
+  adminGetFavorites(userId) {
+    return request(`/admin/favorites${userId ? `?userId=${userId}` : ''}`)
   }
 }

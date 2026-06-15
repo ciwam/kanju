@@ -1779,3 +1779,198 @@ body {
     font-size: 20px;
   }
 }
+
+/* ===== Auth ===== */
+.auth-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+}
+.auth-card {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 40px 32px;
+  width: 100%;
+  max-width: 360px;
+  text-align: center;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+}
+.auth-icon { margin-bottom: 16px; }
+.auth-card h2 { margin: 0 0 24px; font-size: 20px; }
+.auth-card input {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+  background: var(--bg2);
+  color: var(--text1);
+  margin-bottom: 12px;
+  box-sizing: border-box;
+}
+.auth-card input:focus { border-color: var(--accent); outline: none; }
+.auth-error {
+  color: #e74c3c;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.auth-submit {
+  width: 100%;
+  padding: 12px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 4px;
+}
+.auth-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+.auth-switch {
+  margin-top: 16px;
+  font-size: 14px;
+  color: var(--text2);
+}
+.auth-switch button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+  margin-left: 4px;
+}
+.auth-guest {
+  display: block;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text3);
+  text-decoration: none;
+}
+
+/* ===== User card ===== */
+.user-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  background: var(--bg2);
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--text1);
+}
+.user-card-guest {
+  justify-content: center;
+  gap: 12px;
+  color: var(--text3);
+}
+.user-card-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.user-card-name { font-weight: 600; font-size: 15px; }
+.user-card-role { font-size: 12px; color: var(--text3); }
+.user-avatar, .user-avatar-sm, .user-avatar-lg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 50%;
+  font-weight: 600;
+}
+.user-avatar { width: 32px; height: 32px; font-size: 14px; }
+.user-avatar-sm { width: 24px; height: 24px; font-size: 11px; }
+.user-avatar-lg { width: 48px; height: 48px; font-size: 20px; }
+
+/* ===== Admin ===== */
+.admin-header { padding: 20px 16px 0; }
+.admin-header h2 { margin: 0; }
+.admin-layout {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  min-height: 60vh;
+}
+.admin-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+}
+.admin-sidebar h3 { margin: 0 0 12px; font-size: 14px; color: var(--text2); }
+.admin-user-list { display: flex; flex-direction: column; gap: 4px; }
+.admin-user-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text1);
+}
+.admin-user-item:hover { background: var(--bg2); }
+.admin-user-item.active { background: var(--accent); color: #fff; }
+.admin-username { font-size: 14px; font-weight: 500; }
+.admin-role { font-size: 11px; opacity: 0.7; }
+.admin-content { flex: 1; min-width: 0; }
+.admin-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--text3);
+}
+.admin-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.admin-tabs button {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text2);
+  cursor: pointer;
+  font-size: 14px;
+}
+.admin-tabs button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.admin-data-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-data-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  background: var(--card);
+  border-radius: 8px;
+}
+.admin-data-cover {
+  width: 60px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.admin-data-info { flex: 1; min-width: 0; }
+.admin-data-title { font-weight: 500; font-size: 14px; }
+.admin-data-ep, .admin-data-url {
+  font-size: 12px;
+  color: var(--text3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-data-time { font-size: 11px; color: var(--text3); margin-top: 4px; }
+
+@media (max-width: 768px) {
+  .admin-layout { flex-direction: column; }
+  .admin-sidebar { width: 100%; }
+  .admin-user-list { flex-direction: row; overflow-x: auto; }
+  .admin-user-item { white-space: nowrap; }
+}

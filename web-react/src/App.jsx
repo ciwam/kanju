@@ -1,7 +1,8 @@
 import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState, useEffect, useRef, lazy, Suspense, Component } from 'react'
-import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon } from './components/icons'
+import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon, UserIcon } from './components/icons'
 import { ErrorProvider } from './components/ErrorContext'
+import { AuthProvider, useAuth } from './components/AuthContext'
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -36,12 +37,15 @@ const Cctv = lazy(() => import('./views/Cctv'))
 const HistoryPage = lazy(() => import('./views/History'))
 const Favorites = lazy(() => import('./views/Favorites'))
 const Settings = lazy(() => import('./views/Settings'))
+const Login = lazy(() => import('./views/Login'))
+const Admin = lazy(() => import('./views/Admin'))
 
 function Header() {
   const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === 'dark')
   const [searchWord, setSearchWord] = useState('')
   const searchInput = useRef(null)
   const navigate = useNavigate()
+  const { user, logout } = useAuth()
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
@@ -106,9 +110,22 @@ function Header() {
           <button className="theme-btn" onClick={toggleTheme} title={isDark ? '切换亮色' : '切换暗色'}>
             {isDark ? <MoonIcon size={20} /> : <SunIcon size={20} />}
           </button>
-          <Link to="/settings" className="settings-link tablet-only">
-            <SettingsIcon size={20} />
-          </Link>
+          {user ? (
+            <div className="user-info">
+              {user.role === 'admin' && (
+                <Link to="/admin" className="settings-link tablet-only" title="管理面板">
+                  <UserIcon size={20} />
+                </Link>
+              )}
+              <Link to="/settings" className="settings-link tablet-only">
+                <span className="user-avatar">{user.username[0].toUpperCase()}</span>
+              </Link>
+            </div>
+          ) : (
+            <Link to="/login" className="settings-link tablet-only">
+              <UserIcon size={20} />
+            </Link>
+          )}
         </div>
       </div>
     </header>
@@ -117,6 +134,7 @@ function Header() {
 
 function BottomNav() {
   const location = useLocation()
+  const { user } = useAuth()
 
   return (
     <nav className="bottom-nav">
@@ -129,9 +147,9 @@ function BottomNav() {
           <HistoryIcon size={24} />
           <span>历史</span>
         </Link>
-        <Link to="/settings" className={`nav-item ${location.pathname === '/settings' ? 'active' : ''}`}>
-          <SettingsIcon size={24} />
-          <span>我的</span>
+        <Link to={user ? '/settings' : '/login'} className={`nav-item ${location.pathname === '/settings' || location.pathname === '/login' ? 'active' : ''}`}>
+          {user ? <span className="user-avatar-sm">{user.username[0].toUpperCase()}</span> : <UserIcon size={24} />}
+          <span>{user ? '我的' : '登录'}</span>
         </Link>
       </div>
     </nav>
@@ -141,12 +159,13 @@ function BottomNav() {
 export default function App() {
   return (
     <ErrorProvider>
-      <BrowserRouter>
-        <div id="app">
-          <Header />
-          <main className="main">
-            <ErrorBoundary>
-              <Suspense fallback={<div className="loading">加载中...</div>}>
+      <AuthProvider>
+        <BrowserRouter>
+          <div id="app">
+            <Header />
+            <main className="main">
+              <ErrorBoundary>
+                <Suspense fallback={<div className="loading">加载中...</div>}>
                 <Routes>
                   <Route path="/" element={<Home />} />
                   <Route path="/search" element={<Search />} />
@@ -158,6 +177,8 @@ export default function App() {
                   <Route path="/history" element={<HistoryPage />} />
                   <Route path="/favorites" element={<Favorites />} />
                   <Route path="/settings" element={<Settings />} />
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/admin" element={<Admin />} />
                   <Route path="*" element={<div className="page error-box"><p>页面不存在</p><Link to="/" className="back-btn">返回首页</Link></div>} />
                 </Routes>
               </Suspense>
@@ -165,7 +186,8 @@ export default function App() {
           </main>
           <BottomNav />
         </div>
-      </BrowserRouter>
+        </BrowserRouter>
+      </AuthProvider>
     </ErrorProvider>
   )
 }
