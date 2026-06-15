@@ -117,16 +117,32 @@ export default function SubjectDetail() {
         }
       }
       if (res.isSuccess && res.data?.length) {
-        console.log('[Detail] search found', res.data.length, 'results, first=', res.data[0])
-        const first = res.data[0]
-        console.log('[Detail] api.getDetail url=', first.url, 'sourceName=', first.sourceName, 'title=', cleanTitle)
-        const detailRes = await api.getDetail(first.url, first.sourceName || '', cleanTitle)
-        console.log('[Detail] getDetail response:', detailRes)
-        if (detailRes.isSuccess) {
-          console.log('[Detail] getDetail channels:', detailRes.channels?.length || 0)
-          setDetailData(detailRes)
+        console.log('[Detail] search found', res.data.length, 'results from sources:', [...new Set(res.data.map(r => r.sourceName))])
+        const allChannels = []
+        let cover = ''
+        let intro = ''
+        for (const item of res.data) {
+          try {
+            console.log('[Detail] api.getDetail url=', item.url, 'sourceName=', item.sourceName, 'title=', cleanTitle)
+            const detailRes = await api.getDetail(item.url, item.sourceName || '', cleanTitle)
+            console.log('[Detail] getDetail response for', item.sourceName, ':', detailRes)
+            if (detailRes.isSuccess && detailRes.channels?.length) {
+              for (const ch of detailRes.channels) {
+                ch._sourceName = ch._sourceName || item.sourceName
+                allChannels.push(ch)
+              }
+              if (!cover && detailRes.cover) cover = detailRes.cover
+              if (!intro && detailRes.intro) intro = detailRes.intro
+            }
+          } catch (e) {
+            console.warn('[Detail] getDetail failed for', item.sourceName, e)
+          }
+        }
+        if (allChannels.length) {
+          console.log('[Detail] total channels from all sources:', allChannels.length)
+          setDetailData({ isSuccess: true, channels: allChannels, cover, intro })
         } else {
-          console.warn('[Detail] getDetail failed:', detailRes.errorMsg)
+          console.warn('[Detail] all getDetail returned no channels')
         }
       } else {
         console.warn('[Detail] search returned no results')
