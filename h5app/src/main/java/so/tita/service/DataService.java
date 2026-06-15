@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.google.gson.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import so.tita.entity.*;
@@ -22,15 +23,18 @@ public class DataService {
     private final HistoryMapper historyMapper;
     private final FavoriteMapper favoriteMapper;
     private final LiveChannelMapper liveChannelMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     public DataService(SiteSourceMapper siteSourceMapper,
                        HistoryMapper historyMapper,
                        FavoriteMapper favoriteMapper,
-                       LiveChannelMapper liveChannelMapper) {
+                       LiveChannelMapper liveChannelMapper,
+                       JdbcTemplate jdbcTemplate) {
         this.siteSourceMapper = siteSourceMapper;
         this.historyMapper = historyMapper;
         this.favoriteMapper = favoriteMapper;
         this.liveChannelMapper = liveChannelMapper;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     // ---- SiteSource ----
@@ -121,38 +125,15 @@ public class DataService {
     public void saveHistory(String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
-        // Upsert: find latest existing by sourceUrl + episodeTitle
-        // Use selectList + LIMIT 1 to avoid TooManyResultsException from duplicates
-        LambdaQueryWrapper<History> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(History::getSourceUrl, sourceUrl)
-               .eq(History::getEpisodeTitle, episodeTitle)
-               .orderByDesc(History::getCreatedAt)
-               .last("LIMIT 1");
-        List<History> existingList = historyMapper.selectList(wrapper);
-        History existing = existingList.isEmpty() ? null : existingList.get(0);
-
-        if (existing != null) {
-            existing.setTitle(title);
-            existing.setCover(cover);
-            existing.setSourceName(sourceName);
-            existing.setPlayUrl(playUrl);
-            // Only update progress when new value is non-zero (preserve existing progress)
-            if (position > 0) existing.setPlayPosition(position);
-            if (duration > 0) existing.setDuration(duration);
-            existing.setCreatedAt(LocalDateTime.now());
-            historyMapper.updateById(existing);
-        } else {
-            History h = new History();
-            h.setTitle(title);
-            h.setCover(cover);
-            h.setSourceName(sourceName);
-            h.setSourceUrl(sourceUrl);
-            h.setEpisodeTitle(episodeTitle);
-            h.setPlayUrl(playUrl);
-            h.setPlayPosition(position);
-            h.setDuration(duration);
-            historyMapper.insert(h);
-        }
+        // Atomic upsert: delete old + insert in one transaction
+        jdbcTemplate.update(
+            "DELETE FROM history WHERE source_url = ? AND episode_title = ?",
+            sourceUrl, episodeTitle);
+        jdbcTemplate.update(
+            "INSERT INTO history (title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            title, cover, sourceName, sourceUrl, episodeTitle, playUrl,
+            position > 0 ? position : 0, duration > 0 ? duration : 0,
+            LocalDateTime.now().toString());
     }
 
     public List<History> getHistory() {
@@ -166,17 +147,10 @@ public class DataService {
 
     @Transactional
     public void saveFavorite(String title, String cover, String sourceName, String detailUrl) {
-        // INSERT OR IGNORE: check duplicate first
-        LambdaQueryWrapper<Favorite> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Favorite::getDetailUrl, detailUrl);
-        if (favoriteMapper.selectCount(wrapper) == 0) {
-            Favorite f = new Favorite();
-            f.setTitle(title);
-            f.setCover(cover);
-            f.setSourceName(sourceName);
-            f.setDetailUrl(detailUrl);
-            favoriteMapper.insert(f);
-        }
+        // Atomic: INSERT OR IGNORE (detail_url has UNIQUE constraint)
+        jdbcTemplate.update(
+            "INSERT OR IGNORE INTO favorite (title, cover, source_name, detail_url, created_at) VALUES (?, ?, ?, ?, ?)",
+            title, cover, sourceName, detailUrl, LocalDateTime.now().toString());
     }
 
     public List<Favorite> getFavorites() {
