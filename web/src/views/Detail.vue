@@ -500,10 +500,8 @@ async function toggleFavorite() {
   font-size: 13px;
   line-height: 1.6;
   color: var(--text2);
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  max-height: 110px;
+  overflow-y: auto;
 }
 .di-intro-pending {
   display: flex;
