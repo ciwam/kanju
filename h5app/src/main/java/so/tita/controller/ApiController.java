@@ -153,42 +153,31 @@ public class ApiController {
             var sources = dataService.getAllSiteSources();
             if (sourceName.isEmpty()) {
                 var allResults = new ArrayList<Map<String, Object>>();
-                var futures = new ArrayList<CompletableFuture<List<Map<String, Object>>>>();
                 for (var source : sources) {
-                    futures.add(CompletableFuture.supplyAsync(() -> {
-                        try {
-                            String json = gson.toJson(source);
-                            String result = siteSourceService.search(json, keyword);
-                            var r = JsonParser.parseString(result).getAsJsonObject();
-                            var items = new ArrayList<Map<String, Object>>();
-                            if (r.has("data")) {
-                                for (var item : r.getAsJsonArray("data")) {
-                                    var obj = item.getAsJsonObject();
-                                    Map<String, Object> map = new HashMap<>();
-                                    for (var key : obj.keySet()) {
-                                        var val = obj.get(key);
-                                        if (val.isJsonPrimitive()) {
-                                            var prim = val.getAsJsonPrimitive();
-                                            if (prim.isString()) map.put(key, prim.getAsString());
-                                            else if (prim.isNumber()) map.put(key, prim.getAsNumber());
-                                            else if (prim.isBoolean()) map.put(key, prim.getAsBoolean());
-                                        }
+                    try {
+                        String json = gson.toJson(source);
+                        String result = siteSourceService.search(json, keyword);
+                        var r = JsonParser.parseString(result).getAsJsonObject();
+                        if (r.has("data")) {
+                            for (var item : r.getAsJsonArray("data")) {
+                                var obj = item.getAsJsonObject();
+                                Map<String, Object> map = new HashMap<>();
+                                for (var key : obj.keySet()) {
+                                    var val = obj.get(key);
+                                    if (val.isJsonPrimitive()) {
+                                        var prim = val.getAsJsonPrimitive();
+                                        if (prim.isString()) map.put(key, prim.getAsString());
+                                        else if (prim.isNumber()) map.put(key, prim.getAsNumber());
+                                        else if (prim.isBoolean()) map.put(key, prim.getAsBoolean());
                                     }
-                                    map.put("sourceName", source.getName());
-                                    items.add(map);
                                 }
+                                map.put("sourceName", source.getName());
+                                allResults.add(map);
                             }
-                            return items;
-                        } catch (Exception e) {
-                            log.warn("Source search failed: {}", source.getName(), e);
-                            return List.<Map<String, Object>>of();
                         }
-                    }, SEARCH_EXECUTOR));
-                }
-                CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
-                    .get(SEARCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                for (var f : futures) {
-                    allResults.addAll(f.join());
+                    } catch (Exception e) {
+                        log.warn("Source search failed: {}", source.getName(), e);
+                    }
                 }
                 return Map.of("isSuccess", true, "data", allResults);
             }
@@ -439,9 +428,6 @@ public class ApiController {
         return Map.of("isSuccess", true, "data", channels);
     }
 
-    private static final ExecutorService SEARCH_EXECUTOR = Executors.newFixedThreadPool(8);
-    private static final int SEARCH_TIMEOUT_SECONDS = 15;
-
     // Simple in-memory rate limiter: max attempts per window per IP
     private static final ConcurrentHashMap<String, int[]> rateLimiter = new ConcurrentHashMap<>();
     private static boolean isRateLimited(String key, int maxAttempts, int windowSeconds) {
@@ -526,35 +512,22 @@ public class ApiController {
     @PostMapping("/live/check")
     public Map<String, Object> checkLiveChannels() {
         var channels = dataService.getLiveChannels("央视");
-        var futures = new ArrayList<CompletableFuture<String>>();
-        for (var ch : channels) {
-            final String name = ch.getName();
-            final String currentUrl = ch.getUrl();
-            final Long chId = ch.getId();
-            futures.add(CompletableFuture.supplyAsync(() -> {
-                if (isUrlReachable(currentUrl)) return null;
-                String[] backups = CCTV_BACKUP_URLS.get(name);
-                if (backups == null) return null;
-                for (String backup : backups) {
-                    if (backup.equals(currentUrl)) continue;
-                    if (isUrlReachable(backup)) {
-                        dataService.updateLiveChannelUrl(chId, backup);
-                        return name;
-                    }
-                }
-                return null;
-            }, SEARCH_EXECUTOR));
-        }
         List<String> updated = new ArrayList<>();
-        try {
-            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
-                .get(30, TimeUnit.SECONDS);
-            for (var f : futures) {
-                String name = f.join();
-                if (name != null) updated.add(name);
+        for (var ch : channels) {
+            String name = ch.getName();
+            String currentUrl = ch.getUrl();
+            boolean ok = isUrlReachable(currentUrl);
+            if (ok) continue;
+            String[] backups = CCTV_BACKUP_URLS.get(name);
+            if (backups == null) continue;
+            for (String backup : backups) {
+                if (backup.equals(currentUrl)) continue;
+                if (isUrlReachable(backup)) {
+                    dataService.updateLiveChannelUrl(ch.getId(), backup);
+                    updated.add(name);
+                    break;
+                }
             }
-        } catch (Exception e) {
-            log.warn("Live channel check timed out", e);
         }
         return Map.of("isSuccess", true, "updated", updated);
     }
