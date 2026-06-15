@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { api } from '../api'
 
 export default function Settings() {
@@ -8,9 +8,11 @@ export default function Settings() {
   const [importJson, setImportJson] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [toastMsg, setToastMsg] = useState('')
+  const toastTimerRef = useRef(null)
 
   useEffect(() => {
     loadSources()
+    return () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current) }
   }, [])
 
   async function loadSources() {
@@ -45,7 +47,8 @@ export default function Settings() {
 
   function showToast(msg) {
     setToastMsg(msg)
-    setTimeout(() => setToastMsg(''), 3000)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 3000)
   }
 
   async function importSources() {

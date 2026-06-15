@@ -37,7 +37,6 @@ export default function SubjectDetail() {
     }
     if (cover) setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(cover)}`)
     loadSubject()
-    checkFavorite()
   }, [id])
 
   useEffect(() => {
@@ -72,14 +71,15 @@ export default function SubjectDetail() {
       return
     }
     setLoading(false)
+    checkFavorite(res.data.url)
     searchSources()
   }
 
-  async function checkFavorite() {
+  async function checkFavorite(detailUrl) {
     try {
       const favRes = await api.getFavorites()
       if (favRes.isSuccess && favRes.data) {
-        setIsFavorited(favRes.data.some(f => f.detailUrl === data?.url))
+        setIsFavorited(favRes.data.some(f => f.detailUrl === detailUrl))
       }
     } catch (e) {
       console.error('Failed to check favorite:', e)

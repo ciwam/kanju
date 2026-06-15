@@ -266,8 +266,8 @@ public class ApiController {
                 (String) body.getOrDefault("sourceUrl", ""),
                 (String) body.getOrDefault("episodeTitle", ""),
                 (String) body.getOrDefault("playUrl", ""),
-                body.containsKey("position") ? (int) body.get("position") : 0,
-                body.containsKey("duration") ? (int) body.get("duration") : 0
+                body.containsKey("position") ? toInt(body.get("position")) : 0,
+                body.containsKey("duration") ? toInt(body.get("duration")) : 0
             );
             return Map.of("isSuccess", true);
         } catch (Exception e) {
@@ -406,18 +406,19 @@ public class ApiController {
     }
 
     private boolean isUrlReachable(String url) {
+        java.net.HttpURLConnection conn = null;
         try {
-            var conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setInstanceFollowRedirects(true);
             conn.connect();
-            int code = conn.getResponseCode();
-            conn.disconnect();
-            return code == 200;
+            return conn.getResponseCode() == 200;
         } catch (Exception e) {
             return false;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -425,11 +426,12 @@ public class ApiController {
     public Map<String, Object> douban(@RequestParam String type, @RequestParam String tag,
                                       @RequestParam(defaultValue = "20") int limit,
                                       @RequestParam(defaultValue = "0") int start) {
+        java.net.HttpURLConnection conn = null;
         try {
             String url = "https://movie.douban.com/j/search_subjects?type=" + type
                 + "&tag=" + java.net.URLEncoder.encode(tag, "UTF-8")
                 + "&page_limit=" + limit + "&page_start=" + start;
-            var conn = new java.net.URL(url).openConnection();
+            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(10000);
@@ -451,7 +453,15 @@ public class ApiController {
         } catch (Exception e) {
             log.error("Douban query failed", e);
             return Map.of("isSuccess", false, "errorMsg", "查询豆瓣失败，请稍后重试");
+        } finally {
+            if (conn != null) conn.disconnect();
         }
+    }
+
+    private int toInt(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        if (value instanceof String s) return Integer.parseInt(s);
+        return 0;
     }
 
     private String getStr(JsonObject obj, String key) {
@@ -467,10 +477,11 @@ public class ApiController {
     @GetMapping("/douban/subject")
     public Map<String, Object> doubanSubject(@RequestParam String id,
                                               @RequestParam(required = false) String cover) {
+        java.net.HttpURLConnection conn = null;
         try {
             // Use Douban's subject_abstract JSON API (no anti-scraping)
             String apiUrl = "https://movie.douban.com/j/subject_abstract?subject_id=" + id;
-            var conn = new java.net.URL(apiUrl).openConnection();
+            conn = (java.net.HttpURLConnection) new java.net.URL(apiUrl).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(10000);
@@ -577,6 +588,8 @@ public class ApiController {
         } catch (Exception e) {
             log.error("Douban subject query failed", e);
             return Map.of("isSuccess", false, "errorMsg", "获取影片详情失败");
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -586,8 +599,9 @@ public class ApiController {
             response.setStatus(403);
             return;
         }
+        java.net.HttpURLConnection conn = null;
         try {
-            var conn = new java.net.URL(url).openConnection();
+            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(8000);
@@ -595,10 +609,23 @@ public class ApiController {
             response.setContentType(conn.getContentType());
             response.setHeader("Cache-Control", "public, max-age=86400");
             try (var in = conn.getInputStream(); var out = response.getOutputStream()) {
-                in.transferTo(out);
+                long maxBytes = 10 * 1024 * 1024;
+                long transferred = 0;
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    transferred += n;
+                    if (transferred > maxBytes) {
+                        response.setStatus(413);
+                        return;
+                    }
+                    out.write(buf, 0, n);
+                }
             }
         } catch (Exception e) {
             response.setStatus(404);
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -620,6 +647,13 @@ public class ApiController {
             }
             if (host.equals("169.254.169.254") || host.startsWith("10.") || host.startsWith("192.168.")) {
                 return false;
+            }
+            if (host.startsWith("172.")) {
+                String[] parts = host.split("\\.");
+                if (parts.length >= 2) {
+                    int secondOctet = Integer.parseInt(parts[1]);
+                    if (secondOctet >= 16 && secondOctet <= 31) return false;
+                }
             }
             return true;
         } catch (Exception e) {

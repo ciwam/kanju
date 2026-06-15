@@ -11,11 +11,15 @@ export default function Cctv() {
   const [toastMsg, setToastMsg] = useState('')
   const dpRef = useRef(null)
   const containerRef = useRef(null)
+  const toastTimerRef = useRef(null)
 
   useEffect(() => {
     loadChannels()
     checkSourcesAsync()
-    return () => { if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null } }
+    return () => {
+      if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
   }, [])
 
   async function loadChannels() {
@@ -89,7 +93,8 @@ export default function Cctv() {
 
   function showToast(msg) {
     setToastMsg(msg)
-    setTimeout(() => setToastMsg(''), 5000)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 5000)
   }
 
   return (

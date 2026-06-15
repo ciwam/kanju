@@ -41,8 +41,8 @@ check_prereqs() {
         missing=1
     fi
 
-    if [ ! -d "web" ]; then
-        log_error "未找到 web/ 目录，请在项目根目录运行此脚本"
+    if [ ! -d "web-react" ]; then
+        log_error "未找到 web-react/ 目录，请在项目根目录运行此脚本"
         missing=1
     fi
 
@@ -57,10 +57,10 @@ check_prereqs() {
 build_frontend() {
     log_info "开始构建前端..."
 
-    cd web
+    cd web-react
 
     if [ ! -f "package.json" ]; then
-        log_error "未找到 web/package.json"
+        log_error "未找到 web-react/package.json"
         cd ..
         return 1
     fi
@@ -82,15 +82,15 @@ build_frontend() {
 
     cd ..
 
-    if [ ! -d "web/dist" ]; then
-        log_error "前端构建产物 web/dist/ 不存在"
+    if [ ! -d "web-react/dist" ]; then
+        log_error "前端构建产物 web-react/dist/ 不存在"
         return 1
     fi
 
     # Copy frontend dist into Spring Boot static resources
     rm -rf h5app/src/main/resources/static
-    cp -r web/dist h5app/src/main/resources/static
-    log_info "前端构建完成 → web/dist/ → h5app/src/main/resources/static/"
+    cp -r web-react/dist h5app/src/main/resources/static
+    log_info "前端构建完成 → web-react/dist/ → h5app/src/main/resources/static/"
 }
 
 build_jar() {

@@ -6,6 +6,7 @@ import com.google.gson.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import so.tita.entity.*;
 import so.tita.mapper.*;
 
@@ -34,6 +35,7 @@ public class DataService {
 
     // ---- SiteSource ----
 
+    @Transactional
     public void saveSiteSource(String json) {
         var obj = JsonParser.parseString(json).getAsJsonObject();
         SiteSource s = new SiteSource();
@@ -102,6 +104,7 @@ public class DataService {
         siteSourceMapper.delete(wrapper);
     }
 
+    @Transactional
     public void toggleSiteSource(String baseUrl) {
         LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(SiteSource::getBaseUrl, baseUrl);
@@ -114,6 +117,7 @@ public class DataService {
 
     // ---- History ----
 
+    @Transactional
     public void saveHistory(String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
@@ -160,6 +164,7 @@ public class DataService {
 
     // ---- Favorite ----
 
+    @Transactional
     public void saveFavorite(String title, String cover, String sourceName, String detailUrl) {
         // INSERT OR IGNORE: check duplicate first
         LambdaQueryWrapper<Favorite> wrapper = new LambdaQueryWrapper<>();
@@ -187,6 +192,7 @@ public class DataService {
 
     // ---- LiveChannel ----
 
+    @Transactional
     public void saveLiveChannels(String json) {
         var arr = JsonParser.parseString(json).getAsJsonArray();
         // Clear existing channels
