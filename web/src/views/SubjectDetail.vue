@@ -177,6 +177,7 @@ const playerUrl = ref('')
 const playerLoading = ref(false)
 const activeEp = ref(null)
 const showPlayer = ref(false)
+const pendingEpUrl = ref('')
 
 const displayIntro = computed(() => {
   const raw = data.value?.intro || detailData.value?.intro || ''
@@ -203,6 +204,7 @@ onMounted(async () => {
   if (qCover) {
     coverSrc.value = `/api/proxy/image?url=${encodeURIComponent(qCover)}`
   }
+  pendingEpUrl.value = route.query.epUrl || ''
 
   // Step 1: Load Douban subject data → show immediately
   loading.value = true
@@ -237,8 +239,26 @@ onMounted(async () => {
   // Step 3: First episode will be auto-selected by watcher when sources arrive
 })
 
-// Auto-select first episode when sources load
-watch(firstEpisode, (ep) => {
+// Auto-select first episode when sources load, or resume from history
+watch(detailData, (dd) => {
+  if (!dd?.channels?.length) return
+
+  // Try to resume episode from history (by URL)
+  if (pendingEpUrl.value) {
+    for (const ch of dd.channels) {
+      const ep = ch.episodes?.find(e => e.url === pendingEpUrl.value)
+      if (ep) {
+        showPlayer.value = true
+        loadPlayer(ep, ch)
+        pendingEpUrl.value = ''
+        return
+      }
+    }
+    pendingEpUrl.value = ''
+  }
+
+  // Fallback: auto-select first episode
+  const ep = firstEpisode.value
   if (ep && !activeEp.value) {
     activeEp.value = ep
   }

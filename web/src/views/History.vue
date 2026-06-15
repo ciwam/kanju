@@ -60,7 +60,14 @@ function play(h) {
   // Try to extract Douban subject ID from sourceUrl, navigate to detail page first
   const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1]
   if (id) {
-    router.push({ path: `/subject/${id}`, query: { cover: h.cover || '' } })
+    router.push({
+      path: `/subject/${id}`,
+      query: {
+        cover: h.cover || '',
+        epUrl: h.playUrl || '',
+        epTitle: h.episodeTitle || ''
+      }
+    })
   } else {
     // Fallback: play directly
     router.push({
