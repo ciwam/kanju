@@ -643,8 +643,29 @@ public class ApiController {
             data.put("year", rawTitle.replaceAll(".*\\((\\d{4})\\)$", "$1"));
             if (data.get("year").equals(rawTitle)) data.put("year", getStr(subject, "release_year"));
 
-            // Cover — from param or empty (frontend can provide via query)
-            data.put("cover", cover != null ? cover : "");
+            // Cover — from param or fetch from Douban mobile page
+            String coverUrl = cover != null ? cover : "";
+            if (coverUrl.isEmpty()) {
+                try {
+                    String subtype = getStr(subject, "subtype");
+                    String mobileUrl = "Movie".equals(subtype)
+                        ? "https://m.douban.com/movie/subject/" + id + "/"
+                        : "https://m.douban.com/tv/subject/" + id + "/";
+                    var doc = Jsoup.connect(mobileUrl)
+                        .userAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
+                        .referrer("https://m.douban.com/")
+                        .timeout(8000)
+                        .followRedirects(true)
+                        .get();
+                    var ogImage = doc.select("meta[property=og:image]");
+                    if (!ogImage.isEmpty()) {
+                        coverUrl = ogImage.attr("content").trim();
+                    }
+                } catch (Exception e) {
+                    log.debug("Cover fetch failed for subject {}", id, e);
+                }
+            }
+            data.put("cover", coverUrl);
 
             // Rating
             data.put("rating", getStr(subject, "rate"));

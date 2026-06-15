@@ -102,7 +102,7 @@ export default function Home() {
 
   function openDouban(item) {
     const id = item.url.match(/subject\/(\d+)/)?.[1]
-    if (id) navigate(`/subject/${id}?cover=${encodeURIComponent(item.rawCover)}`)
+    if (id) navigate(`/subject/${id}`)
   }
 
   if (initialLoading) {

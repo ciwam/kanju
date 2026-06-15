@@ -26,7 +26,7 @@ export default function History() {
   function play(h) {
     const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1]
     if (id) {
-      navigate(`/subject/${id}?cover=${encodeURIComponent(h.cover || '')}&epUrl=${encodeURIComponent(h.playUrl || '')}&position=${h.playPosition || 0}`)
+      navigate(`/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || '')}&position=${h.playPosition || 0}`)
     } else {
       navigate(`/player?url=${encodeURIComponent(h.playUrl)}&title=${encodeURIComponent(h.episodeTitle)}&videoTitle=${encodeURIComponent(h.title)}&sourceUrl=${encodeURIComponent(h.sourceUrl)}&cover=${encodeURIComponent(h.cover || '')}`)
     }

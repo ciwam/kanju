@@ -25,7 +25,7 @@ export default function Favorites() {
   function openDetail(f) {
     const doubanId = f.detailUrl?.match(/subject\/(\d+)/)?.[1]
     if (doubanId) {
-      navigate(`/subject/${doubanId}?cover=${encodeURIComponent(f.cover || '')}`)
+      navigate(`/subject/${doubanId}`)
     } else {
       navigate(`/detail?url=${encodeURIComponent(f.detailUrl)}&title=${encodeURIComponent(f.title)}`)
     }
