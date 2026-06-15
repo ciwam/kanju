@@ -5,7 +5,7 @@ import { VideoIcon, StarIcon } from '../components/icons'
 
 const tvTabs = [
   { key: 'hot', label: '最近热门剧集', children: [
-    { key: 'all', label: '综合', tag: '热门' },
+    { key: 'all', label: '综合', tag: '综艺' },
     { key: 'domestic', label: '国产剧', tag: '国产剧' },
     { key: 'western', label: '欧美剧', tag: '美剧' },
     { key: 'japanese', label: '日料', tag: '日剧' },
@@ -14,9 +14,9 @@ const tvTabs = [
     { key: 'doc', label: '纪录片', tag: '纪录片' }
   ]},
   { key: 'variety', label: '最近热门综艺', children: [
-    { key: 'all', label: '综合', tag: '热门' },
-    { key: 'domestic', label: '国内', tag: '国产剧' },
-    { key: 'foreign', label: '国外', tag: '美剧' }
+    { key: 'all', label: '综合', tag: '综艺' },
+    { key: 'domestic', label: '国内', tag: '综艺' },
+    { key: 'foreign', label: '国外', tag: '综艺' }
   ]}
 ]
 
@@ -69,6 +69,13 @@ function getDisplayLabel(topKey, subKey, childKey) {
   }
 }
 
+function getSort(topKey, subKey, childKey) {
+  if (topKey === 'tv' && subKey === 'variety') {
+    if (childKey === 'domestic') return 'time'
+  }
+  return ''
+}
+
 export default function Home() {
   const navigate = useNavigate()
   const [topTab, setTopTab] = useState('tv')
@@ -82,6 +89,7 @@ export default function Home() {
   const itemsCountRef = useRef(0)
 
   const tag = getTag(topTab, subTab, childTab)
+  const sort = getSort(topTab, subTab, childTab)
   const displayLabel = getDisplayLabel(topTab, subTab, childTab)
   const type = topTab === 'tv' ? 'tv' : 'movie'
 
@@ -102,7 +110,7 @@ export default function Home() {
   const loadData = useCallback(async () => {
     setInitialLoading(true)
     try {
-      const data = await api.getDouban(type, tag, 20, 0)
+      const data = await api.getDouban(type, tag, 20, 0, sort)
       if (data.isSuccess && data.data) {
         itemsCountRef.current = data.data.length
         setItems(data.data.map(mapItem))
@@ -116,12 +124,12 @@ export default function Home() {
       console.error('Failed to load data:', e)
     }
     setInitialLoading(false)
-  }, [type, tag, mapItem])
+  }, [type, tag, sort, mapItem])
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true)
     try {
-      const data = await api.getDouban(type, tag, 20, itemsCountRef.current)
+      const data = await api.getDouban(type, tag, 20, itemsCountRef.current, sort)
       if (data.isSuccess && data.data && data.data.length) {
         setItems(prev => {
           itemsCountRef.current = prev.length + data.data.length

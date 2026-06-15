@@ -150,8 +150,10 @@ export const api = {
     return request('/live/check', { method: 'POST', signal })
   },
 
-  getDouban(type, tag, limit = 20, start = 0, signal) {
-    return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`, { signal })
+  getDouban(type, tag, limit = 20, start = 0, sort = '', signal) {
+    let url = `/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`
+    if (sort) url += `&sort=${encodeURIComponent(sort)}`
+    return request(url, { signal })
   },
 
   getDoubanSubject(id, cover = '', signal) {

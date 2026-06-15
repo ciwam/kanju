@@ -563,12 +563,16 @@ public class ApiController {
     @GetMapping("/douban")
     public Map<String, Object> douban(@RequestParam String type, @RequestParam String tag,
                                       @RequestParam(defaultValue = "20") int limit,
-                                      @RequestParam(defaultValue = "0") int start) {
+                                      @RequestParam(defaultValue = "0") int start,
+                                      @RequestParam(defaultValue = "") String sort) {
         java.net.HttpURLConnection conn = null;
         try {
             String url = "https://movie.douban.com/j/search_subjects?type=" + type
                 + "&tag=" + java.net.URLEncoder.encode(tag, "UTF-8")
                 + "&page_limit=" + limit + "&page_start=" + start;
+            if (sort != null && !sort.isEmpty()) {
+                url += "&sort=" + java.net.URLEncoder.encode(sort, "UTF-8");
+            }
             conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
