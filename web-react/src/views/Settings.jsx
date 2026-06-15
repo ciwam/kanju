@@ -55,7 +55,12 @@ export default function Settings() {
     try {
       const parsed = JSON.parse(importJson)
       const sourcesArr = Array.isArray(parsed) ? parsed : [parsed]
-      await api.batchSaveSources(sourcesArr)
+      const valid = sourcesArr.filter(s => s && typeof s === 'object' && s.baseUrl && typeof s.baseUrl === 'string')
+      if (valid.length === 0) {
+        showToast('未找到有效的站源数据')
+        return
+      }
+      await api.batchSaveSources(valid)
       setShowImport(false)
       setImportJson('')
       loadSources()

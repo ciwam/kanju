@@ -156,7 +156,7 @@ export default function Detail() {
               src={playerUrl}
               className="player-iframe"
               allowFullScreen
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              
               title="视频播放器"
             />
           ) : (

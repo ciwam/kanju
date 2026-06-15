@@ -146,20 +146,28 @@ export default function SubjectDetail() {
     const container = containerRef.current
     if (!container) return
     if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
-    container.innerHTML = ''
+    container.replaceChildren()
 
     import('dplayer').then(({ default: DPlayer }) => {
-      const video = { url, type: 'auto' }
       if (type === 'm3u8' || url.includes('.m3u8')) {
-        video.type = 'customHls'
         import('hls.js').then(({ default: Hls }) => {
-          window.Hls = Hls
-          detailDpRef.current = new DPlayer({ container, video, autoplay: true })
-        })
+          detailDpRef.current = new DPlayer({
+            container,
+            video: { url, type: 'customHls' },
+            customType: {
+              customHls: function(video, player) {
+                const hls = new Hls()
+                hls.loadSource(video.src)
+                hls.attachMedia(player.video)
+              }
+            },
+            autoplay: true
+          })
+        }).catch(e => console.error('Failed to load hls.js:', e))
         return
       }
-      detailDpRef.current = new DPlayer({ container, video, autoplay: true })
-    })
+      detailDpRef.current = new DPlayer({ container, video: { url, type: 'auto' }, autoplay: true })
+    }).catch(e => console.error('Failed to load DPlayer:', e))
   }
 
   useEffect(() => {
@@ -239,7 +247,7 @@ export default function SubjectDetail() {
               src={playerUrl}
               className="player-iframe"
               allowFullScreen
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              
               title="视频播放器"
             />
           ) : (

@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import DPlayer from 'dplayer'
 import { api } from '../api'
 
 export default function Player() {
@@ -59,28 +58,36 @@ export default function Player() {
     const container = containerRef.current
     if (!container) return
     if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
-    container.innerHTML = ''
+    container.replaceChildren()
 
     import('dplayer').then(({ default: DPlayer }) => {
-      const video = { url: videoUrl, type: 'auto' }
       if (type === 'm3u8' || videoUrl.includes('.m3u8')) {
-        video.type = 'customHls'
         import('hls.js').then(({ default: Hls }) => {
-          window.Hls = Hls
-          dpRef.current = new DPlayer({ container, video, autoplay: true })
+          dpRef.current = new DPlayer({
+            container,
+            video: { url: videoUrl, type: 'customHls' },
+            customType: {
+              customHls: function(video, player) {
+                const hls = new Hls()
+                hls.loadSource(video.src)
+                hls.attachMedia(player.video)
+              }
+            },
+            autoplay: true
+          })
           setupEvents()
           if (startPos > 0 && dpRef.current.video) {
             dpRef.current.video.currentTime = startPos
           }
-        })
+        }).catch(e => console.error('Failed to load hls.js:', e))
         return
       }
-      dpRef.current = new DPlayer({ container, video, autoplay: true })
+      dpRef.current = new DPlayer({ container, video: { url: videoUrl, type: 'auto' }, autoplay: true })
       setupEvents()
       if (startPos > 0 && dpRef.current.video) {
         dpRef.current.video.currentTime = startPos
       }
-    })
+    }).catch(e => console.error('Failed to load DPlayer:', e))
   }
 
   function setupEvents() {
@@ -144,7 +151,7 @@ export default function Player() {
             src={playerUrl}
             className="player-iframe"
             allowFullScreen
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            
             title="视频播放器"
           />
         ) : (
