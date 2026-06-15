@@ -818,6 +818,14 @@ body {
   color: var(--text2);
   margin-top: 2px;
 }
+.card-sub {
+  font-size: 11px;
+  color: var(--text2);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Load More */
 .load-more-area {

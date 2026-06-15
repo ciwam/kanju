@@ -578,6 +578,11 @@ public class ApiController {
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
+            conn.setInstanceFollowRedirects(false);
+            int status = conn.getResponseCode();
+            if (status != 200) {
+                return Map.of("isSuccess", false, "errorMsg", "豆瓣接口返回异常，状态码: " + status);
+            }
             String json = new String(conn.getInputStream().readAllBytes(), "UTF-8");
             var obj = JsonParser.parseString(json).getAsJsonObject();
             var arr = obj.getAsJsonArray("subjects");
@@ -589,6 +594,7 @@ public class ApiController {
                 m.put("cover", getStr(v, "cover"));
                 m.put("url", getStr(v, "url"));
                 m.put("rate", getStr(v, "rate"));
+                m.put("episodesInfo", getStr(v, "episodes_info"));
                 list.add(m);
             }
             return Map.of("isSuccess", true, "data", list);

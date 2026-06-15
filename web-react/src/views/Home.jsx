@@ -104,7 +104,8 @@ export default function Home() {
     cover: `/api/proxy/image?url=${encodeURIComponent(item.cover)}`,
     rawCover: item.cover,
     url: item.url,
-    rate: item.rate
+    rate: item.rate,
+    episodesInfo: item.episodesInfo || ''
   }), [])
 
   const loadData = useCallback(async () => {
@@ -297,6 +298,7 @@ export default function Home() {
               </div>
               <div className="card-info">
                 <div className="card-title">{item.title}</div>
+                {item.episodesInfo && <div className="card-sub">{item.episodesInfo}</div>}
               </div>
             </div>
           ))}
