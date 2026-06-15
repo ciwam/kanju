@@ -15,8 +15,8 @@ const tvTabs = [
   ]},
   { key: 'variety', label: '最近热门综艺', children: [
     { key: 'all', label: '综合', tag: '热门' },
-    { key: 'domestic', label: '国内', tag: '国内' },
-    { key: 'foreign', label: '国外', tag: '国外' }
+    { key: 'domestic', label: '国内', tag: '国产剧' },
+    { key: 'foreign', label: '国外', tag: '美剧' }
   ]}
 ]
 
@@ -214,11 +214,9 @@ export default function Home() {
     return (
       <div className="page welcome-empty">
         <div className="welcome-icon">
-          <VideoIcon size={80} color="var(--accent)" strokeWidth={1.5} />
+          <VideoIcon size={64} color="var(--text3)" strokeWidth={1.5} />
         </div>
-        <h3>欢迎使用 看剧吧</h3>
-        <p>暂无内容，请先在设置中导入站源</p>
-        <button className="welcome-btn" onClick={() => navigate('/settings')}>去导入站源</button>
+        <p className="empty-tip">暂无相关内容</p>
       </div>
     )
   }
