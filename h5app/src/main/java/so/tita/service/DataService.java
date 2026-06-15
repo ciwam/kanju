@@ -122,45 +122,65 @@ public class DataService {
     // ---- History ----
 
     @Transactional
-    public void saveHistory(String title, String cover, String sourceName,
+    public void saveHistory(Long userId, String title, String cover, String sourceName,
                             String sourceUrl, String episodeTitle,
                             String playUrl, int position, int duration) {
         // Atomic upsert: delete old + insert in one transaction
         jdbcTemplate.update(
-            "DELETE FROM history WHERE source_url = ? AND episode_title = ?",
-            sourceUrl, episodeTitle);
+            "DELETE FROM history WHERE user_id IS ? AND source_url = ? AND episode_title = ?",
+            userId, sourceUrl, episodeTitle);
         jdbcTemplate.update(
-            "INSERT INTO history (title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            title, cover, sourceName, sourceUrl, episodeTitle, playUrl,
+            "INSERT INTO history (user_id, title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            userId, title, cover, sourceName, sourceUrl, episodeTitle, playUrl,
             position > 0 ? position : 0, duration > 0 ? duration : 0,
             LocalDateTime.now().toString());
     }
 
-    public List<History> getHistory() {
+    public List<History> getHistory(Long userId) {
+        return historyMapper.selectList(
+            new LambdaQueryWrapper<History>()
+                .eq(userId != null, History::getUserId, userId)
+                .isNull(userId == null, History::getUserId)
+                .orderByDesc(History::getCreatedAt)
+                .last("LIMIT 100"));
+    }
+
+    public List<History> getAllHistory() {
         return historyMapper.selectList(
             new LambdaQueryWrapper<History>()
                 .orderByDesc(History::getCreatedAt)
-                .last("LIMIT 100"));
+                .last("LIMIT 200"));
     }
 
     // ---- Favorite ----
 
     @Transactional
-    public void saveFavorite(String title, String cover, String sourceName, String detailUrl) {
-        // Atomic: INSERT OR IGNORE (detail_url has UNIQUE constraint)
+    public void saveFavorite(Long userId, String title, String cover, String sourceName, String detailUrl) {
         jdbcTemplate.update(
-            "INSERT OR IGNORE INTO favorite (title, cover, source_name, detail_url, created_at) VALUES (?, ?, ?, ?, ?)",
-            title, cover, sourceName, detailUrl, LocalDateTime.now().toString());
+            "INSERT OR IGNORE INTO favorite (user_id, title, cover, source_name, detail_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            userId, title, cover, sourceName, detailUrl, LocalDateTime.now().toString());
     }
 
-    public List<Favorite> getFavorites() {
+    public List<Favorite> getFavorites(Long userId) {
         return favoriteMapper.selectList(
-            new LambdaQueryWrapper<Favorite>().orderByDesc(Favorite::getCreatedAt));
+            new LambdaQueryWrapper<Favorite>()
+                .eq(userId != null, Favorite::getUserId, userId)
+                .isNull(userId == null, Favorite::getUserId)
+                .orderByDesc(Favorite::getCreatedAt));
     }
 
-    public void removeFavorite(String detailUrl) {
+    public List<Favorite> getAllFavorites() {
+        return favoriteMapper.selectList(
+            new LambdaQueryWrapper<Favorite>()
+                .orderByDesc(Favorite::getCreatedAt));
+    }
+
+    public void removeFavorite(Long userId, String detailUrl) {
         LambdaQueryWrapper<Favorite> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Favorite::getDetailUrl, detailUrl);
+        if (userId != null) {
+            wrapper.eq(Favorite::getUserId, userId);
+        }
         favoriteMapper.delete(wrapper);
     }
 

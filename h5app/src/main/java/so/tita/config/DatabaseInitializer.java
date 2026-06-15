@@ -6,8 +6,10 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.Base64;
 
 @Component
 public class DatabaseInitializer implements CommandLineRunner {
@@ -22,6 +24,22 @@ public class DatabaseInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
+        jdbcTemplate.execute("""
+            CREATE TABLE IF NOT EXISTS app_user (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                token TEXT,
+                token_expires_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """);
+        try {
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_user_token ON app_user(token)");
+        } catch (Exception ignored) {}
+
         jdbcTemplate.execute("""
             CREATE TABLE IF NOT EXISTS site_source (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,6 +91,7 @@ public class DatabaseInitializer implements CommandLineRunner {
         jdbcTemplate.execute("""
             CREATE TABLE IF NOT EXISTS history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER DEFAULT NULL,
                 title TEXT NOT NULL,
                 cover TEXT,
                 source_name TEXT,
@@ -88,11 +107,13 @@ public class DatabaseInitializer implements CommandLineRunner {
         jdbcTemplate.execute("""
             CREATE TABLE IF NOT EXISTS favorite (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER DEFAULT NULL,
                 title TEXT NOT NULL,
                 cover TEXT,
                 source_name TEXT,
-                detail_url TEXT UNIQUE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                detail_url TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, detail_url)
             )
         """);
 
@@ -121,6 +142,23 @@ public class DatabaseInitializer implements CommandLineRunner {
 
         // Seed live channels if empty
         seedLiveChannels();
+
+        // Seed admin user
+        seedAdminUser();
+
+        // Migration: add user_id columns for existing databases
+        try {
+            jdbcTemplate.execute("ALTER TABLE history ADD COLUMN user_id INTEGER DEFAULT NULL");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE favorite ADD COLUMN user_id INTEGER DEFAULT NULL");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE app_user ADD COLUMN token_expires_at TIMESTAMP");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_user_token ON app_user(token)");
+        } catch (Exception ignored) {}
     }
 
     private void seedPresetSources() {
@@ -175,6 +213,41 @@ public class DatabaseInitializer implements CommandLineRunner {
                 "央视", channels[i][0], channels[i][1], i + 1);
         }
         log.info("Live channels seeded: {} channels.", channels.length);
+    }
+
+    private void seedAdminUser() {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM app_user WHERE username = 'admin'", Integer.class);
+        if (count != null && count > 0) return;
+
+        String salt = generateSalt();
+        String hash = hashPassword("admin", salt);
+        String token = java.util.UUID.randomUUID().toString();
+        jdbcTemplate.update(
+            "INSERT INTO app_user (username, password_hash, salt, role, token, token_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "admin", hash, salt, "admin", token,
+            LocalDateTime.now().plusHours(TOKEN_EXPIRY_HOURS).toString(),
+            LocalDateTime.now().toString());
+        log.info("Admin user seeded. Default password: admin — please change it after first login.");
+    }
+
+    private static final long TOKEN_EXPIRY_HOURS = 720;
+
+    private String hashPassword(String password, String salt) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update(salt.getBytes());
+            byte[] digest = md.digest(password.getBytes());
+            return Base64.getEncoder().encodeToString(digest);
+        } catch (Exception e) {
+            throw new RuntimeException("Password hashing failed", e);
+        }
+    }
+
+    private String generateSalt() {
+        byte[] salt = new byte[16];
+        new SecureRandom().nextBytes(salt);
+        return Base64.getEncoder().encodeToString(salt);
     }
 
     private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl) {

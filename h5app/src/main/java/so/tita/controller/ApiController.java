@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 import so.tita.service.DataService;
 import so.tita.service.SiteSourceService;
+import so.tita.service.UserService;
+import so.tita.entity.User;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.InetAddress;
@@ -30,10 +32,116 @@ public class ApiController {
 
     private final SiteSourceService siteSourceService;
     private final DataService dataService;
+    private final UserService userService;
 
-    public ApiController(SiteSourceService siteSourceService, DataService dataService) {
+    public ApiController(SiteSourceService siteSourceService, DataService dataService, UserService userService) {
         this.siteSourceService = siteSourceService;
         this.dataService = dataService;
+        this.userService = userService;
+    }
+
+    private Long getUserId(jakarta.servlet.http.HttpServletRequest request) {
+        String token = request.getHeader("Authorization");
+        if (token != null && token.startsWith("Bearer ")) {
+            token = token.substring(7);
+        }
+        User user = userService.validateToken(token);
+        return user != null ? user.getId() : null;
+    }
+
+    @PostMapping("/auth/register")
+    public Map<String, Object> register(@RequestBody Map<String, String> body,
+                                        jakarta.servlet.http.HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        if (isRateLimited("register:" + ip, 5, 300)) {
+            return Map.of("isSuccess", false, "errorMsg", "注册尝试过于频繁，请5分钟后再试");
+        }
+        try {
+            String username = body.get("username");
+            String password = body.get("password");
+            User user = userService.register(username, password);
+            return Map.of("isSuccess", true, "data", Map.of(
+                "id", user.getId(), "username", user.getUsername(),
+                "role", user.getRole(), "token", user.getToken()));
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/auth/login")
+    public Map<String, Object> login(@RequestBody Map<String, String> body,
+                                     jakarta.servlet.http.HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        if (isRateLimited("login:" + ip, 10, 300)) {
+            return Map.of("isSuccess", false, "errorMsg", "登录尝试过于频繁，请5分钟后再试");
+        }
+        try {
+            String username = body.get("username");
+            String password = body.get("password");
+            User user = userService.login(username, password);
+            return Map.of("isSuccess", true, "data", Map.of(
+                "id", user.getId(), "username", user.getUsername(),
+                "role", user.getRole(), "token", user.getToken()));
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", e.getMessage());
+        }
+    }
+
+    @PostMapping("/auth/logout")
+    public Map<String, Object> logout(jakarta.servlet.http.HttpServletRequest request) {
+        String token = request.getHeader("Authorization");
+        if (token != null && token.startsWith("Bearer ")) token = token.substring(7);
+        userService.logout(token);
+        return Map.of("isSuccess", true);
+    }
+
+    @GetMapping("/auth/me")
+    public Map<String, Object> me(jakarta.servlet.http.HttpServletRequest request) {
+        Long userId = getUserId(request);
+        if (userId == null) return Map.of("isSuccess", false, "errorMsg", "未登录");
+        User user = userService.getUserById(userId);
+        if (user == null) return Map.of("isSuccess", false, "errorMsg", "用户不存在");
+        return Map.of("isSuccess", true, "data", Map.of(
+            "id", user.getId(), "username", user.getUsername(), "role", user.getRole()));
+    }
+
+    @GetMapping("/admin/users")
+    public Map<String, Object> adminGetAllUsers(jakarta.servlet.http.HttpServletRequest request) {
+        Long userId = getUserId(request);
+        if (userId == null) return Map.of("isSuccess", false, "errorMsg", "未登录");
+        User user = userService.getUserById(userId);
+        if (user == null || !"admin".equals(user.getRole())) {
+            return Map.of("isSuccess", false, "errorMsg", "无权限");
+        }
+        return Map.of("isSuccess", true, "data", userService.getAllUsers());
+    }
+
+    @GetMapping("/admin/history")
+    public Map<String, Object> adminGetAllHistory(
+            @RequestParam(required = false) Long userId,
+            jakarta.servlet.http.HttpServletRequest request) {
+        Long adminId = getUserId(request);
+        if (adminId == null) return Map.of("isSuccess", false, "errorMsg", "未登录");
+        User admin = userService.getUserById(adminId);
+        if (admin == null || !"admin".equals(admin.getRole())) {
+            return Map.of("isSuccess", false, "errorMsg", "无权限");
+        }
+        var history = userId != null ? dataService.getHistory(userId) : dataService.getAllHistory();
+        return Map.of("isSuccess", true, "data", history);
+    }
+
+    @GetMapping("/admin/favorites")
+    public Map<String, Object> adminGetAllFavorites(
+            @RequestParam(required = false) Long userId,
+            jakarta.servlet.http.HttpServletRequest request) {
+        Long adminId = getUserId(request);
+        if (adminId == null) return Map.of("isSuccess", false, "errorMsg", "未登录");
+        User admin = userService.getUserById(adminId);
+        if (admin == null || !"admin".equals(admin.getRole())) {
+            return Map.of("isSuccess", false, "errorMsg", "无权限");
+        }
+        var favs = userId != null ? dataService.getFavorites(userId) : dataService.getAllFavorites();
+        return Map.of("isSuccess", true, "data", favs);
     }
 
     private static class DetailResult {
@@ -270,15 +378,19 @@ public class ApiController {
     }
 
     @GetMapping("/history")
-    public Map<String, Object> getHistory() {
-        var history = dataService.getHistory();
+    public Map<String, Object> getHistory(jakarta.servlet.http.HttpServletRequest request) {
+        Long userId = getUserId(request);
+        if (userId == null) return Map.of("isSuccess", true, "data", List.of());
+        var history = dataService.getHistory(userId);
         return Map.of("isSuccess", true, "data", history);
     }
 
     @PostMapping("/history")
-    public Map<String, Object> saveHistory(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> saveHistory(@RequestBody Map<String, Object> body,
+                                           jakarta.servlet.http.HttpServletRequest request) {
         try {
-            dataService.saveHistory(
+            Long userId = getUserId(request);
+            dataService.saveHistory(userId,
                 (String) body.getOrDefault("title", ""),
                 (String) body.getOrDefault("cover", ""),
                 (String) body.getOrDefault("sourceName", ""),
@@ -296,15 +408,20 @@ public class ApiController {
     }
 
     @GetMapping("/favorites")
-    public Map<String, Object> getFavorites() {
-        var favs = dataService.getFavorites();
+    public Map<String, Object> getFavorites(jakarta.servlet.http.HttpServletRequest request) {
+        Long userId = getUserId(request);
+        if (userId == null) return Map.of("isSuccess", true, "data", List.of());
+        var favs = dataService.getFavorites(userId);
         return Map.of("isSuccess", true, "data", favs);
     }
 
     @PostMapping("/favorites")
-    public Map<String, Object> saveFavorite(@RequestBody Map<String, String> body) {
+    public Map<String, Object> saveFavorite(@RequestBody Map<String, String> body,
+                                            jakarta.servlet.http.HttpServletRequest request) {
         try {
-            dataService.saveFavorite(
+            Long userId = getUserId(request);
+            if (userId == null) return Map.of("isSuccess", false, "errorMsg", "请先登录");
+            dataService.saveFavorite(userId,
                 body.getOrDefault("title", ""),
                 body.getOrDefault("cover", ""),
                 body.getOrDefault("sourceName", ""),
@@ -318,9 +435,11 @@ public class ApiController {
     }
 
     @PostMapping("/favorites/delete")
-    public Map<String, Object> removeFavorite(@RequestBody Map<String, String> body) {
+    public Map<String, Object> removeFavorite(@RequestBody Map<String, String> body,
+                                              jakarta.servlet.http.HttpServletRequest request) {
         try {
-            dataService.removeFavorite(body.get("detailUrl"));
+            Long userId = getUserId(request);
+            dataService.removeFavorite(userId, body.get("detailUrl"));
             return Map.of("isSuccess", true);
         } catch (Exception e) {
             log.error("Remove favorite failed", e);
@@ -336,6 +455,20 @@ public class ApiController {
 
     private static final ExecutorService SEARCH_EXECUTOR = Executors.newFixedThreadPool(8);
     private static final int SEARCH_TIMEOUT_SECONDS = 15;
+
+    // Simple in-memory rate limiter: max attempts per window per IP
+    private static final ConcurrentHashMap<String, int[]> rateLimiter = new ConcurrentHashMap<>();
+    private static boolean isRateLimited(String key, int maxAttempts, int windowSeconds) {
+        long now = System.currentTimeMillis();
+        int[] entry = rateLimiter.compute(key, (k, v) -> {
+            if (v == null || (now - v[1]) > windowSeconds * 1000L) {
+                return new int[]{1, (int)(now / 1000)};
+            }
+            v[0]++;
+            return v;
+        });
+        return entry != null && entry[0] > maxAttempts;
+    }
 
     private static final Map<String, String[]> CCTV_BACKUP_URLS = Map.ofEntries(
         Map.entry("CCTV1", new String[]{
