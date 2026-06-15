@@ -88,16 +88,17 @@ export default function SubjectDetail() {
 
   async function searchSources(title) {
     if (!title) return
-    const cjkTitle = title.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || title
+    const cleanTitle = title.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
+    const cjkTitle = cleanTitle.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || cleanTitle
 
     setSearchLoading(true)
     try {
       let res = await api.search(cjkTitle)
       if (!res.isSuccess || !res.data?.length) {
-        if (cjkTitle !== title) res = await api.search(title)
+        if (cjkTitle !== cleanTitle) res = await api.search(cleanTitle)
       }
       if (res.isSuccess && res.data?.length) {
-        const detailRes = await api.getDetail(res.data[0].url, '', title)
+        const detailRes = await api.getDetail(res.data[0].url, '', cleanTitle)
         if (detailRes.isSuccess) setDetailData(detailRes)
       }
     } catch (e) {
