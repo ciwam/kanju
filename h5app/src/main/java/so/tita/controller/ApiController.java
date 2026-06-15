@@ -452,7 +452,6 @@ public class ApiController {
             // Build fallback intro from available data if still empty
             if (intro.isEmpty()) {
                 StringBuilder sb = new StringBuilder();
-                var dirs = subject.getAsJsonArray("directors");
                 if (dirs != null && !dirs.isEmpty()) {
                     sb.append("导演: ");
                     var dirNames = new ArrayList<String>();
@@ -461,7 +460,6 @@ public class ApiController {
                     }
                     sb.append(String.join(" / ", dirNames)).append("。");
                 }
-                var actors = subject.getAsJsonArray("actors");
                 if (actors != null && !actors.isEmpty()) {
                     if (sb.length() > 0) sb.append(" ");
                     sb.append("主演: ");
@@ -471,7 +469,6 @@ public class ApiController {
                     }
                     sb.append(String.join(" / ", actNames)).append("。");
                 }
-                var types = subject.getAsJsonArray("types");
                 if (types != null && !types.isEmpty()) {
                     if (sb.length() > 0) sb.append(" ");
                     sb.append("类型: ");
