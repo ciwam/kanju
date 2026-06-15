@@ -190,19 +190,63 @@ export default function SubjectDetail() {
             customType: {
               customHls: function(video, player) {
                 const hls = new Hls({
-                  maxBufferLength: 15,
-                  maxMaxBufferLength: 30,
+                  maxBufferLength: 10,
+                  maxMaxBufferLength: 20,
                   backBufferLength: 30,
                   lowLatencyMode: true,
                   enableWorker: true,
                   startLevel: -1,
                   nudgeOffset: 0.1,
-                  nudgeMaxRetry: 5
+                  nudgeMaxRetry: 5,
+                  fragLoadingTimeOut: 20000,
+                  fragLoadingMaxRetry: 6,
+                  fragLoadingRetryDelay: 1000,
+                  manifestLoadingTimeOut: 10000,
+                  manifestLoadingMaxRetry: 3,
+                  levelLoadingTimeOut: 15000,
+                  levelLoadingMaxRetry: 3,
+                  abrBandwidthEstimate: 1000000,
+                  abrEwmaSlowLive: 3.0,
+                  abrEwmaFastLive: 3.0,
+                  abrEwmaSlowVoD: 3.0,
+                  abrEwmaFastVoD: 3.0,
+                  maxAutoLevel: -1,
+                  minAutoLevel: 0,
+                  stretchShortVideoTrack: true,
+                  appendErrorMaxRetry: 3,
+                  enableSoftwareAES: false
                 })
                 hls.loadSource(video.src)
                 hls.attachMedia(player.video)
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
                   player.video.play().catch(() => {})
+                })
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                  if (data.fatal) {
+                    switch (data.type) {
+                      case Hls.ErrorTypes.NETWORK_ERROR:
+                        console.warn('[Player] Network error, retrying...')
+                        hls.startLoad()
+                        break
+                      case Hls.ErrorTypes.MEDIA_ERROR:
+                        console.warn('[Player] Media error, recovering...')
+                        hls.recoverMediaError()
+                        break
+                      default:
+                        console.error('[Player] Fatal error:', data)
+                        hls.destroy()
+                        break
+                    }
+                  }
+                })
+                hls.on(Hls.Events.FRAG_BUFFERED, () => {
+                  if (player.video.buffered.length > 0) {
+                    const end = player.video.buffered.end(player.video.buffered.length - 1)
+                    const current = player.video.currentTime
+                    if (end - current > 30) {
+                      player.video.buffered.start(0)
+                    }
+                  }
                 })
               }
             },
