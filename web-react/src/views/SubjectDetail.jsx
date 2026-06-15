@@ -98,7 +98,8 @@ export default function SubjectDetail() {
         if (cjkTitle !== cleanTitle) res = await api.search(cleanTitle)
       }
       if (res.isSuccess && res.data?.length) {
-        const detailRes = await api.getDetail(res.data[0].url, '', cleanTitle)
+        const first = res.data[0]
+        const detailRes = await api.getDetail(first.url, first.sourceName || '', cleanTitle)
         if (detailRes.isSuccess) setDetailData(detailRes)
       }
     } catch (e) {

@@ -150,7 +150,7 @@ public class ApiController {
             String keyword = body.get("keyword");
             String sourceName = body.getOrDefault("sourceName", "");
 
-            var sources = dataService.getAllSiteSources();
+            var sources = dataService.getActiveSiteSources();
             if (sourceName.isEmpty()) {
                 var allResults = new ArrayList<Map<String, Object>>();
                 for (var source : sources) {
@@ -204,7 +204,7 @@ public class ApiController {
             String sourceName = body.getOrDefault("sourceName", "");
             String title = body.getOrDefault("title", "");
 
-            var sources = dataService.getAllSiteSources();
+            var sources = dataService.getActiveSiteSources();
 
             // If sourceName is specified, query only that specific source
             if (!sourceName.isEmpty()) {

@@ -46,7 +46,7 @@ export default function Search() {
   }
 
   function openDetail(item) {
-    navigate(`/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}`)
+    navigate(`/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || '')}`)
   }
 
   return (

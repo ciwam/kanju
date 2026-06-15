@@ -102,6 +102,13 @@ public class DataService {
             new LambdaQueryWrapper<SiteSource>().orderByAsc(SiteSource::getSerialNumber));
     }
 
+    public List<SiteSource> getActiveSiteSources() {
+        return siteSourceMapper.selectList(
+            new LambdaQueryWrapper<SiteSource>()
+                .eq(SiteSource::getIsDisable, 0)
+                .orderByAsc(SiteSource::getSerialNumber));
+    }
+
     public void deleteSiteSource(String baseUrl) {
         LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(SiteSource::getBaseUrl, baseUrl);

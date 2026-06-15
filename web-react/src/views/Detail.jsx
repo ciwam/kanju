@@ -8,6 +8,7 @@ export default function Detail() {
   const navigate = useNavigate()
   const url = searchParams.get('url') || ''
   const titleParam = searchParams.get('title') || ''
+  const sourceParam = searchParams.get('source') || ''
 
   const [detail, setDetail] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -34,7 +35,7 @@ export default function Detail() {
   async function loadDetail() {
     setLoading(true)
     try {
-      const data = await api.getDetail(url, '', titleParam)
+      const data = await api.getDetail(url, sourceParam, titleParam)
       if (data.isSuccess) {
         setDetail(data)
       } else {
