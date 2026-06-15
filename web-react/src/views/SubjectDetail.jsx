@@ -53,19 +53,24 @@ export default function SubjectDetail() {
 
   async function loadSubject() {
     setLoading(true)
+    console.log('[Detail] loadSubject id=', id, 'cover=', cover)
     try {
       const res = await api.getDoubanSubject(id, cover)
+      console.log('[Detail] getDoubanSubject response:', res)
       if (res.isSuccess && res.data) {
+        console.log('[Detail] subject title=', res.data.title, 'url=', res.data.url)
         setData(res.data)
         if (res.data.cover && !cover) {
           setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(res.data.cover)}`)
         }
       } else {
+        console.warn('[Detail] getDoubanSubject failed:', res.errorMsg)
         setError(res.errorMsg || '获取详情失败')
         setLoading(false)
         return
       }
-    } catch {
+    } catch (e) {
+      console.error('[Detail] getDoubanSubject error:', e)
       setError('网络错误')
       setLoading(false)
       return
@@ -76,13 +81,17 @@ export default function SubjectDetail() {
   }
 
   async function checkFavorite(detailUrl) {
+    console.log('[Detail] checkFavorite detailUrl=', detailUrl)
     try {
       const favRes = await api.getFavorites()
+      console.log('[Detail] getFavorites response:', favRes)
       if (favRes.isSuccess && favRes.data) {
-        setIsFavorited(favRes.data.some(f => f.detailUrl === detailUrl))
+        const matched = favRes.data.some(f => f.detailUrl === detailUrl)
+        console.log('[Detail] isFavorited=', matched)
+        setIsFavorited(matched)
       }
     } catch (e) {
-      console.error('Failed to check favorite:', e)
+      console.error('[Detail] checkFavorite error:', e)
     }
   }
 
@@ -90,31 +99,51 @@ export default function SubjectDetail() {
     if (!title) return
     const cleanTitle = title.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
     const cjkTitle = cleanTitle.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || cleanTitle
+    console.log('[Detail] searchSources raw title=', JSON.stringify(title), 'cleanTitle=', JSON.stringify(cleanTitle), 'cjkTitle=', JSON.stringify(cjkTitle))
 
     setSearchLoading(true)
     try {
+      console.log('[Detail] api.search cjkTitle=', cjkTitle)
       let res = await api.search(cjkTitle)
+      console.log('[Detail] search cjkTitle result:', res)
       if (!res.isSuccess || !res.data?.length) {
-        if (cjkTitle !== cleanTitle) res = await api.search(cleanTitle)
+        if (cjkTitle !== cleanTitle) {
+          console.log('[Detail] cjkTitle no results, retry with cleanTitle=', cleanTitle)
+          res = await api.search(cleanTitle)
+          console.log('[Detail] search cleanTitle result:', res)
+        }
       }
       if (res.isSuccess && res.data?.length) {
+        console.log('[Detail] search found', res.data.length, 'results, first=', res.data[0])
         const first = res.data[0]
+        console.log('[Detail] api.getDetail url=', first.url, 'sourceName=', first.sourceName, 'title=', cleanTitle)
         const detailRes = await api.getDetail(first.url, first.sourceName || '', cleanTitle)
-        if (detailRes.isSuccess) setDetailData(detailRes)
+        console.log('[Detail] getDetail response:', detailRes)
+        if (detailRes.isSuccess) {
+          console.log('[Detail] getDetail channels:', detailRes.channels?.length || 0)
+          setDetailData(detailRes)
+        } else {
+          console.warn('[Detail] getDetail failed:', detailRes.errorMsg)
+        }
+      } else {
+        console.warn('[Detail] search returned no results')
       }
     } catch (e) {
-      console.error('Failed to search sources:', e)
+      console.error('[Detail] searchSources error:', e)
     }
     setSearchLoading(false)
   }
 
   async function loadPlayer(ep) {
+    console.log('[Detail] loadPlayer episode=', ep.title, 'url=', ep.url)
     setActiveEp(ep)
     setPlayerLoading(true)
     setPlayerUrl('')
     try {
       const res = await api.getPlayUrl(ep.url)
+      console.log('[Detail] getPlayUrl response:', res)
       if (res.isSuccess) {
+        console.log('[Detail] playUrl=', res.url, 'type=', res.type)
         setPlayerUrl(res.url)
         setIsIframe(res.type === 'iframe')
         if (res.type !== 'iframe') {
@@ -123,10 +152,12 @@ export default function SubjectDetail() {
           return
         }
       } else {
+        console.warn('[Detail] getPlayUrl failed, using ep.url as iframe')
         setPlayerUrl(ep.url)
         setIsIframe(true)
       }
-    } catch {
+    } catch (e) {
+      console.error('[Detail] loadPlayer error:', e)
       setPlayerUrl(ep.url)
       setIsIframe(true)
     }
@@ -141,7 +172,7 @@ export default function SubjectDetail() {
       playUrl: ep.url,
       position: 0,
       duration: 0
-    }).catch((e) => console.error('Failed to save history:', e))
+    }).then(() => console.log('[Detail] saveHistory success')).catch((e) => console.error('[Detail] saveHistory error:', e))
   }
 
   function initDetailPlayer(url, type) {
@@ -179,9 +210,11 @@ export default function SubjectDetail() {
   }, [])
 
   async function toggleFavorite() {
+    console.log('[Detail] toggleFavorite current isFavorited=', isFavorited)
     try {
       if (isFavorited) {
         await api.removeFavorite(data?.url || '')
+        console.log('[Detail] removeFavorite done')
       } else {
         await api.saveFavorite({
           title: data?.title || '',
@@ -189,10 +222,11 @@ export default function SubjectDetail() {
           detailUrl: data?.url || '',
           sourceName: ''
         })
+        console.log('[Detail] saveFavorite done')
       }
       setIsFavorited(!isFavorited)
     } catch (e) {
-      console.error('Failed to toggle favorite:', e)
+      console.error('[Detail] toggleFavorite error:', e)
     }
   }
 
