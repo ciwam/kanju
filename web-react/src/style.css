@@ -294,29 +294,26 @@ body {
     flex: 1;
   }
 
-  .search-icon-btn svg {
-    width: 14px;
-    height: 14px;
-  }
-
   .search-box {
-    padding: 2px 4px;
-    border-radius: 4px;
+    padding: 5px 10px;
+    border-radius: 16px;
+    background: var(--bg3);
+    gap: 5px;
   }
 
-  .search-box input {
-    font-size: 11px;
-    line-height: 1.2;
+  .search-icon-btn {
+    padding: 0;
   }
 
   .search-icon-btn svg {
-    width: 10px;
-    height: 10px;
+    width: 13px;
+    height: 13px;
   }
 
   .search-box input {
     font-size: 13px;
-    line-height: 1.2;
+    line-height: 1.3;
+    padding: 0;
   }
 
   .header-right {
@@ -547,9 +544,10 @@ body {
     display: none;
   }
   .logo-icon {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     font-size: 16px;
+    border-radius: 8px;
   }
   .theme-btn {
     width: 32px;
