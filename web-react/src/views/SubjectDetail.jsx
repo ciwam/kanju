@@ -154,33 +154,41 @@ export default function SubjectDetail() {
   }
 
   async function loadPlayer(ep) {
-    console.log('[Detail] loadPlayer episode=', ep.title, 'url=', ep.url)
+    console.log('[Player] ========== loadPlayer START ==========')
+    console.log('[Player] episode title=', ep.title)
+    console.log('[Player] episode url=', ep.url)
     setActiveEp(ep)
     setPlayerLoading(true)
     setPlayerUrl('')
     try {
+      console.log('[Player] calling api.getPlayUrl...')
       const res = await api.getPlayUrl(ep.url)
-      console.log('[Detail] getPlayUrl response:', res)
+      console.log('[Player] getPlayUrl response: isSuccess=', res.isSuccess, 'url=', res.url, 'type=', res.type)
       if (res.isSuccess) {
-        console.log('[Detail] playUrl=', res.url, 'type=', res.type)
         setPlayerUrl(res.url)
         setIsIframe(res.type === 'iframe')
+        console.log('[Player] isIframe=', res.type === 'iframe')
         if (res.type !== 'iframe') {
+          console.log('[Player] non-iframe, calling initDetailPlayer with url=', res.url, 'type=', res.type)
           setPlayerLoading(false)
           setTimeout(() => initDetailPlayer(res.url, res.type), 0)
           return
+        } else {
+          console.log('[Player] iframe type, playerUrl=', res.url)
+          console.log('[Player] iframe proxy URL=', `/api/proxy/page?url=${encodeURIComponent(res.url)}`)
         }
       } else {
-        console.warn('[Detail] getPlayUrl failed, using ep.url as iframe')
+        console.warn('[Detail] getPlayUrl failed, fallback to ep.url as iframe')
         setPlayerUrl(ep.url)
         setIsIframe(true)
       }
     } catch (e) {
-      console.error('[Detail] loadPlayer error:', e)
+      console.error('[Player] loadPlayer error:', e.message, e)
       setPlayerUrl(ep.url)
       setIsIframe(true)
     }
     setPlayerLoading(false)
+    console.log('[Player] ========== loadPlayer END ==========')
 
     api.saveHistory({
       title: data?.title || '',
@@ -191,33 +199,70 @@ export default function SubjectDetail() {
       playUrl: ep.url,
       position: 0,
       duration: 0
-    }).then(() => console.log('[Detail] saveHistory success')).catch((e) => console.error('[Detail] saveHistory error:', e))
+    }).then(() => console.log('[Player] saveHistory success')).catch((e) => console.error('[Player] saveHistory error:', e))
   }
 
   function initDetailPlayer(url, type) {
+    console.log('[Player] ========== initDetailPlayer START ==========')
+    console.log('[Player] url=', url, 'type=', type)
     const container = containerRef.current
-    if (!container) return
-    if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
-    if (stallCleanupRef.current) { stallCleanupRef.current(); stallCleanupRef.current = null }
+    console.log('[Player] container=', container)
+    if (!container) {
+      console.error('[Player] containerRef.current is NULL, aborting')
+      return
+    }
+    if (detailDpRef.current) {
+      console.log('[Player] destroying previous DPlayer instance')
+      detailDpRef.current.destroy()
+      detailDpRef.current = null
+    }
+    if (stallCleanupRef.current) {
+      console.log('[Player] cleaning up previous stall recovery')
+      stallCleanupRef.current()
+      stallCleanupRef.current = null
+    }
     container.replaceChildren()
+    console.log('[Player] container cleared, importing DPlayer...')
 
     import('dplayer').then(({ default: DPlayer }) => {
+      console.log('[Player] DPlayer loaded successfully')
       if (type === 'm3u8' || url.includes('.m3u8')) {
+        console.log('[Player] HLS stream detected, importing hls.js...')
         import('hls.js').then(({ default: Hls }) => {
+          console.log('[Player] hls.js loaded, creating HLS instance...')
           const hlsConfig = createHlsConfig()
+          console.log('[Player] HLS config:', JSON.stringify(hlsConfig))
           const hls = new Hls(hlsConfig)
+          console.log('[Player] HLS instance created, attaching to DPlayer...')
 
           detailDpRef.current = new DPlayer({
             container,
             video: { url, type: 'customHls' },
             customType: {
               customHls: function(video, player) {
+                console.log('[Player] customHls callback fired, video.src=', video.src)
                 optimizeVideoElement(video)
+                console.log('[Player] calling hls.loadSource...')
                 hls.loadSource(video.src)
+                console.log('[Player] calling hls.attachMedia...')
                 hls.attachMedia(video)
+                console.log('[Player] HLS attached, waiting for events...')
 
-                hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                  video.play().catch(() => {})
+                hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+                  console.log('[Player] MANIFEST_PARSED, levels=', data.levels?.length)
+                  video.play().then(() => {
+                    console.log('[Player] video.play() succeeded')
+                  }).catch(e => {
+                    console.warn('[Player] video.play() failed:', e.message)
+                  })
+                })
+
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                  console.error('[Player] HLS ERROR:', data.type, data.details, data.fatal, data)
+                })
+
+                hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
+                  console.log('[Player] FRAG_LOADED frag=', data.frag?.sn, 'size=', data.frag?.stats?.total)
                 })
 
                 hls.on(Hls.Events.FRAG_BUFFERED, () => {
@@ -232,15 +277,23 @@ export default function SubjectDetail() {
 
                 setupHlsErrorRecovery(hls, player)
                 stallCleanupRef.current = setupStallRecovery(video, hls)
+                console.log('[Player] HLS setup complete')
               }
             },
             autoplay: true
           })
-        }).catch(e => console.error('Failed to load hls.js:', e))
+          console.log('[Player] DPlayer instance created (HLS)')
+        }).catch(e => {
+          console.error('[Player] Failed to load hls.js:', e)
+        })
         return
       }
+      console.log('[Player] non-HLS, creating DPlayer with type=auto')
       detailDpRef.current = new DPlayer({ container, video: { url, type: 'auto' }, autoplay: true })
-    }).catch(e => console.error('Failed to load DPlayer:', e))
+      console.log('[Player] DPlayer instance created (auto)')
+    }).catch(e => {
+      console.error('[Player] Failed to load DPlayer:', e)
+    })
   }
 
   useEffect(() => {
@@ -295,6 +348,8 @@ export default function SubjectDetail() {
     )
   }
 
+  console.log('[Player] RENDER: showPlayer=', showPlayer, 'playerLoading=', playerLoading, 'playerUrl=', playerUrl, 'isIframe=', isIframe)
+
   return (
     <div className="page new-detail">
       <div className="detail-top">
@@ -326,6 +381,8 @@ export default function SubjectDetail() {
               allowFullScreen
               allow="autoplay; fullscreen; picture-in-picture"
               title="视频播放器"
+              onLoad={() => console.log('[Player] iframe loaded OK, src=', playerUrl)}
+              onError={() => console.error('[Player] iframe load ERROR, src=', playerUrl)}
             />
           ) : (
             <div className="player-empty">
