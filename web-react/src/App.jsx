@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { HashRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState, useEffect, useRef, lazy, Suspense, Component } from 'react'
 import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon, UserIcon } from './components/icons'
 import { ErrorProvider } from './components/ErrorContext'
@@ -170,7 +170,7 @@ export default function App() {
   return (
     <ErrorProvider>
       <AuthProvider>
-        <BrowserRouter>
+        <HashRouter>
           <div id="app">
             <Header />
             <main className="main">
@@ -196,7 +196,7 @@ export default function App() {
           </main>
           <BottomNav />
         </div>
-        </BrowserRouter>
+        </HashRouter>
       </AuthProvider>
     </ErrorProvider>
   )
