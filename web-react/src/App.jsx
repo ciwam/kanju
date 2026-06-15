@@ -42,9 +42,7 @@ const Admin = lazy(() => import('./views/Admin'))
 
 function Header() {
   const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === 'dark')
-  const [searchWord, setSearchWord] = useState(() => {
-    try { return localStorage.getItem('lastSearch') || '' } catch { return '' }
-  })
+  const [searchWord, setSearchWord] = useState('')
   const searchInput = useRef(null)
   const navigate = useNavigate()
   const { user, logout } = useAuth()
@@ -76,7 +74,6 @@ function Header() {
     if (e) e.preventDefault()
     const kw = searchWord.trim()
     if (!kw) return
-    try { localStorage.setItem('lastSearch', kw) } catch {}
     const url = `/search?q=${encodeURIComponent(kw)}`
     if (window.location.pathname === '/search' && window.location.search === `?q=${encodeURIComponent(kw)}`) {
       window.location.reload()
