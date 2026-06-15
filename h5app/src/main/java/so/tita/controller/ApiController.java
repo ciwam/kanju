@@ -449,46 +449,6 @@ public class ApiController {
             } catch (Exception ignored) {
                 // Intro fetching is best-effort
             }
-            // Build fallback intro from available data if still empty
-            if (intro.isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                if (dirs != null && !dirs.isEmpty()) {
-                    sb.append("导演: ");
-                    var dirNames = new ArrayList<String>();
-                    for (var d : dirs) {
-                        if (d.isJsonObject()) {
-                            dirNames.add(d.getAsJsonObject().get("name").getAsString());
-                        } else {
-                            dirNames.add(d.getAsString());
-                        }
-                    }
-                    sb.append(String.join(" / ", dirNames)).append("。");
-                }
-                if (actors != null && !actors.isEmpty()) {
-                    if (sb.length() > 0) sb.append(" ");
-                    sb.append("主演: ");
-                    var actNames = new ArrayList<String>();
-                    for (int i = 0; i < Math.min(3, actors.size()); i++) {
-                        var a = actors.get(i);
-                        if (a.isJsonObject()) {
-                            actNames.add(a.getAsJsonObject().get("name").getAsString());
-                        } else {
-                            actNames.add(a.getAsString());
-                        }
-                    }
-                    sb.append(String.join(" / ", actNames)).append("。");
-                }
-                if (types != null && !types.isEmpty()) {
-                    if (sb.length() > 0) sb.append(" ");
-                    sb.append("类型: ");
-                    var typeNames = new ArrayList<String>();
-                    for (var t : types) {
-                        typeNames.add(t.getAsString());
-                    }
-                    sb.append(String.join(" / ", typeNames)).append("。");
-                }
-                intro = sb.toString();
-            }
             data.put("intro", intro);
 
             return Map.of("isSuccess", true, "data", data);
