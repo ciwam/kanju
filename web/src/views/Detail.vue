@@ -31,7 +31,24 @@
         <!-- Top Row: Player + Info -->
         <div class="detail-top">
           <div class="detail-player">
-            <div v-if="playerLoading" class="player-loading">加载播放源...</div>
+            <!-- Poster state (load only, don't play) -->
+            <div v-if="!showPlayer && firstEpisode" class="player-poster" @click="playFirst">
+              <img v-if="detail.cover" :src="detail.cover" class="poster-img" alt="" />
+              <div v-else class="poster-placeholder">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
+                  <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
+                </svg>
+              </div>
+              <div class="play-overlay">
+                <div class="play-btn-circle">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                </div>
+                <span class="play-hint">点击播放 第1集</span>
+              </div>
+            </div>
+            <!-- Loading -->
+            <div v-else-if="playerLoading" class="player-loading">加载播放源...</div>
+            <!-- Iframe -->
             <iframe
               v-else-if="playerUrl"
               :src="playerUrl"
@@ -39,6 +56,7 @@
               allowfullscreen
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             ></iframe>
+            <!-- Empty -->
             <div v-else class="player-empty">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
                 <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
@@ -142,6 +160,7 @@ const isFavorited = ref(false)
 const playerUrl = ref('')
 const playerLoading = ref(false)
 const activeEp = ref(null)
+const showPlayer = ref(false)
 
 // Find first episode from first channel
 const firstEpisode = computed(() => {
@@ -181,9 +200,9 @@ onMounted(async () => {
     }
   } catch { /* silent */ }
 
-  // Load first episode in player (load only, not play)
+  // Select first episode (load only, don't play)
   if (firstEpisode.value) {
-    loadPlayer(firstEpisode.value)
+    activeEp.value = firstEpisode.value
   }
 })
 
@@ -209,8 +228,15 @@ async function loadPlayer(ep) {
   playerLoading.value = false
 }
 
+function playFirst() {
+  if (!firstEpisode.value) return
+  showPlayer.value = true
+  loadPlayer(firstEpisode.value)
+}
+
 function switchEp(ep) {
   if (ep.url === activeEp.value?.url) return
+  showPlayer.value = true
   loadPlayer(ep)
 }
 
@@ -294,6 +320,68 @@ async function toggleFavorite() {
   gap: 8px;
 }
 .player-empty p { font-size: 13px; }
+
+/* Poster state (load only, don't play) */
+.player-poster {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s;
+}
+.player-poster:hover .poster-img {
+  transform: scale(1.05);
+}
+.poster-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1a1a2e;
+}
+.play-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  transition: background 0.25s;
+}
+.player-poster:hover .play-overlay {
+  background: rgba(0, 0, 0, 0.5);
+}
+.play-btn-circle {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s, background 0.2s;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.player-poster:hover .play-btn-circle {
+  transform: scale(1.1);
+  background: #fff;
+}
+.play-hint {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
 
 /* Info Panel */
 .detail-info {
