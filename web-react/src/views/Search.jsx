@@ -19,12 +19,13 @@ export default function Search() {
   }, [query])
 
   async function doSearch(kw) {
-    if (!kw.trim()) return
+    const clean = kw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
+    if (!clean) return
 
     setLoading(true)
     setSearched(true)
     try {
-      const data = await api.search(kw.trim())
+      const data = await api.search(clean)
       if (data.isSuccess && data.data) {
         setResults(data.data)
       } else {

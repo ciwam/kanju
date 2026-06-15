@@ -30,6 +30,7 @@ export default function SubjectDetail() {
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0]
   const displayIntro = (data?.intro || detailData?.intro || '').replace(/&[a-z]+;/gi, '').trim()
+  const displayTitle = (data?.title || '').replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
 
   useEffect(() => {
     if (!id) {
@@ -318,7 +319,7 @@ export default function SubjectDetail() {
           )}
         </div>
         <div className="detail-info">
-          <h1 className="di-title">{data?.title}</h1>
+          <h1 className="di-title">{displayTitle}</h1>
           <p className="di-subtitle">
             {data?.year && <>{data.year}</>}
             {data?.region && <> · {data.region}</>}
@@ -409,10 +410,7 @@ export default function SubjectDetail() {
             <VideoIcon size={40} color="var(--text3)" strokeWidth={1.5} />
             <p>未找到播放资源</p>
             <button className="search-btn" onClick={() => {
-              const raw = data?.title || ''
-              const clean = raw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
-              const searchTitle = clean.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || clean
-              navigate(`/search?q=${encodeURIComponent(searchTitle)}`)
+              navigate(`/search?q=${encodeURIComponent(displayTitle)}`)
             }}>手动搜索</button>
           </div>
         )}

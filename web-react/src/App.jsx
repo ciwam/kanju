@@ -72,7 +72,7 @@ function Header() {
 
   function doSearch(e) {
     if (e) e.preventDefault()
-    const kw = searchWord.trim()
+    const kw = searchWord.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
     if (!kw) return
     const url = `/search?q=${encodeURIComponent(kw)}`
     if (window.location.pathname === '/search' && window.location.search === `?q=${encodeURIComponent(kw)}`) {
