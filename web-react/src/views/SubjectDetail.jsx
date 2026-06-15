@@ -349,7 +349,12 @@ export default function SubjectDetail() {
           <div className="ep-none">
             <VideoIcon size={40} color="var(--text3)" strokeWidth={1.5} />
             <p>未找到播放资源</p>
-            <button className="search-btn" onClick={() => navigate(`/search?q=${encodeURIComponent(data?.title || '')}`)}>手动搜索</button>
+            <button className="search-btn" onClick={() => {
+              const raw = data?.title || ''
+              const clean = raw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
+              const searchTitle = clean.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || clean
+              navigate(`/search?q=${encodeURIComponent(searchTitle)}`)
+            }}>手动搜索</button>
           </div>
         )}
       </div>
