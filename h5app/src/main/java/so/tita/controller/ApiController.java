@@ -647,8 +647,8 @@ public class ApiController {
             String coverUrl = cover != null ? cover : "";
             if (coverUrl.isEmpty()) {
                 try {
-                    String subtype = getStr(subject, "subtype");
-                    String mobileUrl = "Movie".equals(subtype)
+                    String subjectType = getStr(subject, "subject_type");
+                    String mobileUrl = "movie".equals(subjectType)
                         ? "https://m.douban.com/movie/subject/" + id + "/"
                         : "https://m.douban.com/tv/subject/" + id + "/";
                     var doc = Jsoup.connect(mobileUrl)
@@ -691,7 +691,7 @@ public class ApiController {
             data.put("duration", getStr(subject, "duration"));
 
             // Subtype (movie/tv)
-            data.put("subtype", getStr(subject, "subtype"));
+            data.put("subtype", getStr(subject, "subject_type"));
 
             // Intro: try from API response first, then fall back to mobile page scraping
             String intro = getStr(subject, "intro");
@@ -700,8 +700,8 @@ public class ApiController {
             if (intro.isEmpty()) {
                 try {
                     // Use mobile Douban page (desktop page now returns anti-bot verification)
-                    String subtype = getStr(subject, "subtype");
-                    String mobileUrl = "Movie".equals(subtype)
+                    String subjectType = getStr(subject, "subject_type");
+                    String mobileUrl = "movie".equals(subjectType)
                         ? "https://m.douban.com/movie/subject/" + id + "/"
                         : "https://m.douban.com/tv/subject/" + id + "/";
                     var doc = Jsoup.connect(mobileUrl)
