@@ -104,9 +104,11 @@ export default function Home() {
     try {
       const data = await api.getDouban(type, tag, 20, 0)
       if (data.isSuccess && data.data) {
+        itemsCountRef.current = data.data.length
         setItems(data.data.map(mapItem))
         setHasMore(data.data.length >= 20)
       } else {
+        itemsCountRef.current = 0
         setItems([])
         setHasMore(false)
       }
