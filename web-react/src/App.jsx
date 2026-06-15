@@ -1,0 +1,139 @@
+import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon } from './components/icons'
+import { ErrorProvider } from './components/ErrorContext'
+import Home from './views/Home'
+import Search from './views/Search'
+import Detail from './views/Detail'
+import SubjectDetail from './views/SubjectDetail'
+import Player from './views/Player'
+import Live from './views/Live'
+import Cctv from './views/Cctv'
+import HistoryPage from './views/History'
+import Favorites from './views/Favorites'
+import Settings from './views/Settings'
+
+function Header() {
+  const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === 'dark')
+  const [searchWord, setSearchWord] = useState('')
+  const searchInput = useRef(null)
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  useEffect(() => {
+    setIsDark(document.documentElement.dataset.theme === 'dark')
+  }, [location])
+
+  function toggleTheme() {
+    const newTheme = !isDark
+    setIsDark(newTheme)
+    localStorage.setItem('theme', newTheme ? 'dark' : 'light')
+    document.documentElement.dataset.theme = newTheme ? 'dark' : 'light'
+  }
+
+  function focusSearch() {
+    if (window.innerWidth <= 768) {
+      navigate('/search')
+      return
+    }
+    searchInput.current?.focus()
+  }
+
+  function doSearch(e) {
+    e.preventDefault()
+    if (!searchWord.trim()) return
+    navigate(`/search?q=${encodeURIComponent(searchWord.trim())}`)
+    setSearchWord('')
+  }
+
+  return (
+    <header className="header">
+      <div className="header-inner">
+        <div className="header-left">
+          <Link to="/" className="logo">
+            <span className="logo-icon">T</span>
+            <span className="logo-text">Tita</span>
+          </Link>
+          <nav className="nav-links">
+            <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} end>首页</NavLink>
+            <NavLink to="/cctv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>CCTV</NavLink>
+            <NavLink to="/history" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>历史</NavLink>
+            <NavLink to="/favorites" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>收藏</NavLink>
+          </nav>
+        </div>
+
+        <div className="header-center">
+          <form className="search-box" onSubmit={doSearch} onClick={focusSearch}>
+            <SearchIcon className="search-icon" size={16} strokeWidth={2.5} />
+            <input
+              ref={searchInput}
+              value={searchWord}
+              onChange={(e) => setSearchWord(e.target.value)}
+              type="text"
+              placeholder="搜索影片..."
+            />
+          </form>
+        </div>
+
+        <div className="header-right">
+          <button className="theme-btn" onClick={toggleTheme} title={isDark ? '切换亮色' : '切换暗色'}>
+            {isDark ? <MoonIcon size={20} /> : <SunIcon size={20} />}
+          </button>
+          <Link to="/settings" className="settings-link tablet-only">
+            <SettingsIcon size={20} />
+          </Link>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function BottomNav() {
+  const location = useLocation()
+
+  return (
+    <nav className="bottom-nav">
+      <div className="bottom-nav-inner">
+        <Link to="/" className={`nav-item ${location.pathname === '/' ? 'active' : ''}`}>
+          <HomeIcon size={24} />
+          <span>首页</span>
+        </Link>
+        <Link to="/history" className={`nav-item ${location.pathname === '/history' ? 'active' : ''}`}>
+          <HistoryIcon size={24} />
+          <span>历史</span>
+        </Link>
+        <Link to="/settings" className={`nav-item ${location.pathname === '/settings' ? 'active' : ''}`}>
+          <SettingsIcon size={24} />
+          <span>我的</span>
+        </Link>
+      </div>
+    </nav>
+  )
+}
+
+export default function App() {
+  return (
+    <ErrorProvider>
+      <BrowserRouter>
+        <div id="app">
+          <Header />
+          <main className="main">
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<Search />} />
+              <Route path="/detail" element={<Detail />} />
+              <Route path="/subject/:id" element={<SubjectDetail />} />
+              <Route path="/player" element={<Player />} />
+              <Route path="/live" element={<Live />} />
+              <Route path="/cctv" element={<Cctv />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/favorites" element={<Favorites />} />
+              <Route path="/settings" element={<Settings />} />
+            </Routes>
+          </main>
+          <BottomNav />
+        </div>
+      </BrowserRouter>
+    </ErrorProvider>
+  )
+}
