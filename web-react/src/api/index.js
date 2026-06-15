@@ -18,13 +18,16 @@ function notifyError() {
 }
 
 async function request(url, options = {}) {
+  const { signal, ...fetchOptions } = options
   let resp
   try {
     resp = await fetch(`${API_BASE}${url}`, {
       headers: { 'Content-Type': 'application/json' },
-      ...options
+      signal,
+      ...fetchOptions
     })
   } catch (e) {
+    if (e.name === 'AbortError') throw e
     notifyError()
     throw new ServerError('无法连接到服务器，请检查后端服务是否启动')
   }
@@ -43,104 +46,114 @@ async function request(url, options = {}) {
 }
 
 export const api = {
-  search(keyword, sourceName = '') {
+  search(keyword, sourceName = '', signal) {
     return request('/search', {
       method: 'POST',
-      body: JSON.stringify({ keyword, sourceName })
+      body: JSON.stringify({ keyword, sourceName }),
+      signal
     })
   },
 
-  getDetail(url, sourceName = '', title = '') {
+  getDetail(url, sourceName = '', title = '', signal) {
     return request('/detail', {
       method: 'POST',
-      body: JSON.stringify({ url, sourceName, title })
+      body: JSON.stringify({ url, sourceName, title }),
+      signal
     })
   },
 
-  getPlayUrl(url) {
+  getPlayUrl(url, signal) {
     return request('/play', {
       method: 'POST',
-      body: JSON.stringify({ url })
+      body: JSON.stringify({ url }),
+      signal
     })
   },
 
-  getSources() {
-    return request('/sources')
+  getSources(signal) {
+    return request('/sources', { signal })
   },
 
-  saveSource(source) {
+  saveSource(source, signal) {
     return request('/sources', {
       method: 'POST',
-      body: JSON.stringify(source)
+      body: JSON.stringify(source),
+      signal
     })
   },
 
-  deleteSource(baseUrl) {
+  deleteSource(baseUrl, signal) {
     return request('/sources/delete', {
       method: 'POST',
-      body: JSON.stringify({ baseUrl })
+      body: JSON.stringify({ baseUrl }),
+      signal
     })
   },
 
-  toggleSource(baseUrl) {
+  toggleSource(baseUrl, signal) {
     return request('/sources/toggle', {
       method: 'POST',
-      body: JSON.stringify({ baseUrl })
+      body: JSON.stringify({ baseUrl }),
+      signal
     })
   },
 
-  batchSaveSources(sources) {
+  batchSaveSources(sources, signal) {
     return request('/sources/batch', {
       method: 'POST',
-      body: JSON.stringify(sources)
+      body: JSON.stringify(sources),
+      signal
     })
   },
 
-  getHistory() {
-    return request('/history')
+  getHistory(signal) {
+    return request('/history', { signal })
   },
 
-  saveHistory(data) {
+  saveHistory(data, signal) {
     return request('/history', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      signal
     })
   },
 
-  getFavorites() {
-    return request('/favorites')
+  getFavorites(signal) {
+    return request('/favorites', { signal })
   },
 
-  saveFavorite(data) {
+  saveFavorite(data, signal) {
     return request('/favorites', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      signal
     })
   },
 
-  removeFavorite(detailUrl) {
+  removeFavorite(detailUrl, signal) {
     return request('/favorites/delete', {
       method: 'POST',
-      body: JSON.stringify({ detailUrl })
+      body: JSON.stringify({ detailUrl }),
+      signal
     })
   },
 
-  getLiveChannels(group) {
+  getLiveChannels(group, signal) {
     const query = group ? `?group=${encodeURIComponent(group)}` : ''
-    return request(`/live${query}`)
+    return request(`/live${query}`, { signal })
   },
 
-  checkLiveChannels() {
-    return request('/live/check', { method: 'POST' })
+  checkLiveChannels(signal) {
+    return request('/live/check', { method: 'POST', signal })
   },
 
-  getDouban(type, tag, limit = 20, start = 0) {
-    return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`)
+  getDouban(type, tag, limit = 20, start = 0, signal) {
+    return request(`/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`, { signal })
   },
 
-  getDoubanSubject(id, cover = '') {
+  getDoubanSubject(id, cover = '', signal) {
     let url = `/douban/subject?id=${id}`
     if (cover) url += `&cover=${encodeURIComponent(cover)}`
-    return request(url)
+    return request(url, { signal })
   }
 }

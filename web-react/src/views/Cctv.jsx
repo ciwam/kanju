@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import DPlayer from 'dplayer'
 import { api } from '../api'
 import { VideoIcon, TvIcon, CheckIcon } from '../components/icons'
 
@@ -12,6 +11,7 @@ export default function Cctv() {
   const dpRef = useRef(null)
   const containerRef = useRef(null)
   const toastTimerRef = useRef(null)
+  const selectTimerRef = useRef(null)
 
   useEffect(() => {
     loadChannels()
@@ -19,6 +19,7 @@ export default function Cctv() {
     return () => {
       if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+      if (selectTimerRef.current) clearTimeout(selectTimerRef.current)
     }
   }, [])
 
@@ -42,7 +43,8 @@ export default function Cctv() {
   function selectChannel(ch) {
     setCurrentChannel(ch)
     if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
-    setTimeout(() => initPlayer(ch.url), 0)
+    if (selectTimerRef.current) clearTimeout(selectTimerRef.current)
+    selectTimerRef.current = setTimeout(() => initPlayer(ch.url), 0)
   }
 
   function initPlayer(url) {
@@ -50,20 +52,28 @@ export default function Cctv() {
     if (!container) return
 
     if (url.includes('.m3u8')) {
-      import('hls.js').then(({ default: Hls }) => {
-        window.Hls = Hls
+      Promise.all([import('dplayer'), import('hls.js')]).then(([{ default: DPlayer }, { default: Hls }]) => {
         dpRef.current = new DPlayer({
           container,
           video: { url, type: 'customHls' },
+          customType: {
+            customHls: function(video, player) {
+              const hls = new Hls()
+              hls.loadSource(video.src)
+              hls.attachMedia(player.video)
+            }
+          },
           autoplay: true
         })
-      })
+      }).catch(e => console.error('Failed to load player:', e))
     } else {
-      dpRef.current = new DPlayer({
-        container,
-        video: { url, type: 'auto' },
-        autoplay: true
-      })
+      import('dplayer').then(({ default: DPlayer }) => {
+        dpRef.current = new DPlayer({
+          container,
+          video: { url, type: 'auto' },
+          autoplay: true
+        })
+      }).catch(e => console.error('Failed to load DPlayer:', e))
     }
   }
 
@@ -80,7 +90,8 @@ export default function Cctv() {
             if (updated && updated.url !== currentChannel.url) {
               setCurrentChannel(updated)
               if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
-              setTimeout(() => initPlayer(updated.url), 0)
+              if (selectTimerRef.current) clearTimeout(selectTimerRef.current)
+              selectTimerRef.current = setTimeout(() => initPlayer(updated.url), 0)
             }
           }
         }

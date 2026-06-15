@@ -1,7 +1,30 @@
 import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense, Component } from 'react'
 import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon } from './components/icons'
 import { ErrorProvider } from './components/ErrorContext'
+
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false }
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="page error-box">
+          <p>页面加载出错</p>
+          <button className="back-btn" onClick={() => { this.setState({ hasError: false }); window.location.reload() }}>
+            重新加载
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 const Home = lazy(() => import('./views/Home'))
 const Search = lazy(() => import('./views/Search'))
@@ -31,7 +54,7 @@ function Header() {
   function toggleTheme() {
     const newTheme = !isDark
     setIsDark(newTheme)
-    localStorage.setItem('theme', newTheme ? 'dark' : 'light')
+    try { localStorage.setItem('theme', newTheme ? 'dark' : 'light') } catch {}
     document.documentElement.dataset.theme = newTheme ? 'dark' : 'light'
   }
 
@@ -122,20 +145,23 @@ export default function App() {
         <div id="app">
           <Header />
           <main className="main">
-            <Suspense fallback={<div className="loading">加载中...</div>}>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/search" element={<Search />} />
-                <Route path="/detail" element={<Detail />} />
-                <Route path="/subject/:id" element={<SubjectDetail />} />
-                <Route path="/player" element={<Player />} />
-                <Route path="/live" element={<Live />} />
-                <Route path="/cctv" element={<Cctv />} />
-                <Route path="/history" element={<HistoryPage />} />
-                <Route path="/favorites" element={<Favorites />} />
-                <Route path="/settings" element={<Settings />} />
-              </Routes>
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<div className="loading">加载中...</div>}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/search" element={<Search />} />
+                  <Route path="/detail" element={<Detail />} />
+                  <Route path="/subject/:id" element={<SubjectDetail />} />
+                  <Route path="/player" element={<Player />} />
+                  <Route path="/live" element={<Live />} />
+                  <Route path="/cctv" element={<Cctv />} />
+                  <Route path="/history" element={<HistoryPage />} />
+                  <Route path="/favorites" element={<Favorites />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="*" element={<div className="page error-box"><p>页面不存在</p><Link to="/" className="back-btn">返回首页</Link></div>} />
+                </Routes>
+              </Suspense>
+            </ErrorBoundary>
           </main>
           <BottomNav />
         </div>
