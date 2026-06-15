@@ -1,11 +1,15 @@
 <template>
   <div class="live-card" @click="$emit('click')">
-    <div class="live-icon">📺</div>
+    <div class="live-icon">
+      <TvIcon :size="28" />
+    </div>
     <div class="live-name">{{ name }}</div>
   </div>
 </template>
 
 <script setup>
+import { TvIcon } from './icons'
+
 defineProps({ name: { type: String, default: '' } })
 defineEmits(['click'])
 </script>

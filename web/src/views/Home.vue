@@ -19,9 +19,7 @@
       <!-- Welcome empty state -->
       <div v-if="allEmpty" class="page welcome-empty">
         <div class="welcome-icon">
-          <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5">
-            <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-          </svg>
+          <VideoIcon :size="80" color="var(--accent)" :strokeWidth="1.5" />
         </div>
         <h3>欢迎使用 Tita</h3>
         <p>暂无内容，请先在设置中导入站源</p>
@@ -65,15 +63,11 @@
                 @error="e => e.target.style.display='none'"
               />
               <div v-else class="no-cover">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-                  <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-                </svg>
+                <VideoIcon :size="32" color="var(--text3)" :strokeWidth="1.5" />
               </div>
               <!-- Rating badge -->
               <span v-if="item.rate && parseFloat(item.rate) > 0" class="rate-badge">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-                </svg>
+                <StarIcon :size="10" />
                 {{ item.rate }}
               </span>
               <!-- Type tag -->
@@ -102,6 +96,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
+import { VideoIcon, StarIcon } from '../components/icons'
 
 const router = useRouter()
 const activeCat = ref('all')

@@ -11,9 +11,7 @@
         <div class="hi-cover">
           <img v-if="h.cover" :src="proxyCover(h.cover)" @error="e => e.target.style.display='none'" />
           <div v-else class="hi-cover-ph">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-              <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-            </svg>
+            <VideoIcon :size="24" color="var(--text3)" :strokeWidth="1.5" />
           </div>
         </div>
         <div class="hi-info">
@@ -42,6 +40,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
+import { VideoIcon } from '../components/icons'
 
 const router = useRouter()
 const list = ref([])

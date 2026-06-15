@@ -3,9 +3,7 @@
     <div class="cctv-layout">
       <div class="player-area">
         <div v-if="!currentChannel" class="player-placeholder">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-            <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-          </svg>
+          <VideoIcon :size="64" color="var(--text3)" :strokeWidth="1.5" />
           <p>选择频道开始播放</p>
         </div>
         <div v-else id="dplayer" class="dplayer-container"></div>
@@ -22,7 +20,7 @@
             :class="{ active: currentChannel?.name === ch.name }"
             @click="selectChannel(ch)"
           >
-            <span class="channel-icon">📺</span>
+            <TvIcon class="channel-icon" :size="20" />
             <span class="channel-name">{{ ch.name }}</span>
           </div>
         </div>
@@ -32,10 +30,7 @@
     <!-- Toast -->
     <Transition name="toast">
       <div v-if="toastMsg" class="toast">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-          <polyline points="22 4 12 14.01 9 11.01"/>
-        </svg>
+        <CheckIcon :size="16" />
         <span>{{ toastMsg }}</span>
       </div>
     </Transition>
@@ -47,6 +42,7 @@ import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import DPlayer from 'dplayer'
 import { api } from '../api'
+import { VideoIcon, TvIcon, CheckIcon } from '../components/icons'
 
 const route = useRoute()
 const channels = ref([])

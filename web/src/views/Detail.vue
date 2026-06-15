@@ -18,9 +18,7 @@
 
     <!-- Error -->
     <div v-else-if="error" class="page error-box">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-        <circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>
-      </svg>
+      <ErrorIcon :size="48" color="var(--text3)" :strokeWidth="1.5" />
       <p>{{ error }}</p>
       <button class="back-btn" @click="$router.back()">返回</button>
     </div>
@@ -35,13 +33,11 @@
             <div v-if="!showPlayer && firstEpisode" class="player-poster" @click="playFirst">
               <img v-if="detail.cover" :src="detail.cover" class="poster-img" alt="" />
               <div v-else class="poster-placeholder">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-                  <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-                </svg>
+                <VideoIcon :size="48" color="var(--text3)" :strokeWidth="1.5" />
               </div>
               <div class="play-overlay">
                 <div class="play-btn-circle">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <PlayIcon :size="24" />
                 </div>
                 <span class="play-hint">点击播放 第1集</span>
               </div>
@@ -58,9 +54,7 @@
             ></iframe>
             <!-- Empty -->
             <div v-else class="player-empty">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-                <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-              </svg>
+              <VideoIcon :size="32" color="var(--text3)" :strokeWidth="1.5" />
               <p>暂无播放源</p>
             </div>
           </div>
@@ -93,7 +87,7 @@
             </div>
             <div class="di-actions">
               <button class="action-btn" :class="isFavorited ? 'favorited' : 'primary'" @click="toggleFavorite">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+                <HeartIcon :size="16" :filled="true" />
                 {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
@@ -117,9 +111,7 @@
             class="channel-block"
           >
             <div class="channel-header">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
-                <polygon points="5 3 19 12 5 21 5 3"/>
-              </svg>
+              <PlayIcon :size="16" color="var(--accent)" :strokeWidth="2" />
               <span>{{ ch._sourceName || ch.name || '线路 ' + (ci + 1) }}</span>
               <span class="ch-source" v-if="ch._sourceName && ch.name && ch.name !== ch._sourceName"> · {{ ch.name }}</span>
             </div>
@@ -136,9 +128,7 @@
             </div>
           </div>
           <div v-if="!detail.channels || !detail.channels.length" class="no-episodes">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="1.5">
-              <rect x="2" y="2" width="20" height="20" rx="4"/><path d="M10 8l6 4-6 4V8z"/>
-            </svg>
+            <VideoIcon :size="48" color="var(--text3)" :strokeWidth="1.5" />
             <p>未找到播放资源</p>
           </div>
         </div>
@@ -151,6 +141,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from '../components/icons'
 
 const route = useRoute()
 const router = useRouter()
