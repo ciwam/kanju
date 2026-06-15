@@ -63,10 +63,6 @@ function Header() {
   }
 
   function focusSearch() {
-    if (window.innerWidth <= 768) {
-      navigate('/search')
-      return
-    }
     searchInput.current?.focus()
   }
 
