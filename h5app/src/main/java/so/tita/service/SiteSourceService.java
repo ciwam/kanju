@@ -343,14 +343,41 @@ public class SiteSourceService {
     }
 
     private String fetchPage(String url, String userAgent, String charset) throws Exception {
+        if (!isUrlSafeForFetch(url)) {
+            throw new IllegalArgumentException("URL blocked by security policy: " + url);
+        }
         var conn = Jsoup.connect(url)
             .userAgent(userAgent != null && !userAgent.isEmpty() ? userAgent : DEFAULT_UA)
             .ignoreContentType(true)
             .timeout(15000)
-            .maxBodySize(0);
+            .maxBodySize(10 * 1024 * 1024);
         var resp = conn.execute();
         String enc = charset != null && !charset.isEmpty() ? charset : "utf-8";
         return new String(resp.bodyAsBytes(), Charset.forName(enc));
+    }
+
+    private boolean isUrlSafeForFetch(String urlStr) {
+        try {
+            var url = new java.net.URL(urlStr);
+            String protocol = url.getProtocol();
+            if (!"http".equals(protocol) && !"https".equals(protocol)) return false;
+            String host = url.getHost();
+            if (host == null || host.isEmpty()) return false;
+            java.net.InetAddress addr = java.net.InetAddress.getByName(host);
+            if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isSiteLocalAddress()
+                || addr.isLinkLocalAddress() || addr.isMulticastAddress()) return false;
+            if (host.equals("169.254.169.254") || host.startsWith("10.") || host.startsWith("192.168.")) return false;
+            if (host.startsWith("172.")) {
+                String[] parts = host.split("\\.");
+                if (parts.length >= 2) {
+                    int secondOctet = Integer.parseInt(parts[1]);
+                    if (secondOctet >= 16 && secondOctet <= 31) return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private Elements selectElements(Element context, String rule) {

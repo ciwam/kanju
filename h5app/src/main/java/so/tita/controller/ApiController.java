@@ -12,7 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.net.InetAddress;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
+import java.util.concurrent.*;
 
 @RestController
 @RequestMapping("/api")
@@ -36,6 +36,13 @@ public class ApiController {
         this.dataService = dataService;
     }
 
+    private static class DetailResult {
+        final List<Map<String, Object>> channels = new ArrayList<>();
+        String cover = "";
+        String intro = "";
+        boolean success = false;
+    }
+
     @PostMapping("/search")
     public Map<String, Object> search(@RequestBody Map<String, String> body) {
         try {
@@ -44,33 +51,43 @@ public class ApiController {
 
             var sources = dataService.getAllSiteSources();
             if (sourceName.isEmpty()) {
-                // Search all enabled sources
                 var allResults = new ArrayList<Map<String, Object>>();
+                var futures = new ArrayList<CompletableFuture<List<Map<String, Object>>>>();
                 for (var source : sources) {
-                    try {
-                        String json = gson.toJson(source);
-                        String result = siteSourceService.search(json, keyword);
-                        var r = JsonParser.parseString(result).getAsJsonObject();
-                        if (r.has("data")) {
-                            for (var item : r.getAsJsonArray("data")) {
-                                var obj = item.getAsJsonObject();
-                                Map<String, Object> map = new HashMap<>();
-                                for (var key : obj.keySet()) {
-                                    var val = obj.get(key);
-                                    if (val.isJsonPrimitive()) {
-                                        var prim = val.getAsJsonPrimitive();
-                                        if (prim.isString()) map.put(key, prim.getAsString());
-                                        else if (prim.isNumber()) map.put(key, prim.getAsNumber());
-                                        else if (prim.isBoolean()) map.put(key, prim.getAsBoolean());
+                    futures.add(CompletableFuture.supplyAsync(() -> {
+                        try {
+                            String json = gson.toJson(source);
+                            String result = siteSourceService.search(json, keyword);
+                            var r = JsonParser.parseString(result).getAsJsonObject();
+                            var items = new ArrayList<Map<String, Object>>();
+                            if (r.has("data")) {
+                                for (var item : r.getAsJsonArray("data")) {
+                                    var obj = item.getAsJsonObject();
+                                    Map<String, Object> map = new HashMap<>();
+                                    for (var key : obj.keySet()) {
+                                        var val = obj.get(key);
+                                        if (val.isJsonPrimitive()) {
+                                            var prim = val.getAsJsonPrimitive();
+                                            if (prim.isString()) map.put(key, prim.getAsString());
+                                            else if (prim.isNumber()) map.put(key, prim.getAsNumber());
+                                            else if (prim.isBoolean()) map.put(key, prim.getAsBoolean());
+                                        }
                                     }
+                                    map.put("sourceName", source.getName());
+                                    items.add(map);
                                 }
-                                map.put("sourceName", source.getName());
-                                allResults.add(map);
                             }
+                            return items;
+                        } catch (Exception e) {
+                            log.warn("Source search failed: {}", source.getName(), e);
+                            return List.<Map<String, Object>>of();
                         }
-                    } catch (Exception e) {
-                        log.warn("Source search failed: {}", source.getName(), e);
-                    }
+                    }, SEARCH_EXECUTOR));
+                }
+                CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                    .get(SEARCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                for (var f : futures) {
+                    allResults.addAll(f.join());
                 }
                 return Map.of("isSuccess", true, "data", allResults);
             }
@@ -111,66 +128,68 @@ public class ApiController {
                 return Map.of("isSuccess", false, "errorMsg", "站源未找到");
             }
 
-            // Aggregate channels from ALL sources
+            // Aggregate channels from ALL sources (parallel)
+            var channelFutures = new ArrayList<CompletableFuture<DetailResult>>();
+            for (var source : sources) {
+                final var src = source;
+                channelFutures.add(CompletableFuture.supplyAsync(() -> {
+                    DetailResult dr = new DetailResult();
+                    try {
+                        String sourceJson = gson.toJson(src);
+                        String detailResult = siteSourceService.getDetail(sourceJson, url);
+                        var detailResp = gson.fromJson(detailResult, Map.class);
+
+                        if (isSuccessWithData(detailResp)) {
+                            if (detailResp.containsKey("channels")) {
+                                @SuppressWarnings("unchecked")
+                                List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
+                                for (var ch : channels) {
+                                    ch.put("_sourceName", src.getName());
+                                }
+                                dr.channels.addAll(channels);
+                                dr.success = true;
+                            }
+                            if (detailResp.containsKey("cover")) dr.cover = String.valueOf(detailResp.get("cover"));
+                            if (detailResp.containsKey("intro")) dr.intro = String.valueOf(detailResp.get("intro"));
+                        } else if (!title.isEmpty() && "json_api".equals(src.getSourceType())) {
+                            String searchResult = siteSourceService.search(sourceJson, title);
+                            var searchResp = JsonParser.parseString(searchResult).getAsJsonObject();
+                            if (searchResp.has("data") && !searchResp.getAsJsonArray("data").isEmpty()) {
+                                String firstUrl = searchResp.getAsJsonArray("data").get(0).getAsJsonObject().get("url").getAsString();
+                                String srcDetail = siteSourceService.getDetail(sourceJson, firstUrl);
+                                var srcResp = gson.fromJson(srcDetail, Map.class);
+                                if (srcResp.containsKey("channels")) {
+                                    @SuppressWarnings("unchecked")
+                                    List<Map<String, Object>> channels = (List<Map<String, Object>>) srcResp.get("channels");
+                                    for (var ch : channels) {
+                                        ch.put("_sourceName", src.getName());
+                                    }
+                                    dr.channels.addAll(channels);
+                                    dr.success = true;
+                                }
+                                if (srcResp.containsKey("cover")) dr.cover = String.valueOf(srcResp.get("cover"));
+                                if (srcResp.containsKey("intro")) dr.intro = String.valueOf(srcResp.get("intro"));
+                            }
+                        }
+                    } catch (Exception e) {
+                        log.warn("Source detail query failed: {}", src.getName(), e);
+                    }
+                    return dr;
+                }, SEARCH_EXECUTOR));
+            }
+            CompletableFuture.allOf(channelFutures.toArray(new CompletableFuture[0]))
+                .get(SEARCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
             List<Map<String, Object>> allChannels = new ArrayList<>();
             String cover = "";
             String intro = "";
             boolean anySuccess = false;
-
-            for (var source : sources) {
-                try {
-                    String sourceJson = gson.toJson(source);
-                    // Try the URL directly first (covers the source that produced this URL)
-                    String detailResult = siteSourceService.getDetail(sourceJson, url);
-                    var detailResp = gson.fromJson(detailResult, Map.class);
-
-                    if (isSuccessWithData(detailResp)) {
-                        if (detailResp.containsKey("channels")) {
-                            @SuppressWarnings("unchecked")
-                            List<Map<String, Object>> channels = (List<Map<String, Object>>) detailResp.get("channels");
-                            // Tag each channel with the source name for display
-                            for (var ch : channels) {
-                                ch.put("_sourceName", source.getName());
-                            }
-                            allChannels.addAll(channels);
-                            anySuccess = true;
-                        }
-                        if (cover.isEmpty() && detailResp.containsKey("cover")) {
-                            cover = String.valueOf(detailResp.get("cover"));
-                        }
-                        if (intro.isEmpty() && detailResp.containsKey("intro")) {
-                            intro = String.valueOf(detailResp.get("intro"));
-                        }
-                    } else if (!title.isEmpty() && "json_api".equals(source.getSourceType())) {
-                        // For json_api sources that didn't match the URL,
-                        // search by title to find this source's vod_id
-                        String searchResult = siteSourceService.search(sourceJson, title);
-                        var searchResp = JsonParser.parseString(searchResult).getAsJsonObject();
-                        if (searchResp.has("data") && !searchResp.getAsJsonArray("data").isEmpty()) {
-                            String firstUrl = searchResp.getAsJsonArray("data").get(0).getAsJsonObject().get("url").getAsString();
-                            String srcDetail = siteSourceService.getDetail(sourceJson, firstUrl);
-                            var srcResp = gson.fromJson(srcDetail, Map.class);
-                            if (srcResp.containsKey("channels")) {
-                                @SuppressWarnings("unchecked")
-                                List<Map<String, Object>> channels = (List<Map<String, Object>>) srcResp.get("channels");
-                                // Tag each channel with the source name for display
-                                for (var ch : channels) {
-                                    ch.put("_sourceName", source.getName());
-                                }
-                                allChannels.addAll(channels);
-                                anySuccess = true;
-                            }
-                            if (cover.isEmpty() && srcResp.containsKey("cover")) {
-                                cover = String.valueOf(srcResp.get("cover"));
-                            }
-                            if (intro.isEmpty() && srcResp.containsKey("intro")) {
-                                intro = String.valueOf(srcResp.get("intro"));
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    log.warn("Source detail query failed: {}", source.getName(), e);
-                }
+            for (var f : channelFutures) {
+                DetailResult dr = f.join();
+                allChannels.addAll(dr.channels);
+                if (dr.success) anySuccess = true;
+                if (cover.isEmpty() && !dr.cover.isEmpty()) cover = dr.cover;
+                if (intro.isEmpty() && !dr.intro.isEmpty()) intro = dr.intro;
             }
 
             Map<String, Object> merged = new LinkedHashMap<>();
@@ -315,6 +334,9 @@ public class ApiController {
         return Map.of("isSuccess", true, "data", channels);
     }
 
+    private static final ExecutorService SEARCH_EXECUTOR = Executors.newFixedThreadPool(8);
+    private static final int SEARCH_TIMEOUT_SECONDS = 15;
+
     private static final Map<String, String[]> CCTV_BACKUP_URLS = Map.ofEntries(
         Map.entry("CCTV1", new String[]{
             "http://69.30.245.50/live/cctv1.m3u8",
@@ -385,22 +407,35 @@ public class ApiController {
     @PostMapping("/live/check")
     public Map<String, Object> checkLiveChannels() {
         var channels = dataService.getLiveChannels("央视");
-        List<String> updated = new ArrayList<>();
+        var futures = new ArrayList<CompletableFuture<String>>();
         for (var ch : channels) {
-            String name = ch.getName();
-            String currentUrl = ch.getUrl();
-            boolean ok = isUrlReachable(currentUrl);
-            if (ok) continue;
-            String[] backups = CCTV_BACKUP_URLS.get(name);
-            if (backups == null) continue;
-            for (String backup : backups) {
-                if (backup.equals(currentUrl)) continue;
-                if (isUrlReachable(backup)) {
-                    dataService.updateLiveChannelUrl(ch.getId(), backup);
-                    updated.add(name);
-                    break;
+            final String name = ch.getName();
+            final String currentUrl = ch.getUrl();
+            final Long chId = ch.getId();
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                if (isUrlReachable(currentUrl)) return null;
+                String[] backups = CCTV_BACKUP_URLS.get(name);
+                if (backups == null) return null;
+                for (String backup : backups) {
+                    if (backup.equals(currentUrl)) continue;
+                    if (isUrlReachable(backup)) {
+                        dataService.updateLiveChannelUrl(chId, backup);
+                        return name;
+                    }
                 }
+                return null;
+            }, SEARCH_EXECUTOR));
+        }
+        List<String> updated = new ArrayList<>();
+        try {
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                .get(30, TimeUnit.SECONDS);
+            for (var f : futures) {
+                String name = f.join();
+                if (name != null) updated.add(name);
             }
+        } catch (Exception e) {
+            log.warn("Live channel check timed out", e);
         }
         return Map.of("isSuccess", true, "updated", updated);
     }
@@ -595,13 +630,14 @@ public class ApiController {
 
     @GetMapping("/proxy/image")
     public void proxyImage(@RequestParam String url, HttpServletResponse response) {
-        if (!isUrlSafe(url)) {
+        SafeUrl safe = isUrlSafe(url);
+        if (safe == null) {
             response.setStatus(403);
             return;
         }
         java.net.HttpURLConnection conn = null;
         try {
-            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            conn = (java.net.HttpURLConnection) safe.url.openConnection();
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
             conn.setRequestProperty("Referer", "https://movie.douban.com/");
             conn.setConnectTimeout(8000);
@@ -629,35 +665,37 @@ public class ApiController {
         }
     }
 
-    private boolean isUrlSafe(String urlStr) {
+    private record SafeUrl(java.net.URL url, InetAddress address) {}
+
+    private SafeUrl isUrlSafe(String urlStr) {
         try {
             var url = new java.net.URL(urlStr);
             String protocol = url.getProtocol();
             if (!"http".equals(protocol) && !"https".equals(protocol)) {
-                return false;
+                return null;
             }
             String host = url.getHost();
             if (host == null || host.isEmpty()) {
-                return false;
+                return null;
             }
             InetAddress addr = InetAddress.getByName(host);
             if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isSiteLocalAddress()
                 || addr.isLinkLocalAddress() || addr.isMulticastAddress()) {
-                return false;
+                return null;
             }
             if (host.equals("169.254.169.254") || host.startsWith("10.") || host.startsWith("192.168.")) {
-                return false;
+                return null;
             }
             if (host.startsWith("172.")) {
                 String[] parts = host.split("\\.");
                 if (parts.length >= 2) {
                     int secondOctet = Integer.parseInt(parts[1]);
-                    if (secondOctet >= 16 && secondOctet <= 31) return false;
+                    if (secondOctet >= 16 && secondOctet <= 31) return null;
                 }
             }
-            return true;
+            return new SafeUrl(url, addr);
         } catch (Exception e) {
-            return false;
+            return null;
         }
     }
 }
