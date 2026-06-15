@@ -3,28 +3,92 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { VideoIcon, StarIcon } from '../components/icons'
 
-const categories = [
-  { key: 'all', label: '综合', type: 'movie', tag: '综合' },
-  { key: 'domestic', label: '国产剧', type: 'tv', tag: '国产剧' },
-  { key: 'western', label: '欧美剧', type: 'tv', tag: '美剧' },
-  { key: 'japanese', label: '日剧', type: 'tv', tag: '日剧' },
-  { key: 'korean', label: '韩剧', type: 'tv', tag: '韩剧' },
-  { key: 'anime', label: '动画', type: 'tv', tag: '日本动画' },
-  { key: 'doc', label: '纪录片', type: 'tv', tag: '纪录片' }
+const tvTabs = [
+  { key: 'hot', label: '最近热门剧集', children: [
+    { key: 'all', label: '综合', tag: '热门' },
+    { key: 'domestic', label: '国产剧', tag: '国产剧' },
+    { key: 'western', label: '欧美剧', tag: '美剧' },
+    { key: 'japanese', label: '日料', tag: '日剧' },
+    { key: 'korean', label: '韩剧', tag: '韩剧' },
+    { key: 'anime', label: '动画', tag: '日本动画' },
+    { key: 'doc', label: '纪录片', tag: '纪录片' }
+  ]},
+  { key: 'variety', label: '最近热门综艺', children: [
+    { key: 'all', label: '综合', tag: '热门' },
+    { key: 'domestic', label: '国内', tag: '国内' },
+    { key: 'foreign', label: '国外', tag: '国外' }
+  ]}
 ]
+
+const movieTabs = [
+  { key: 'hot', label: '热门电影', children: [
+    { key: 'all', label: '全部', tag: '热门' },
+    { key: 'chinese', label: '华语', tag: '华语' },
+    { key: 'western', label: '欧美', tag: '欧美' },
+    { key: 'korean', label: '韩国', tag: '韩国' },
+    { key: 'japanese', label: '日本', tag: '日本' }
+  ]},
+  { key: 'new', label: '最新电影', tag: '最新' },
+  { key: 'top', label: '豆瓣高分', tag: '豆瓣高分' },
+  { key: 'obscure', label: '冷门佳片', tag: '冷门佳片' }
+]
+
+function getTag(topKey, subKey, childKey) {
+  if (topKey === 'tv') {
+    const tab = tvTabs.find(t => t.key === subKey)
+    if (tab?.children) {
+      const child = tab.children.find(c => c.key === childKey)
+      return child?.tag || '热门'
+    }
+    return '热门'
+  } else {
+    const tab = movieTabs.find(t => t.key === subKey)
+    if (tab?.children) {
+      const child = tab.children.find(c => c.key === childKey)
+      return child?.tag || tab.tag
+    }
+    return tab?.tag || '热门'
+  }
+}
+
+function getDisplayLabel(topKey, subKey, childKey) {
+  if (topKey === 'tv') {
+    const tab = tvTabs.find(t => t.key === subKey)
+    if (tab?.children) {
+      const child = tab.children.find(c => c.key === childKey)
+      return child?.label || tab.label
+    }
+    return tab?.label || ''
+  } else {
+    const tab = movieTabs.find(t => t.key === subKey)
+    if (tab?.children) {
+      const child = tab.children.find(c => c.key === childKey)
+      return child?.label || tab.label
+    }
+    return tab?.label || ''
+  }
+}
 
 export default function Home() {
   const navigate = useNavigate()
-  const [activeCat, setActiveCat] = useState('all')
+  const [topTab, setTopTab] = useState('tv')
+  const [subTab, setSubTab] = useState('hot')
+  const [childTab, setChildTab] = useState('all')
   const [initialLoading, setInitialLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [items, setItems] = useState([])
   const [hasMore, setHasMore] = useState(true)
-  const catBarRef = useRef(null)
   const scrollTimerRef = useRef(null)
   const itemsCountRef = useRef(0)
 
-  const currentCat = categories.find(c => c.key === activeCat) || categories[0]
+  const tag = getTag(topTab, subTab, childTab)
+  const displayLabel = getDisplayLabel(topTab, subTab, childTab)
+  const type = topTab === 'tv' ? 'tv' : 'movie'
+
+  const activeSubTabs = topTab === 'tv' ? tvTabs : movieTabs
+  const activeSub = activeSubTabs.find(t => t.key === subTab) || activeSubTabs[0]
+  const hasChildren = !!activeSub?.children
+
   const allEmpty = !initialLoading && !items.length
 
   const mapItem = useCallback((item) => ({
@@ -38,7 +102,7 @@ export default function Home() {
   const loadData = useCallback(async () => {
     setInitialLoading(true)
     try {
-      const data = await api.getDouban(currentCat.type, currentCat.tag, 20, 0)
+      const data = await api.getDouban(type, tag, 20, 0)
       if (data.isSuccess && data.data) {
         setItems(data.data.map(mapItem))
         setHasMore(data.data.length >= 20)
@@ -50,12 +114,12 @@ export default function Home() {
       console.error('Failed to load data:', e)
     }
     setInitialLoading(false)
-  }, [currentCat, mapItem])
+  }, [type, tag, mapItem])
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true)
     try {
-      const data = await api.getDouban(currentCat.type, currentCat.tag, 20, itemsCountRef.current)
+      const data = await api.getDouban(type, tag, 20, itemsCountRef.current)
       if (data.isSuccess && data.data && data.data.length) {
         setItems(prev => {
           itemsCountRef.current = prev.length + data.data.length
@@ -69,11 +133,11 @@ export default function Home() {
       console.error('Failed to load more:', e)
     }
     setLoadingMore(false)
-  }, [currentCat, mapItem])
+  }, [type, tag, mapItem])
 
   useEffect(() => {
     loadData()
-  }, [activeCat, loadData])
+  }, [loadData])
 
   useEffect(() => {
     function onScroll() {
@@ -95,8 +159,27 @@ export default function Home() {
     }
   }, [loadingMore, hasMore, loadMore])
 
-  function switchCat(key) {
-    setActiveCat(key)
+  function switchTop(key) {
+    setTopTab(key)
+    if (key === 'tv') {
+      setSubTab('hot')
+      setChildTab('all')
+    } else {
+      setSubTab('hot')
+      setChildTab('all')
+    }
+    setHasMore(true)
+  }
+
+  function switchSub(key) {
+    setSubTab(key)
+    const tab = (topTab === 'tv' ? tvTabs : movieTabs).find(t => t.key === key)
+    setChildTab(tab?.children?.[0]?.key || 'all')
+    setHasMore(true)
+  }
+
+  function switchChild(key) {
+    setChildTab(key)
     setHasMore(true)
   }
 
@@ -140,22 +223,43 @@ export default function Home() {
 
   return (
     <div className="page">
-      <div className="category-bar-wrap" ref={catBarRef}>
+      <div className="top-tabs">
+        <span className={`top-tab ${topTab === 'tv' ? 'active' : ''}`} onClick={() => switchTop('tv')}>选剧集</span>
+        <span className={`top-tab ${topTab === 'movie' ? 'active' : ''}`} onClick={() => switchTop('movie')}>选电影</span>
+      </div>
+
+      <div className="category-bar-wrap">
         <div className="category-bar">
-          {categories.map(cat => (
+          {activeSubTabs.map(tab => (
             <span
-              key={cat.key}
-              className={`cat-pill ${activeCat === cat.key ? 'active' : ''}`}
-              onClick={() => switchCat(cat.key)}
+              key={tab.key}
+              className={`cat-pill ${subTab === tab.key ? 'active' : ''}`}
+              onClick={() => switchSub(tab.key)}
             >
-              {cat.label}
+              {tab.label}
             </span>
           ))}
         </div>
       </div>
 
+      {hasChildren && (
+        <div className="category-bar-wrap child-bar">
+          <div className="category-bar">
+            {activeSub.children.map(child => (
+              <span
+                key={child.key}
+                className={`cat-pill small ${childTab === child.key ? 'active' : ''}`}
+                onClick={() => switchChild(child.key)}
+              >
+                {child.label}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="sec-header">
-        <h2 className="sec-title">{currentCat.label}</h2>
+        <h2 className="sec-title">{displayLabel}</h2>
         {items.length > 0 && <span className="sec-count">共 {items.length}+ 部</span>}
       </div>
 
@@ -182,7 +286,6 @@ export default function Home() {
                     {item.rate}
                   </span>
                 )}
-                <span className="type-tag">{currentCat.label}</span>
               </div>
               <div className="card-info">
                 <div className="card-title">{item.title}</div>
