@@ -272,7 +272,7 @@ async function searchSources() {
   searchLoading.value = false
 }
 
-async function loadPlayer(ep) {
+async function loadPlayer(ep, channel) {
   activeEp.value = ep
   playerLoading.value = true
   playerUrl.value = ''
@@ -287,12 +287,34 @@ async function loadPlayer(ep) {
     playerUrl.value = ep.url
   }
   playerLoading.value = false
+
+  // Save history
+  const ch = channel || findChannelForEp(ep)
+  api.saveHistory({
+    title: data.value?.title || '',
+    cover: data.value?.cover || coverSrc.value || '',
+    sourceName: ch?._sourceName || '',
+    sourceUrl: data.value?.url || '',
+    episodeTitle: ep.title || '',
+    playUrl: ep.url,
+    position: 0,
+    duration: 0
+  }).catch(() => {})
+}
+
+function findChannelForEp(ep) {
+  if (!detailData.value?.channels) return null
+  for (const ch of detailData.value.channels) {
+    if (ch.episodes?.some(e => e.url === ep.url)) return ch
+  }
+  return null
 }
 
 function playFirst() {
   if (!firstEpisode.value) return
   showPlayer.value = true
-  loadPlayer(firstEpisode.value)
+  const firstCh = detailData.value?.channels?.[0]
+  loadPlayer(firstEpisode.value, firstCh)
 }
 
 function switchEp(ep) {
