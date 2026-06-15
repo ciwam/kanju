@@ -57,16 +57,23 @@ onMounted(async () => {
 })
 
 function play(h) {
-  router.push({
-    name: 'Player',
-    query: {
-      url: h.playUrl,
-      title: h.episodeTitle,
-      videoTitle: h.title,
-      sourceUrl: h.sourceUrl,
-      cover: h.cover || ''
-    }
-  })
+  // Try to extract Douban subject ID from sourceUrl, navigate to detail page first
+  const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1]
+  if (id) {
+    router.push({ path: `/subject/${id}`, query: { cover: h.cover || '' } })
+  } else {
+    // Fallback: play directly
+    router.push({
+      name: 'Player',
+      query: {
+        url: h.playUrl,
+        title: h.episodeTitle,
+        videoTitle: h.title,
+        sourceUrl: h.sourceUrl,
+        cover: h.cover || ''
+      }
+    })
+  }
 }
 
 function formatTimePos(seconds) {
