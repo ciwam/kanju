@@ -290,23 +290,24 @@ body {
   }
 
   .header-center {
-    max-width: none;
+    max-width: 320px;
     flex: 1;
   }
 
   .search-box {
-    padding: 4px 8px;
-    border-radius: 16px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 20px;
     background: var(--bg3);
-    border: 1px solid transparent;
-    gap: 4px;
-    transition: border-color 0.25s, background-color 0.25s, box-shadow 0.25s;
+    border: 1.5px solid transparent;
+    gap: 6px;
+    transition: all 0.25s ease;
   }
 
   .search-box:focus-within {
     border-color: var(--accent);
     background: var(--bg2);
-    box-shadow: 0 0 0 2px rgba(251,114,153,0.12);
+    box-shadow: 0 0 0 3px rgba(251,114,153,0.1);
   }
 
   .search-icon-btn {
@@ -314,13 +315,13 @@ body {
   }
 
   .search-icon-btn svg {
-    width: 12px;
-    height: 12px;
+    width: 15px;
+    height: 15px;
   }
 
   .search-box input {
-    font-size: 12px;
-    line-height: 1.3;
+    font-size: 13px;
+    line-height: 1;
     padding: 0;
   }
 
@@ -473,30 +474,36 @@ body {
 .search-box {
   display: flex;
   align-items: center;
+  height: 36px;
   background: var(--bg3);
-  border: 1px solid transparent;
-  border-radius: 20px;
-  padding: 7px 16px;
+  border: 1.5px solid transparent;
+  border-radius: 22px;
+  padding: 0 14px;
   gap: 8px;
-  transition: border-color 0.25s, background-color 0.25s, box-shadow 0.25s;
+  transition: all 0.25s ease;
   cursor: pointer;
 }
 
 .search-box:focus-within {
   border-color: var(--accent);
   background: var(--bg2);
-  box-shadow: 0 0 0 2px rgba(251,114,153,0.1);
+  box-shadow: 0 0 0 3px rgba(251,114,153,0.08);
 }
 
 .search-icon-btn {
   flex-shrink: 0;
-  color: var(--text2);
+  color: var(--text3);
   background: none;
   border: none;
-  padding: 2px;
+  padding: 0;
   cursor: pointer;
   display: flex;
   align-items: center;
+  transition: color 0.25s ease;
+}
+
+.search-box:focus-within .search-icon-btn {
+  color: var(--accent);
 }
 
 .search-box input {
@@ -507,10 +514,12 @@ body {
   font-size: 13px;
   outline: none;
   min-width: 0;
+  line-height: 1;
 }
 
 .search-box input::placeholder {
   color: var(--text3);
+  font-size: 13px;
 }
 
 .header-right {
