@@ -101,13 +101,11 @@
                 {{ isFavorited ? '已收藏' : '收藏' }}
               </button>
             </div>
+            <!-- Intro inside info panel -->
+            <div class="di-intro" v-if="displayIntro">
+              <p class="di-intro-text">{{ displayIntro }}</p>
+            </div>
           </div>
-        </div>
-
-        <!-- Intro Section -->
-        <div class="detail-intro" v-if="displayIntro">
-          <h3 class="section-title">简介</h3>
-          <p class="intro-text">{{ displayIntro }}</p>
         </div>
 
         <!-- Episode Section -->
@@ -550,14 +548,20 @@ async function toggleFavorite() {
   border-bottom: 1px solid var(--border);
 }
 
-/* ===== Intro ===== */
-.detail-intro {
-  margin-bottom: 20px;
+/* ===== Intro (inside info panel) ===== */
+.di-intro {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
-.intro-text {
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--text);
+.di-intro-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text2);
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* ===== Episodes ===== */
