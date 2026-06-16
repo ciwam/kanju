@@ -109,6 +109,23 @@ export const api = {
     })
   },
 
+  checkSourceUpdate(baseUrl, signal) {
+    const body = baseUrl ? { baseUrl } : {}
+    return request('/sources/check-update', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal
+    })
+  },
+
+  applySourceUpdate(baseUrl, remoteConfig, signal) {
+    return request('/sources/apply-update', {
+      method: 'POST',
+      body: JSON.stringify({ baseUrl, remoteConfig }),
+      signal
+    })
+  },
+
   getHistory(signal) {
     return request('/history', { signal })
   },

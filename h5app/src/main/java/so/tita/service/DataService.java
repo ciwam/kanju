@@ -84,6 +84,7 @@ public class DataService {
         s.setIsDisable(getBool(obj, "isDisable") ? 1 : 0);
         s.setSourceType(getStrDefault(obj, "sourceType", "html"));
         s.setApiDetailUrl(getStr(obj, "apiDetailUrl"));
+        s.setRemoteConfigUrl(getStr(obj, "remoteConfigUrl"));
 
         // INSERT OR REPLACE: delete existing by base_url then insert
         LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
@@ -233,6 +234,173 @@ public class DataService {
         if (ch != null) {
             ch.setUrl(newUrl);
             liveChannelMapper.updateById(ch);
+        }
+    }
+
+    // ---- Source Update Check ----
+
+    public Map<String, Object> checkSourceUpdate(String baseUrl) {
+        SiteSource source = siteSourceMapper.selectOne(
+            new LambdaQueryWrapper<SiteSource>().eq(SiteSource::getBaseUrl, baseUrl));
+        if (source == null) {
+            return Map.of("isSuccess", false, "errorMsg", "站源不存在");
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("isSuccess", true);
+        result.put("name", source.getName());
+        result.put("baseUrl", source.getBaseUrl());
+
+        // Check if the source API is reachable
+        boolean apiReachable = false;
+        String testUrl = source.getBaseUrl();
+        if (source.getSearchUrl() != null && !source.getSearchUrl().isEmpty()) {
+            String testSearchUrl = source.getSearchUrl().replace("{search}", "test");
+            if (testSearchUrl.startsWith("http")) {
+                testUrl = testSearchUrl;
+            } else {
+                testUrl = source.getBaseUrl() + testSearchUrl;
+            }
+        }
+        apiReachable = isUrlReachable(testUrl);
+        result.put("apiReachable", apiReachable);
+        result.put("testUrl", testUrl);
+
+        // Check remote config if available
+        String remoteConfigUrl = source.getRemoteConfigUrl();
+        if (remoteConfigUrl != null && !remoteConfigUrl.isEmpty()) {
+            try {
+                String configJson = fetchUrlContent(remoteConfigUrl);
+                result.put("hasRemoteConfig", true);
+                result.put("remoteConfig", configJson);
+            } catch (Exception e) {
+                result.put("hasRemoteConfig", false);
+                result.put("remoteConfigError", e.getMessage());
+            }
+        } else {
+            result.put("hasRemoteConfig", false);
+        }
+
+        return result;
+    }
+
+    public Map<String, Object> checkAllSourceUpdates() {
+        List<SiteSource> sources = getAllSiteSources();
+        List<Map<String, Object>> results = new ArrayList<>();
+
+        for (SiteSource source : sources) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("name", source.getName());
+            result.put("baseUrl", source.getBaseUrl());
+            result.put("enabled", source.getIsDisable() == null || source.getIsDisable() == 0);
+
+            // Quick API check
+            String testUrl = source.getBaseUrl();
+            if (source.getSearchUrl() != null && !source.getSearchUrl().isEmpty()) {
+                String testSearchUrl = source.getSearchUrl().replace("{search}", "test");
+                if (testSearchUrl.startsWith("http")) {
+                    testUrl = testSearchUrl;
+                } else {
+                    testUrl = source.getBaseUrl() + testSearchUrl;
+                }
+            }
+            boolean reachable = isUrlReachable(testUrl);
+            result.put("apiReachable", reachable);
+
+            // Check remote config
+            String remoteConfigUrl = source.getRemoteConfigUrl();
+            if (remoteConfigUrl != null && !remoteConfigUrl.isEmpty()) {
+                try {
+                    String configJson = fetchUrlContent(remoteConfigUrl);
+                    result.put("hasRemoteConfig", true);
+                    result.put("remoteConfigUpdated", true);
+                    result.put("remoteConfig", configJson);
+                } catch (Exception e) {
+                    result.put("hasRemoteConfig", true);
+                    result.put("remoteConfigUpdated", false);
+                    result.put("remoteConfigError", e.getMessage());
+                }
+            } else {
+                result.put("hasRemoteConfig", false);
+                result.put("remoteConfigUpdated", false);
+            }
+
+            results.add(result);
+        }
+
+        return Map.of("isSuccess", true, "data", results);
+    }
+
+    public Map<String, Object> applySourceUpdate(String baseUrl, String remoteConfigJson) {
+        try {
+            var obj = JsonParser.parseString(remoteConfigJson).getAsJsonObject();
+            SiteSource source = siteSourceMapper.selectOne(
+                new LambdaQueryWrapper<SiteSource>().eq(SiteSource::getBaseUrl, baseUrl));
+            if (source == null) {
+                return Map.of("isSuccess", false, "errorMsg", "站源不存在");
+            }
+
+            // Update source fields from remote config
+            if (obj.has("name") && !obj.get("name").isJsonNull()) {
+                source.setName(obj.get("name").getAsString());
+            }
+            if (obj.has("baseUrl") && !obj.get("baseUrl").isJsonNull()) {
+                source.setBaseUrl(obj.get("baseUrl").getAsString());
+            }
+            if (obj.has("searchUrl") && !obj.get("searchUrl").isJsonNull()) {
+                source.setSearchUrl(obj.get("searchUrl").getAsString());
+            }
+            if (obj.has("apiDetailUrl") && !obj.get("apiDetailUrl").isJsonNull()) {
+                source.setApiDetailUrl(obj.get("apiDetailUrl").getAsString());
+            }
+            if (obj.has("sourceType") && !obj.get("sourceType").isJsonNull()) {
+                source.setSourceType(obj.get("sourceType").getAsString());
+            }
+            if (obj.has("userAgent") && !obj.get("userAgent").isJsonNull()) {
+                source.setUserAgent(obj.get("userAgent").getAsString());
+            }
+
+            siteSourceMapper.updateById(source);
+            return Map.of("isSuccess", true, "msg", "站源已更新");
+        } catch (Exception e) {
+            return Map.of("isSuccess", false, "errorMsg", "更新失败: " + e.getMessage());
+        }
+    }
+
+    private boolean isUrlReachable(String url) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            conn.setInstanceFollowRedirects(true);
+            conn.connect();
+            int code = conn.getResponseCode();
+            return code == 200 || code == 301 || code == 302;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String fetchUrlContent(String urlStr) throws Exception {
+        java.net.HttpURLConnection conn = null;
+        try {
+            conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setInstanceFollowRedirects(true);
+            conn.connect();
+            int status = conn.getResponseCode();
+            if (status != 200) {
+                throw new RuntimeException("HTTP " + status);
+            }
+            return new String(conn.getInputStream().readAllBytes(), "UTF-8");
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

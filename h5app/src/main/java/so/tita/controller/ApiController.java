@@ -363,6 +363,34 @@ public class ApiController {
         }
     }
 
+    @PostMapping("/sources/check-update")
+    public Map<String, Object> checkSourceUpdate(@RequestBody(required = false) Map<String, String> body) {
+        try {
+            if (body != null && body.containsKey("baseUrl")) {
+                return dataService.checkSourceUpdate(body.get("baseUrl"));
+            }
+            return dataService.checkAllSourceUpdates();
+        } catch (Exception e) {
+            log.error("Check source update failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "检查更新失败");
+        }
+    }
+
+    @PostMapping("/sources/apply-update")
+    public Map<String, Object> applySourceUpdate(@RequestBody Map<String, String> body) {
+        try {
+            String baseUrl = body.get("baseUrl");
+            String remoteConfig = body.get("remoteConfig");
+            if (baseUrl == null || remoteConfig == null) {
+                return Map.of("isSuccess", false, "errorMsg", "参数不完整");
+            }
+            return dataService.applySourceUpdate(baseUrl, remoteConfig);
+        } catch (Exception e) {
+            log.error("Apply source update failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "应用更新失败");
+        }
+    }
+
     @GetMapping("/history")
     public Map<String, Object> getHistory(jakarta.servlet.http.HttpServletRequest request) {
         Long userId = getUserId(request);

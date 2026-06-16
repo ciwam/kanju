@@ -136,6 +136,9 @@ public class DatabaseInitializer implements CommandLineRunner {
         try {
             jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN api_detail_url TEXT");
         } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN remote_config_url TEXT");
+        } catch (Exception ignored) {}
 
         // Seed preset sources
         seedPresetSources();
@@ -180,6 +183,14 @@ public class DatabaseInitializer implements CommandLineRunner {
         seedSource("http://api.ffzyapi.com", "非凡资源",
             "/api.php/provide/vod/at/json/?ac=list&wd={search}",
             "/api.php/provide/vod/at/json/?ac=detail&ids={id}");
+        // 豆瓣资源
+        seedSource("https://caiji.dbzy5.com", "豆瓣资源",
+            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+        // 豆瓣M3U8资源
+        seedSource("https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/", "豆瓣M3U8资源",
+            "?ac=list&wd={search}",
+            "?ac=detail&ids={id}");
     }
 
     private void seedLiveChannels() {

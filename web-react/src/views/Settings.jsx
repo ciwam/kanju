@@ -11,6 +11,8 @@ export default function Settings() {
   const [importJson, setImportJson] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [toastMsg, setToastMsg] = useState('')
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updateResults, setUpdateResults] = useState(null)
   const toastTimerRef = useRef(null)
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -85,6 +87,45 @@ export default function Settings() {
     URL.revokeObjectURL(url)
   }
 
+  async function checkUpdates() {
+    setCheckingUpdate(true)
+    setUpdateResults(null)
+    try {
+      const res = await api.checkSourceUpdate()
+      if (res.isSuccess) {
+        setUpdateResults(res.data || [])
+        const updatable = (res.data || []).filter(r => r.hasRemoteConfig && r.remoteConfigUpdated)
+        if (updatable.length > 0) {
+          showToast(`发现 ${updatable.length} 个站源有更新`)
+        } else {
+          showToast('暂无站源更新')
+        }
+      } else {
+        showToast(res.errorMsg || '检查更新失败')
+      }
+    } catch (e) {
+      console.error('Check update failed:', e)
+      showToast('检查更新失败')
+    }
+    setCheckingUpdate(false)
+  }
+
+  async function applyUpdate(item) {
+    try {
+      const res = await api.applySourceUpdate(item.baseUrl, item.remoteConfig)
+      if (res.isSuccess) {
+        showToast(`${item.name} 已更新`)
+        loadSources()
+        setUpdateResults(null)
+      } else {
+        showToast(res.errorMsg || '更新失败')
+      }
+    } catch (e) {
+      console.error('Apply update failed:', e)
+      showToast('更新失败')
+    }
+  }
+
   if (loading) return <div className="loading">加载中...</div>
 
   return (
@@ -122,6 +163,13 @@ export default function Settings() {
           <div className="section-actions">
             <button className="btn-outline" onClick={() => setShowImport(true)}>导入</button>
             <button className="btn-outline" onClick={exportSources}>导出</button>
+            <button
+              className="btn-outline btn-check-update"
+              onClick={checkUpdates}
+              disabled={checkingUpdate}
+            >
+              {checkingUpdate ? '检查中...' : '检查更新'}
+            </button>
           </div>
         </div>
 
@@ -147,6 +195,37 @@ export default function Settings() {
           </div>
         ) : (
           <div className="empty-tip">暂无站源，请导入</div>
+        )}
+
+        {updateResults && updateResults.length > 0 && (
+          <div className="update-results">
+            <h4>检查结果</h4>
+            <div className="update-list">
+              {updateResults.map((item, idx) => (
+                <div key={idx} className="update-item">
+                  <div className="update-info">
+                    <span className="update-name">{item.name}</span>
+                    <span className={`update-status ${item.apiReachable ? 'online' : 'offline'}`}>
+                      {item.apiReachable ? '可用' : '不可用'}
+                    </span>
+                    {item.hasRemoteConfig && (
+                      <span className={`update-config ${item.remoteConfigUpdated ? 'has-update' : ''}`}>
+                        {item.remoteConfigUpdated ? '有更新' : '已是最新'}
+                      </span>
+                    )}
+                  </div>
+                  {item.hasRemoteConfig && item.remoteConfigUpdated && (
+                    <button
+                      className="btn-apply-update"
+                      onClick={() => applyUpdate(item)}
+                    >
+                      应用更新
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

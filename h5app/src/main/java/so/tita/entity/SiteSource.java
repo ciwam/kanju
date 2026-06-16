@@ -54,6 +54,7 @@ public class SiteSource {
     private LocalDateTime createdAt;
     private String sourceType;
     private String apiDetailUrl;
+    private String remoteConfigUrl;
 
     // --- Getters and Setters ---
 
@@ -182,6 +183,9 @@ public class SiteSource {
 
     public String getApiDetailUrl() { return apiDetailUrl; }
     public void setApiDetailUrl(String apiDetailUrl) { this.apiDetailUrl = apiDetailUrl; }
+
+    public String getRemoteConfigUrl() { return remoteConfigUrl; }
+    public void setRemoteConfigUrl(String remoteConfigUrl) { this.remoteConfigUrl = remoteConfigUrl; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
