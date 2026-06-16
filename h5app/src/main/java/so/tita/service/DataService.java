@@ -85,6 +85,7 @@ public class DataService {
         s.setSourceType(getStrDefault(obj, "sourceType", "html"));
         s.setApiDetailUrl(getStr(obj, "apiDetailUrl"));
         s.setRemoteConfigUrl(getStr(obj, "remoteConfigUrl"));
+        s.setBackupBaseUrl(getStr(obj, "backupBaseUrl"));
 
         // INSERT OR REPLACE: delete existing by base_url then insert
         LambdaQueryWrapper<SiteSource> wrapper = new LambdaQueryWrapper<>();
@@ -250,21 +251,21 @@ public class DataService {
         result.put("isSuccess", true);
         result.put("name", source.getName());
         result.put("baseUrl", source.getBaseUrl());
+        result.put("backupBaseUrl", source.getBackupBaseUrl() != null ? source.getBackupBaseUrl() : "");
 
         // Check if the source API is reachable
-        boolean apiReachable = false;
-        String testUrl = source.getBaseUrl();
-        if (source.getSearchUrl() != null && !source.getSearchUrl().isEmpty()) {
-            String testSearchUrl = source.getSearchUrl().replace("{search}", "test");
-            if (testSearchUrl.startsWith("http")) {
-                testUrl = testSearchUrl;
-            } else {
-                testUrl = source.getBaseUrl() + testSearchUrl;
-            }
-        }
-        apiReachable = isUrlReachable(testUrl);
+        String testUrl = buildTestUrl(source);
+        boolean apiReachable = isUrlReachable(testUrl);
         result.put("apiReachable", apiReachable);
         result.put("testUrl", testUrl);
+
+        // If main API is not reachable, try backup
+        if (!apiReachable && source.getBackupBaseUrl() != null && !source.getBackupBaseUrl().isEmpty()) {
+            String backupTestUrl = buildTestUrlForBaseUrl(source.getBackupBaseUrl(), source.getSearchUrl());
+            boolean backupReachable = isUrlReachable(backupTestUrl);
+            result.put("backupReachable", backupReachable);
+            result.put("backupTestUrl", backupTestUrl);
+        }
 
         // Check remote config if available
         String remoteConfigUrl = source.getRemoteConfigUrl();
@@ -292,20 +293,22 @@ public class DataService {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("name", source.getName());
             result.put("baseUrl", source.getBaseUrl());
+            result.put("backupBaseUrl", source.getBackupBaseUrl() != null ? source.getBackupBaseUrl() : "");
             result.put("enabled", source.getIsDisable() == null || source.getIsDisable() == 0);
 
             // Quick API check
-            String testUrl = source.getBaseUrl();
-            if (source.getSearchUrl() != null && !source.getSearchUrl().isEmpty()) {
-                String testSearchUrl = source.getSearchUrl().replace("{search}", "test");
-                if (testSearchUrl.startsWith("http")) {
-                    testUrl = testSearchUrl;
-                } else {
-                    testUrl = source.getBaseUrl() + testSearchUrl;
-                }
-            }
+            String testUrl = buildTestUrl(source);
             boolean reachable = isUrlReachable(testUrl);
             result.put("apiReachable", reachable);
+            result.put("testUrl", testUrl);
+
+            // If main API is not reachable, try backup
+            if (!reachable && source.getBackupBaseUrl() != null && !source.getBackupBaseUrl().isEmpty()) {
+                String backupTestUrl = buildTestUrlForBaseUrl(source.getBackupBaseUrl(), source.getSearchUrl());
+                boolean backupReachable = isUrlReachable(backupTestUrl);
+                result.put("backupReachable", backupReachable);
+                result.put("backupTestUrl", backupTestUrl);
+            }
 
             // Check remote config
             String remoteConfigUrl = source.getRemoteConfigUrl();
@@ -365,6 +368,46 @@ public class DataService {
         } catch (Exception e) {
             return Map.of("isSuccess", false, "errorMsg", "更新失败: " + e.getMessage());
         }
+    }
+
+    public Map<String, Object> switchToBackup(String baseUrl) {
+        SiteSource source = siteSourceMapper.selectOne(
+            new LambdaQueryWrapper<SiteSource>().eq(SiteSource::getBaseUrl, baseUrl));
+        if (source == null) {
+            return Map.of("isSuccess", false, "errorMsg", "站源不存在");
+        }
+        if (source.getBackupBaseUrl() == null || source.getBackupBaseUrl().isEmpty()) {
+            return Map.of("isSuccess", false, "errorMsg", "该站源没有备用地址");
+        }
+
+        String oldBaseUrl = source.getBaseUrl();
+        String newBaseUrl = source.getBackupBaseUrl();
+
+        // Update searchUrl to replace old base with new base
+        String searchUrl = source.getSearchUrl();
+        if (searchUrl != null && !searchUrl.isEmpty()) {
+            searchUrl = searchUrl.replace(oldBaseUrl, newBaseUrl);
+        }
+        source.setBaseUrl(newBaseUrl);
+        source.setBackupBaseUrl(oldBaseUrl);
+        siteSourceMapper.updateById(source);
+
+        return Map.of("isSuccess", true, "msg", "已切换到备用地址: " + newBaseUrl);
+    }
+
+    private String buildTestUrl(SiteSource source) {
+        return buildTestUrlForBaseUrl(source.getBaseUrl(), source.getSearchUrl());
+    }
+
+    private String buildTestUrlForBaseUrl(String baseUrl, String searchUrl) {
+        if (searchUrl != null && !searchUrl.isEmpty()) {
+            String testSearchUrl = searchUrl.replace("{search}", "test");
+            if (testSearchUrl.startsWith("http")) {
+                return testSearchUrl;
+            }
+            return baseUrl + testSearchUrl;
+        }
+        return baseUrl;
     }
 
     private boolean isUrlReachable(String url) {

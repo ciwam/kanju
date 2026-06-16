@@ -55,6 +55,7 @@ public class SiteSource {
     private String sourceType;
     private String apiDetailUrl;
     private String remoteConfigUrl;
+    private String backupBaseUrl;
 
     // --- Getters and Setters ---
 
@@ -186,6 +187,9 @@ public class SiteSource {
 
     public String getRemoteConfigUrl() { return remoteConfigUrl; }
     public void setRemoteConfigUrl(String remoteConfigUrl) { this.remoteConfigUrl = remoteConfigUrl; }
+
+    public String getBackupBaseUrl() { return backupBaseUrl; }
+    public void setBackupBaseUrl(String backupBaseUrl) { this.backupBaseUrl = backupBaseUrl; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

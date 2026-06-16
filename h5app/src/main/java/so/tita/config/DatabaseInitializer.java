@@ -139,6 +139,9 @@ public class DatabaseInitializer implements CommandLineRunner {
         try {
             jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN remote_config_url TEXT");
         } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN backup_base_url TEXT");
+        } catch (Exception ignored) {}
 
         // Remove deprecated source
         jdbcTemplate.update("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com");
@@ -170,11 +173,13 @@ public class DatabaseInitializer implements CommandLineRunner {
     private void seedPresetSources() {
         seedSource("https://cj.lziapi.com", "量子资源",
             "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
-            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}",
+            "https://cj.lzcaiji.com");
         // 量子M3U8资源 (from lzm3u8)
         seedSource("https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/", "量子M3U8资源",
             "?ac=list&wd={search}",
-            "?ac=detail&ids={id}");
+            "?ac=detail&ids={id}",
+            "https://cj.lzcaiji.com/api.php/provide/vod/from/lzm3u8/at/josn/");
         // 金鹰资源网
         seedSource("https://jyzyapi.com", "金鹰资源网",
             "/provide/vod/at/json/?ac=list&wd={search}",
@@ -262,17 +267,21 @@ public class DatabaseInitializer implements CommandLineRunner {
     }
 
     private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl) {
+        seedSource(baseUrl, name, searchUrl, detailUrl, null);
+    }
+
+    private void seedSource(String baseUrl, String name, String searchUrl, String detailUrl, String backupBaseUrl) {
         Integer count = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM site_source WHERE base_url = ?",
             Integer.class, baseUrl);
         if (count == null || count == 0) {
             jdbcTemplate.update("""
                 INSERT INTO site_source
-                (name, base_url, search_url, api_detail_url, source_type,
+                (name, base_url, search_url, api_detail_url, source_type, backup_base_url,
                  serial_number, is_disable, user_agent, req_charset, html_charset)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-                name, baseUrl, searchUrl, detailUrl, "json_api",
+                name, baseUrl, searchUrl, detailUrl, "json_api", backupBaseUrl,
                 0, 0,
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
                 "utf-8", "utf-8"

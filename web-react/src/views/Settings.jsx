@@ -126,6 +126,22 @@ export default function Settings() {
     }
   }
 
+  async function switchBackup(item) {
+    try {
+      const res = await api.switchToBackup(item.baseUrl)
+      if (res.isSuccess) {
+        showToast(res.msg || '已切换到备用地址')
+        loadSources()
+        setUpdateResults(null)
+      } else {
+        showToast(res.errorMsg || '切换失败')
+      }
+    } catch (e) {
+      console.error('Switch backup failed:', e)
+      showToast('切换失败')
+    }
+  }
+
   if (loading) return <div className="loading">加载中...</div>
 
   return (
@@ -208,20 +224,33 @@ export default function Settings() {
                     <span className={`update-status ${item.apiReachable ? 'online' : 'offline'}`}>
                       {item.apiReachable ? '可用' : '不可用'}
                     </span>
+                    {item.backupBaseUrl && !item.apiReachable && item.backupReachable && (
+                      <span className="update-config has-update">备用可用</span>
+                    )}
                     {item.hasRemoteConfig && (
                       <span className={`update-config ${item.remoteConfigUpdated ? 'has-update' : ''}`}>
                         {item.remoteConfigUpdated ? '有更新' : '已是最新'}
                       </span>
                     )}
                   </div>
-                  {item.hasRemoteConfig && item.remoteConfigUpdated && (
-                    <button
-                      className="btn-apply-update"
-                      onClick={() => applyUpdate(item)}
-                    >
-                      应用更新
-                    </button>
-                  )}
+                  <div className="update-actions">
+                    {!item.apiReachable && item.backupBaseUrl && item.backupReachable && (
+                      <button
+                        className="btn-apply-update"
+                        onClick={() => switchBackup(item)}
+                      >
+                        切换备用
+                      </button>
+                    )}
+                    {item.hasRemoteConfig && item.remoteConfigUpdated && (
+                      <button
+                        className="btn-apply-update"
+                        onClick={() => applyUpdate(item)}
+                      >
+                        应用更新
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

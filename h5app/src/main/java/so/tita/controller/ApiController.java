@@ -391,6 +391,20 @@ public class ApiController {
         }
     }
 
+    @PostMapping("/sources/switch-backup")
+    public Map<String, Object> switchToBackup(@RequestBody Map<String, String> body) {
+        try {
+            String baseUrl = body.get("baseUrl");
+            if (baseUrl == null) {
+                return Map.of("isSuccess", false, "errorMsg", "参数不完整");
+            }
+            return dataService.switchToBackup(baseUrl);
+        } catch (Exception e) {
+            log.error("Switch to backup failed", e);
+            return Map.of("isSuccess", false, "errorMsg", "切换备用地址失败");
+        }
+    }
+
     @GetMapping("/history")
     public Map<String, Object> getHistory(jakarta.servlet.http.HttpServletRequest request) {
         Long userId = getUserId(request);

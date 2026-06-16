@@ -126,6 +126,14 @@ export const api = {
     })
   },
 
+  switchToBackup(baseUrl, signal) {
+    return request('/sources/switch-backup', {
+      method: 'POST',
+      body: JSON.stringify({ baseUrl }),
+      signal
+    })
+  },
+
   getHistory(signal) {
     return request('/history', { signal })
   },

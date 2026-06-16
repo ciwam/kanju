@@ -1697,6 +1697,11 @@ body {
 .btn-apply-update:hover {
   background: var(--accent2-hover);
 }
+.update-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
 
 /* Live Page */
 .live-page {
