@@ -140,6 +140,9 @@ public class DatabaseInitializer implements CommandLineRunner {
             jdbcTemplate.execute("ALTER TABLE site_source ADD COLUMN remote_config_url TEXT");
         } catch (Exception ignored) {}
 
+        // Remove deprecated source
+        jdbcTemplate.update("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com");
+
         // Seed preset sources
         seedPresetSources();
 
@@ -166,9 +169,6 @@ public class DatabaseInitializer implements CommandLineRunner {
 
     private void seedPresetSources() {
         seedSource("https://cj.lziapi.com", "量子资源",
-            "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
-            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
-        seedSource("https://cj.lzcaiji.com", "量子资源(备用)",
             "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
             "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
         // 量子M3U8资源 (from lzm3u8)
