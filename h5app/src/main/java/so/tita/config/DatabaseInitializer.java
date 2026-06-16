@@ -146,6 +146,11 @@ public class DatabaseInitializer implements CommandLineRunner {
         // Remove deprecated source
         jdbcTemplate.update("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com");
 
+        // Update backup URLs for existing sources
+        jdbcTemplate.update("UPDATE site_source SET backup_base_url = 'http://cj.ffzyapi.com' WHERE base_url = 'http://api.ffzyapi.com' AND (backup_base_url IS NULL OR backup_base_url = '')");
+        jdbcTemplate.update("UPDATE site_source SET backup_base_url = 'https://dbzy.tv' WHERE base_url = 'https://caiji.dbzy5.com' AND (backup_base_url IS NULL OR backup_base_url = '')");
+        jdbcTemplate.update("UPDATE site_source SET backup_base_url = 'https://dbzy.tv/api.php/provide/vod/from/dbm3u8/at/josn/' WHERE base_url = 'https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/' AND (backup_base_url IS NULL OR backup_base_url = '')");
+
         // Seed preset sources
         seedPresetSources();
 
@@ -187,15 +192,18 @@ public class DatabaseInitializer implements CommandLineRunner {
         // 非凡资源
         seedSource("http://api.ffzyapi.com", "非凡资源",
             "/api.php/provide/vod/at/json/?ac=list&wd={search}",
-            "/api.php/provide/vod/at/json/?ac=detail&ids={id}");
+            "/api.php/provide/vod/at/json/?ac=detail&ids={id}",
+            "http://cj.ffzyapi.com");
         // 豆瓣资源
         seedSource("https://caiji.dbzy5.com", "豆瓣资源",
             "/api.php/provide/vod/at/josn/?ac=list&wd={search}",
-            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}");
+            "/api.php/provide/vod/at/josn/?ac=detail&ids={id}",
+            "https://dbzy.tv");
         // 豆瓣M3U8资源
         seedSource("https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/", "豆瓣M3U8资源",
             "?ac=list&wd={search}",
-            "?ac=detail&ids={id}");
+            "?ac=detail&ids={id}",
+            "https://dbzy.tv/api.php/provide/vod/from/dbm3u8/at/josn/");
     }
 
     private void seedLiveChannels() {
