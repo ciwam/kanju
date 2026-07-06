@@ -158,14 +158,47 @@ run_release() {
     java -jar "$JAR"
 }
 
+clean() {
+    log_info "开始清理构建缓存..."
+
+    local dirs=(
+        ".vite"
+        "web-react/node_modules"
+        "web-react/dist"
+        "h5app/target"
+        "h5app/src/main/resources/static"
+    )
+
+    local files=(
+        "h5app/dependency-reduced-pom.xml"
+    )
+
+    for d in "${dirs[@]}"; do
+        if [ -d "$d" ]; then
+            rm -rf "$d"
+            log_info "已删除目录: $d"
+        fi
+    done
+
+    for f in "${files[@]}"; do
+        if [ -f "$f" ]; then
+            rm -f "$f"
+            log_info "已删除文件: $f"
+        fi
+    done
+
+    log_info "======== 清理完成 ========"
+}
+
 show_help() {
-    echo "用法: $0 {build|run|run-debug|frontend|jar}"
+    echo "用法: $0 {build|run|run-debug|frontend|jar|clean}"
     echo ""
     echo "  build         构建全部（前端 + JAR release）"
     echo "  run           构建 release 包并启动应用"
     echo "  run-debug     构建 debug 包并启动应用（开发模式）"
     echo "  frontend      仅构建前端 → web/dist/"
     echo "  jar           仅打包 JAR（debug，跳过测试）"
+    echo "  clean         清理构建缓存（node_modules、dist、target 等）"
 }
 
 case "${1}" in
@@ -184,6 +217,9 @@ case "${1}" in
         ;;
     jar)
         build_jar debug
+        ;;
+    clean)
+        clean
         ;;
     *)
         show_help
