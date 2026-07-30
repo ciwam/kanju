@@ -119,12 +119,10 @@ build_all() {
 
 run_dev() {
     log_info "======== 启动 Kanju (development) ========"
-    if [ ! -d "web-react/dist" ]; then
-        build_frontend || return 1
-    fi
-    if [ ! -f "dist/kanju" ]; then
-        build_backend dist/kanju || return 1
-    fi
+    # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
+    clean
+    build_frontend || return 1
+    build_backend dist/kanju || return 1
     export STATIC_DIR="web-react/dist"
     log_info "======== 启动应用 → http://localhost:28088 ========"
     exec ./dist/kanju
