@@ -8,6 +8,7 @@ import {
   getStorageEstimate,
   formatBytes,
 } from "../utils/offlineDb";
+import { subscribe, getState, exportDownload } from "../utils/downloadManager";
 import { logError } from "../utils/logger";
 
 export default function Downloads() {
@@ -16,13 +17,16 @@ export default function Downloads() {
   const [usage, setUsage] = useState({ usage: 0, quota: 0 });
   const [totalSize, setTotalSize] = useState(0);
   const [playingId, setPlayingId] = useState(null);
+  const [exportingId, setExportingId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [progressMap, setProgressMap] = useState({});
 
   const load = useCallback(async () => {
     try {
       const list = await getAllDownloads();
       const map = new Map();
       let size = 0;
+      const prog = {};
       for (const d of list) {
         size += d.sizeBytes || 0;
         const key = `${d.subjectId || ""}::${d.title}`;
@@ -36,9 +40,13 @@ export default function Downloads() {
           });
         }
         map.get(key).episodes.push(d);
+        // seed live progress for any in-flight download
+        const st = getState(d.id);
+        if (st && st.status === "downloading") prog[d.id] = st;
       }
       setGroups([...map.values()]);
       setTotalSize(size);
+      setProgressMap(prog);
       const est = await getStorageEstimate();
       setUsage(est);
     } catch (e) {
@@ -50,6 +58,23 @@ export default function Downloads() {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // Live progress: reflect in-flight downloads; refresh from DB on terminal.
+  useEffect(() => {
+    const unsub = subscribe((id, snap) => {
+      if (snap.status === "downloading") {
+        setProgressMap((prev) => ({ ...prev, [id]: snap }));
+      } else if (snap.status === "completed" || snap.status === "error") {
+        setProgressMap((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        load();
+      }
+    });
+    return unsub;
   }, [load]);
 
   async function handleDelete(id) {
@@ -68,6 +93,19 @@ export default function Downloads() {
     }
     setPlayingId(null);
     load();
+  }
+
+  async function handleExport(ep) {
+    setExportingId(ep.id);
+    try {
+      await exportDownload(ep.id);
+    } catch (e) {
+      logError("[Downloads] export error", e);
+      // eslint-disable-next-line no-alert
+      window.alert("导出失败：" + (e.message || e));
+    } finally {
+      setExportingId(null);
+    }
   }
 
   if (loading) {
@@ -124,26 +162,68 @@ export default function Downloads() {
                 </div>
               </div>
               <div className="dp-ep-list">
-                {g.episodes.map((ep) => (
-                  <div key={ep.id} className="dp-ep">
-                    <button
-                      className="dp-ep-play"
-                      onClick={() => setPlayingId(ep.id)}
-                      title="离线播放"
-                    >
-                      <PlayIcon size={16} />
-                      <span>{ep.episodeTitle || ep.id}</span>
-                    </button>
-                    <span className="dp-ep-size">{formatBytes(ep.sizeBytes)}</span>
-                    <button
-                      className="dp-ep-del"
-                      onClick={() => handleDelete(ep.id)}
-                      title="删除"
-                    >
-                      删除
-                    </button>
-                  </div>
-                ))}
+                {g.episodes.map((ep) => {
+                  const prog = progressMap[ep.id];
+                  const isDownloading = prog && prog.status === "downloading";
+                  const isError = ep.status === "error" ||
+                    (prog && prog.status === "error");
+                  if (isDownloading) {
+                    const pct = prog.totalSegments
+                      ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
+                      : 0;
+                    return (
+                      <div key={ep.id} className="dp-ep downloading">
+                        <div className="dp-ep-meta">
+                          <span className="dp-ep-title">{ep.episodeTitle || ep.id}</span>
+                          <span className="dp-ep-pct">{pct}%</span>
+                        </div>
+                        <div className="dp-progress">
+                          <div className="dp-progress-bar" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="dp-ep-status">下载中…</span>
+                      </div>
+                    );
+                  }
+                  if (isError) {
+                    return (
+                      <div key={ep.id} className="dp-ep error">
+                        <span className="dp-ep-title">{ep.episodeTitle || ep.id}</span>
+                        <span className="dp-ep-err">{ep.error || "下载失败"}</span>
+                        <button className="dp-ep-del" onClick={() => handleDelete(ep.id)}>
+                          删除
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={ep.id} className="dp-ep">
+                      <button
+                        className="dp-ep-play"
+                        onClick={() => setPlayingId(ep.id)}
+                        title="离线播放"
+                      >
+                        <PlayIcon size={16} />
+                        <span>{ep.episodeTitle || ep.id}</span>
+                      </button>
+                      <span className="dp-ep-size">{formatBytes(ep.sizeBytes)}</span>
+                      <button
+                        className="dp-ep-export"
+                        disabled={exportingId === ep.id}
+                        onClick={() => handleExport(ep)}
+                        title="导出为视频文件"
+                      >
+                        {exportingId === ep.id ? "导出中…" : "导出"}
+                      </button>
+                      <button
+                        className="dp-ep-del"
+                        onClick={() => handleDelete(ep.id)}
+                        title="删除"
+                      >
+                        删除
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ))}

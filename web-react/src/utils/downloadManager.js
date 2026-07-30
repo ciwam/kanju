@@ -8,7 +8,7 @@
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, putSegment } from "./offlineDb";
+import { putDownload, getDownload, putSegment, getSegment } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -103,9 +103,12 @@ function parseMediaPlaylist(text) {
   const segments = [];
   let key = null;
   let map = null;
+  let mediaSequence = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (line.startsWith("#EXT-X-KEY")) {
+    if (line.startsWith("#EXT-X-MEDIA-SEQUENCE")) {
+      mediaSequence = parseInt(line.split(":")[1], 10) || 0;
+    } else if (line.startsWith("#EXT-X-KEY")) {
       const attrs = parseAttributes(line);
       if (attrs.METHOD && attrs.METHOD !== "NONE" && attrs.URI) {
         key = { uri: attrs.URI, iv: attrs.IV || null };
@@ -117,7 +120,7 @@ function parseMediaPlaylist(text) {
       segments.push(line);
     }
   }
-  return { segments, key, map };
+  return { segments, key, map, mediaSequence };
 }
 
 // Rewrite a media playlist into the `kanju://` virtual scheme so playback can
@@ -178,9 +181,22 @@ async function downloadHls(downloadId, realUrl, meta, onProgress) {
   if (!/#EXT-X-ENDLIST/.test(mediaText)) {
     throw new Error("直播流不支持离线下载");
   }
-  const { segments, key, map } = parseMediaPlaylist(mediaText);
+  const { segments, key, map, mediaSequence } = parseMediaPlaylist(mediaText);
   if (segments.length === 0) {
     throw new Error("未解析到可下载的分片");
+  }
+
+  // Record key/map info so the export routine can decrypt + re-container later.
+  meta.hasKey = !!key;
+  meta.hasMap = !!map;
+  if (key) {
+    if (key.iv) {
+      meta.keyIv = key.iv.replace(/^0x/, "");
+      meta.keyConstant = true;
+    } else {
+      meta.keyIv = intToBeHex(mediaSequence);
+      meta.keyConstant = false;
+    }
   }
 
   meta.totalSegments = segments.length + (key ? 1 : 0) + (map ? 1 : 0);
@@ -335,4 +351,105 @@ export async function downloadEpisodes(list) {
     // eslint-disable-next-line no-await-in-loop
     await downloadEpisode(opts);
   }
+}
+
+// ---- export to a local video file ----
+
+function hexToBytes(hex) {
+  const h = hex.replace(/^0x/, "");
+  const out = new Uint8Array(h.length / 2);
+  for (let k = 0; k < out.length; k++) out[k] = parseInt(h.substr(k * 2, 2), 16);
+  return out;
+}
+
+function intToBeHex(n) {
+  return BigInt(n).toString(16).padStart(32, "0");
+}
+
+// Per-segment AES-128-CBC IV: constant when the playlist declared an explicit
+// IV, otherwise derived from the media sequence number (big-endian, +i).
+function computeIv(baseHex, constant, i) {
+  if (constant) return hexToBytes(baseHex);
+  const base = BigInt("0x" + baseHex);
+  const iv = (base + BigInt(i)) % (BigInt(1) << BigInt(128));
+  return hexToBytes(iv.toString(16).padStart(32, "0"));
+}
+
+function safeName(s) {
+  return (s || "").replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim().slice(0, 60) || "video";
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// Re-assemble an offline download into a single playable file and trigger a
+// browser download:
+//   - type "file": the stored blob as-is.
+//   - type "hls": concatenate every segment (decrypting AES-128 if needed).
+//       * plain TS  -> .ts
+//       * fMP4 (EXT-X-MAP) -> prepend init segment, output fragmented .mp4
+export async function exportDownload(id) {
+  const meta = await getDownload(id);
+  if (!meta) throw new Error("未找到离线记录");
+  if (meta.status !== "completed") throw new Error("该集尚未下载完成");
+
+  let blob;
+  let ext;
+  if (meta.type === "file") {
+    const b = await getSegment(id, "file");
+    if (!b) throw new Error("文件数据缺失");
+    blob = b;
+    ext = "mp4";
+  } else if (meta.type === "hls") {
+    const hasKey = !!meta.hasKey;
+    const hasMap = !!meta.hasMap;
+    ext = hasMap ? "mp4" : "ts";
+    const chunks = [];
+    if (hasMap) {
+      const mapBlob = await getSegment(id, "map");
+      if (mapBlob) chunks.push(new Uint8Array(await mapBlob.arrayBuffer()));
+    }
+    let aesKey = null;
+    if (hasKey) {
+      const kb = await getSegment(id, "key");
+      if (kb) {
+        aesKey = await crypto.subtle.importKey(
+          "raw",
+          await kb.arrayBuffer(),
+          "AES-CBC",
+          false,
+          ["decrypt"]
+        );
+      }
+    }
+    const segCount = meta.totalSegments - (hasKey ? 1 : 0) - (hasMap ? 1 : 0);
+    for (let i = 0; i < segCount; i++) {
+      const sb = await getSegment(id, String(i));
+      if (!sb) break;
+      let bytes = new Uint8Array(await sb.arrayBuffer());
+      if (aesKey) {
+        const iv = computeIv(meta.keyIv, meta.keyConstant, i);
+        bytes = new Uint8Array(
+          await crypto.subtle.decrypt({ name: "AES-CBC", iv }, aesKey, bytes)
+        );
+      }
+      chunks.push(bytes);
+    }
+    if (chunks.length === 0) throw new Error("分片数据缺失");
+    blob = new Blob(chunks, { type: hasMap ? "video/mp4" : "video/MP2T" });
+  } else {
+    throw new Error("不支持的导出类型");
+  }
+
+  const filename = `${safeName(meta.title)}_${safeName(meta.episodeTitle)}.${ext}`;
+  triggerDownload(blob, filename);
+  return filename;
 }

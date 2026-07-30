@@ -2627,6 +2627,82 @@ body {
   color: #e74c3c;
   border-color: #e74c3c;
 }
+.dp-ep-export {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dp-ep-export:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.dp-ep-export:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.dp-ep.downloading {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.dp-ep.downloading .dp-ep-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dp-ep.downloading .dp-ep-title {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-ep.downloading .dp-ep-pct {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.dp-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.dp-progress-bar {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+.dp-ep.downloading .dp-ep-status {
+  font-size: 12px;
+  color: var(--text2);
+}
+.dp-ep.error {
+  gap: 10px;
+}
+.dp-ep.error .dp-ep-title {
+  flex: 1;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-ep.error .dp-ep-err {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #e74c3c;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dp-player-modal {
   position: fixed;
   inset: 0;
