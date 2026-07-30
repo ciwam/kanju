@@ -59,6 +59,14 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("获取站源失败"))
 		return
 	}
+	if len(sources) == 0 {
+		writeJSON(w, 200, map[string]any{
+			"isSuccess": false,
+			"msg":       "没有启用的站源，请在「设置 → 站源管理」中启用站源后再搜索",
+			"data":      []any{},
+		})
+		return
+	}
 	if sourceName == "" {
 		all := []map[string]any{}
 		for _, source := range sources {
@@ -72,7 +80,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 				all = append(all, item)
 			}
 		}
-		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": all})
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": all, "activeSourceCount": len(sources)})
 		return
 	}
 	for _, source := range sources {

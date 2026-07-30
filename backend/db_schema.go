@@ -65,6 +65,7 @@ type SiteSource struct {
 	HtmlCharset           string `json:"htmlCharset"`
 	SerialNumber          int    `json:"serialNumber"`
 	IsDisable             int    `json:"isDisable"`
+	Enabled               bool   `json:"enabled"`
 	SourceType            string `json:"sourceType"`
 	ApiDetailURL          string `json:"apiDetailUrl"`
 	RemoteConfigURL       string `json:"remoteConfigUrl"`
@@ -474,6 +475,7 @@ func scanSiteSource(rows *sql.Rows) (*SiteSource, error) {
 		IndexCoverPrefix: ns(iCovPre), RuleIndexActor: ns(iActor), WebIndexURL: ns(webIndex),
 		UserAgent: ns(ua), ReqType: ns(reqType), ReqCharset: ns(reqCharset),
 		HtmlCharset: ns(htmlCharset), SerialNumber: int(serial.Int64), IsDisable: int(disable.Int64),
+		Enabled:    int(disable.Int64) == 0,
 		SourceType: ns(sourceType), ApiDetailURL: ns(apiDetail), RemoteConfigURL: ns(remoteCfg),
 		BackupBaseURL: ns(backup),
 	}, nil

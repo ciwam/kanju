@@ -1,6 +1,6 @@
 [
   {
-    "name": "ð­MX å½±é¢(è)",
+    "name": "🌭MX 影院(聚)",
     "baseUrl": "http://49.235.107.145:81/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -13,7 +13,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¶å¤©å èµæº(å®)",
+    "name": "🌶天堂资源(官)",
     "baseUrl": "http://vipmv.cc/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -26,7 +26,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðM3U8èµæº(å®)",
+    "name": "🍇M3U8资源(官)",
     "baseUrl": "https://www.zycaiji.net:7788/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -39,7 +39,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðèæèµæº(å®)",
+    "name": "🍈考拉资源(官)",
     "baseUrl": "https://ikaola.tv/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -52,7 +52,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðæ¯å¤©çç(ä¼)",
+    "name": "🍌每天看看(优)",
     "baseUrl": "http://47.113.126.237:1234/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -65,7 +65,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðè¯ºè®¯èµæº(å®)",
+    "name": "🍑诺讯资源(官)",
     "baseUrl": "http://caiji.nxflv.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -78,7 +78,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðæ¨å­çå§(å®)",
+    "name": "🍒木子看剧(官)",
     "baseUrl": "https://mzkj.maccms.cf/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -91,7 +91,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðå°é¸å¨æ¼«(è)",
+    "name": "🍚小鸟动漫(聚)",
     "baseUrl": "http://xydm.baicai.buzz/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -104,7 +104,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðé¨å¥å½±è§(è)",
+    "name": "🍟雨哥影视(聚)",
     "baseUrl": "http://cj.baozi66.top:66/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -117,7 +117,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð æ³¢æ¯å½±è§(ä¼)",
+    "name": "🍠波比影视(优)",
     "baseUrl": "http://xxhhsc.top/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -130,7 +130,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð§é­è½©å½±è§(è)",
+    "name": "🍧铭轩影视(聚)",
     "baseUrl": "http://lz0716.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -143,7 +143,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¨ç¾æ·å½±è§(è)",
+    "name": "🍨百淘影视(聚)",
     "baseUrl": "http://ys.58g8.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -156,7 +156,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¬æµ·çå½±è§(è)",
+    "name": "🍬海玉影视(聚)",
     "baseUrl": "http://tv2.hykjtv.cn/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -169,7 +169,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð±åå¯»æ¶å(è)",
+    "name": "🍱千寻时光(聚)",
     "baseUrl": "http://wy.dqyhg.cn/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -182,7 +182,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð³âåªé·âå½±è§",
+    "name": "🍳┃咪酷┃影视",
     "baseUrl": "https://yingke.yibowang.asia/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -195,7 +195,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð³æ±æ¹å®é(å®)",
+    "name": "🍳江湖官采(官)",
     "baseUrl": "http://119.29.1.173/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -208,7 +208,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¹MBO å½±è§(è)",
+    "name": "🍹MBO 影视(聚)",
     "baseUrl": "https://www.mbomovie.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -221,7 +221,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¶å¤å¤å½±è§(ä¼)",
+    "name": "🐶多多影视(优)",
     "baseUrl": "https://www.ddzyz1.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -234,7 +234,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðä¼é·ï¼å®ï¼",
+    "name": "👑优酷(官)",
     "baseUrl": "https://www.zycaiji.net:7788/api.php/provide/vod/from/youku/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -247,7 +247,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ðºPPTVï¼å®ï¼",
+    "name": "📺PPTV(官)",
     "baseUrl": "https://www.zycaiji.net:7788/api.php/provide/vod/from/pptv/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -260,7 +260,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥ççå½±è§(è)",
+    "name": "🥑盘看影视(聚)",
     "baseUrl": "http://tvcaiji.pankk.cn/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -273,7 +273,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥éå­èµæº",
+    "name": "🥑量子资源",
     "baseUrl": "http://cj.lziapi.com/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -286,7 +286,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥åç 360(å®)",
+    "name": "🥒土狗 360(官)",
     "baseUrl": "http://360.tgzy.cc/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -299,7 +299,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥å¿æ¢¦èµæº(å®)",
+    "name": "🥕忆梦资源(官)",
     "baseUrl": "http://anltv.cn/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -312,7 +312,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥å¤©å¤©å½±è§(è)",
+    "name": "🥗天天影视(聚)",
     "baseUrl": "http://tttv.cf/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -325,7 +325,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥¤é¿éå½±è§(è)",
+    "name": "🥤阿里影视(聚)",
     "baseUrl": "http://aliys.cn:90/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -338,7 +338,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥ªå½±å¾å½±è§(è)",
+    "name": "🥪影图影视(聚)",
     "baseUrl": "https://cj.vodimg.top/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -351,7 +351,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥«å¹»é£å½±è§(è)",
+    "name": "🥫幻风影视(聚)",
     "baseUrl": "http://vip857.top/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -364,7 +364,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥¬å¤å¤èµæº2(ä¼)",
+    "name": "🥬多多资源2(优)",
     "baseUrl": "https://a.7dyu.cn/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -377,7 +377,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¥­è¥¿æå½±è§(ä¼)",
+    "name": "🥭西柚影视(优)",
     "baseUrl": "http://43.135.75.180:9999/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
@@ -390,7 +390,7 @@
     "backupBaseUrl": ""
   },
   {
-    "name": "ð¦åéèµæº",
+    "name": "🦆北雁资源",
     "baseUrl": "https://zy.beiyan.cc:4433/api.php/provide/vod/at/json",
     "searchUrl": "?ac=list&wd={search}",
     "apiDetailUrl": "?ac=detail&ids={id}",
