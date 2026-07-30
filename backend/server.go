@@ -154,6 +154,7 @@ func (s *Server) routes() *http.ServeMux {
 	reg("GET /api/admin/favorites", s.handleAdminFavorites)
 	// search/detail/play
 	reg("POST /api/search", s.handleSearch)
+	reg("GET /api/search/stream", s.handleSearchStream)
 	reg("POST /api/detail", s.handleDetail)
 	reg("POST /api/play", s.handlePlay)
 	// sources

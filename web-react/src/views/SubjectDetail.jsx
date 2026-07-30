@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { logInfo, logWarn, logError } from "../utils/logger";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import {
   createHlsConfig,
@@ -20,7 +21,10 @@ export default function SubjectDetail() {
   const [error, setError] = useState("");
   const [isFavorited, setIsFavorited] = useState(false);
   const [coverSrc, setCoverSrc] = useState("");
-  const [searchLoading, setSearchLoading] = useState(false);
+  const [sourceEntries, setSourceEntries] = useState([]); // 渐进展示：按到达顺序的站源盒子
+  const [streamStarted, setStreamStarted] = useState(false);
+  const [streamDone, setStreamDone] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [playerUrl, setPlayerUrl] = useState("");
   const [playerLoading, setPlayerLoading] = useState(false);
   const [isIframe, setIsIframe] = useState(false);
@@ -34,6 +38,8 @@ export default function SubjectDetail() {
   const stallCleanupRef = useRef(null);
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
+  const esRef = useRef(null);
+  const detailAbortRef = useRef(null);
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
   const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
@@ -62,6 +68,31 @@ export default function SubjectDetail() {
       }
     }
   }, [detailData, pendingEpUrl]);
+
+  // 由已就绪的站源盒子派生统一的 detailData，供海报首集 / 简介 / 待播集复用
+  useEffect(() => {
+    const ready = sourceEntries.filter((e) => e.status === "ready");
+    const allChannels = [];
+    let cover = "";
+    let intro = "";
+    for (const e of ready) {
+      for (const ch of e.channels) allChannels.push(ch);
+      if (!cover && e.cover) cover = e.cover;
+      if (!intro && e.intro) intro = e.intro;
+    }
+    setDetailData({ isSuccess: allChannels.length > 0, channels: allChannels, cover, intro });
+  }, [sourceEntries]);
+
+  // 卸载 / 切换影片时关闭 SSE 并取消未完成的详情请求
+  useEffect(() => {
+    return () => {
+      if (esRef.current) {
+        esRef.current.close();
+        esRef.current = null;
+      }
+      if (detailAbortRef.current) detailAbortRef.current.abort();
+    };
+  }, []);
 
   async function loadSubject() {
     setLoading(true);
@@ -111,7 +142,7 @@ export default function SubjectDetail() {
     if (!title) return;
     const cleanTitle = title.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
     const cjkTitle = cleanTitle.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || cleanTitle;
-    console.log(
+    logInfo(
       "[Detail] searchSources raw title=",
       JSON.stringify(title),
       "cleanTitle=",
@@ -120,62 +151,125 @@ export default function SubjectDetail() {
       JSON.stringify(cjkTitle)
     );
 
-    setSearchLoading(true);
-    try {
-      console.log("[Detail] api.search cjkTitle=", cjkTitle);
-      let res = await api.search(cjkTitle);
-      console.log("[Detail] search cjkTitle result:", res);
-      if (!res.isSuccess || !res.data?.length) {
-        if (cjkTitle !== cleanTitle) {
-          console.log("[Detail] cjkTitle no results, retry with cleanTitle=", cleanTitle);
-          res = await api.search(cleanTitle);
-          console.log("[Detail] search cleanTitle result:", res);
-        }
+    // 重置渐进展示状态；关闭上一次的 SSE 与未完成的详情请求
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+    if (detailAbortRef.current) detailAbortRef.current.abort();
+    const ac = new AbortController();
+    detailAbortRef.current = ac;
+
+    setSourceEntries([]);
+    setStreamStarted(true);
+    setStreamDone(false);
+    setPendingCount(0);
+
+    const url = `/api/search/stream?keyword=${encodeURIComponent(cjkTitle)}&fallback=${encodeURIComponent(cleanTitle)}`;
+    logInfo("[Detail] opening EventSource:", url);
+    const es = new EventSource(url);
+    esRef.current = es;
+
+    es.addEventListener("meta", (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        logInfo("[Detail] stream meta total=", d.total);
+        setPendingCount(d.total || 0);
+      } catch (e) {
+        logError("[Detail] stream meta parse error:", e);
       }
-      if (res.isSuccess && res.data?.length) {
-        console.log("[Detail] search found", res.data.length, "results from sources:", [
-          ...new Set(res.data.map((r) => r.sourceName)),
+    });
+
+    es.addEventListener("search", (ev) => {
+      let d;
+      try {
+        d = JSON.parse(ev.data);
+      } catch (e) {
+        logError("[Detail] stream search parse error:", e);
+        return;
+      }
+      logInfo(
+        "[Detail] stream search source=",
+        d.sourceName,
+        "dur=",
+        d.dur,
+        "items=",
+        d.items?.length,
+        d.error ? "error=" + d.error : ""
+      );
+      setPendingCount((c) => Math.max(0, c - 1));
+
+      if (d.error || !d.items || d.items.length === 0) {
+        setSourceEntries((prev) => [
+          ...prev,
+          { sourceName: d.sourceName, status: d.error ? "error" : "empty", dur: d.dur, error: d.error || "" },
         ]);
+        return;
+      }
+
+      // 该源有结果：先放一个“加载详情中”盒子，再并发取详情，就绪后填充
+      const entryId = `${d.sourceName}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      setSourceEntries((prev) => [
+        ...prev,
+        { id: entryId, sourceName: d.sourceName, status: "loading-detail", dur: d.dur, channels: [], cover: "", intro: "" },
+      ]);
+
+      Promise.allSettled(
+        d.items.map(async (item) => {
+          logInfo("[Detail] api.getDetail url=", item.url, "sourceName=", item.sourceName || d.sourceName);
+          const detailRes = await api.getDetail(item.url, item.sourceName || d.sourceName, cleanTitle, ac.signal);
+          return { item, detailRes };
+        })
+      ).then((results) => {
+        if (ac.signal.aborted) {
+          logInfo("[Detail] detail batch aborted for", d.sourceName);
+          return;
+        }
         const allChannels = [];
         let cover = "";
         let intro = "";
-        for (const item of res.data) {
-          try {
-            console.log(
-              "[Detail] api.getDetail url=",
-              item.url,
-              "sourceName=",
-              item.sourceName,
-              "title=",
-              cleanTitle
-            );
-            const detailRes = await api.getDetail(item.url, item.sourceName || "", cleanTitle);
-            console.log("[Detail] getDetail response for", item.sourceName, ":", detailRes);
-            if (detailRes.isSuccess && detailRes.channels?.length) {
-              for (const ch of detailRes.channels) {
-                ch._sourceName = ch._sourceName || item.sourceName;
-                allChannels.push(ch);
-              }
-              if (!cover && detailRes.cover) cover = detailRes.cover;
-              if (!intro && detailRes.intro) intro = detailRes.intro;
+        for (const r of results) {
+          if (r.status === "rejected") continue;
+          const { item, detailRes } = r.value;
+          logInfo(
+            "[Detail] getDetail response for",
+            item.sourceName || d.sourceName,
+            ":",
+            detailRes.isSuccess,
+            "channels=",
+            detailRes.channels?.length
+          );
+          if (detailRes.isSuccess && detailRes.channels?.length) {
+            for (const ch of detailRes.channels) {
+              ch._sourceName = ch._sourceName || item.sourceName || d.sourceName;
+              allChannels.push(ch);
             }
-          } catch (e) {
-            console.warn("[Detail] getDetail failed for", item.sourceName, e);
+            if (!cover && detailRes.cover) cover = detailRes.cover;
+            if (!intro && detailRes.intro) intro = detailRes.intro;
           }
         }
-        if (allChannels.length) {
-          console.log("[Detail] total channels from all sources:", allChannels.length);
-          setDetailData({ isSuccess: true, channels: allChannels, cover, intro });
-        } else {
-          console.warn("[Detail] all getDetail returned no channels");
-        }
-      } else {
-        console.warn("[Detail] search returned no results");
-      }
-    } catch (e) {
-      console.error("[Detail] searchSources error:", e);
-    }
-    setSearchLoading(false);
+        logInfo("[Detail] source", d.sourceName, "total channels=", allChannels.length);
+        setSourceEntries((prev) =>
+          prev.map((e) => (e.id === entryId ? { ...e, status: "ready", channels: allChannels, cover, intro } : e))
+        );
+      });
+    });
+
+    es.addEventListener("done", () => {
+      logInfo("[Detail] stream done");
+      setStreamDone(true);
+      setPendingCount(0);
+      es.close();
+      esRef.current = null;
+    });
+
+    es.onerror = () => {
+      logWarn("[Detail] stream error (EventSource)");
+      setStreamDone(true);
+      setPendingCount(0);
+      es.close();
+      esRef.current = null;
+    };
   }
 
   async function loadPlayer(ep) {
@@ -602,50 +696,94 @@ export default function SubjectDetail() {
 
       <div className="detail-episodes">
         <h3 className="section-title">选集</h3>
-        {searchLoading ? (
+        {!streamStarted ? (
           <div className="ep-loading">
             <span className="ep-spinner" />
-            <span>正在搜索播放源...</span>
+            <span>正在加载…</span>
           </div>
-        ) : detailData?.channels?.length > 0 ? (
-          detailData.channels.map((ch, ci) => (
-            <div key={ci} className="channel-block">
-              <div className="channel-header">
-                <PlayIcon size={16} color="var(--accent)" strokeWidth={2} />
-                <span>{ch._sourceName || ch.name || `线路 ${ci + 1}`}</span>
-                {ch._sourceName && ch.name && ch.name !== ch._sourceName && (
-                  <span className="ch-source"> · {ch.name}</span>
-                )}
-              </div>
-              <div className="episode-grid">
-                {ch.episodes?.map((ep, ei) => (
-                  <button
-                    key={ei}
-                    className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
-                    onClick={() => {
-                      setShowPlayer(true);
-                      loadPlayer(ep);
-                    }}
-                  >
-                    {ep.title || `第${ei + 1}集`}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))
+        ) : sourceEntries.length === 0 && !streamDone ? (
+          <div className="ep-loading">
+            <span className="ep-spinner" />
+            <span>正在搜索播放源…</span>
+          </div>
         ) : (
-          <div className="ep-none">
-            <VideoIcon size={40} color="var(--text3)" strokeWidth={1.5} />
-            <p>未找到播放资源</p>
-            <button
-              className="search-btn"
-              onClick={() => {
-                navigate(`/search?q=${encodeURIComponent(displayTitle)}`);
-              }}
-            >
-              手动搜索
-            </button>
-          </div>
+          <>
+            {sourceEntries.map((entry) => {
+              if (entry.status === "ready") {
+                return (
+                  <div key={entry.id || entry.sourceName} className="channel-block">
+                    <div className="channel-header">
+                      <PlayIcon size={16} color="var(--accent)" strokeWidth={2} />
+                      <span>{entry.sourceName}</span>
+                    </div>
+                    {entry.channels.map((ch, ci) => (
+                      <div key={ci} className="source-channels">
+                        {entry.channels.length > 1 && (
+                          <div className="ch-sub">{ch.name || `线路${ci + 1}`}</div>
+                        )}
+                        <div className="episode-grid">
+                          {ch.episodes?.map((ep, ei) => (
+                            <button
+                              key={ei}
+                              className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
+                              onClick={() => {
+                                setShowPlayer(true);
+                                loadPlayer(ep);
+                              }}
+                            >
+                              {ep.title || `第${ei + 1}集`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+              if (entry.status === "loading-detail") {
+                return (
+                  <div key={entry.id || entry.sourceName} className="channel-block">
+                    <div className="channel-header">
+                      <PlayIcon size={16} color="var(--accent)" strokeWidth={2} />
+                      <span>{entry.sourceName}</span>
+                      <span className="ch-status">· 加载详情中…</span>
+                    </div>
+                    <div className="ep-loading" style={{ padding: "20px" }}>
+                      <span className="ep-spinner" />
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={entry.sourceName} className="channel-block">
+                  <div className="channel-header">
+                    <span>{entry.sourceName}</span>
+                    <span className="ch-status">
+                      {entry.status === "error" ? "· 源不可用" : "· 无结果"}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            {!streamDone && (
+              <div className="ep-loading" style={{ opacity: 0.7 }}>
+                <span className="ep-spinner" />
+                <span>还有 {pendingCount} 个源搜索中…</span>
+              </div>
+            )}
+            {streamDone && sourceEntries.filter((e) => e.status === "ready").length === 0 && (
+              <div className="ep-none">
+                <VideoIcon size={40} color="var(--text3)" strokeWidth={1.5} />
+                <p>未找到播放资源</p>
+                <button
+                  className="search-btn"
+                  onClick={() => navigate(`/search?q=${encodeURIComponent(displayTitle)}`)}
+                >
+                  手动搜索
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

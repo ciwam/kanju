@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,23 +41,34 @@ func isSuccessWithData(resp map[string]any) bool {
 	if !ok {
 		return false
 	}
-	arr, ok := ch.([]any)
-	if !ok {
+	switch arr := ch.(type) {
+	case []any:
+		return len(arr) > 0
+	case []map[string]any:
+		return len(arr) > 0
+	default:
 		return false
 	}
-	return len(arr) > 0
 }
 
 func channelCount(resp map[string]any) int {
 	if resp == nil {
 		return 0
 	}
-	ch, ok := resp["channels"].([]any)
-	if !ok {
+	switch ch := resp["channels"].(type) {
+	case []any:
+		return len(ch)
+	case []map[string]any:
+		return len(ch)
+	default:
 		return 0
 	}
-	return len(ch)
 }
+
+// searchConcurrency caps how many site sources are queried in parallel during
+// a keyword search. Site search is pure HTTP (no DB), so a high cap is safe;
+// it bounds fan-out if the source list grows and avoids hammering upstreams.
+const searchConcurrency = 10
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	m, err := readJSONMap(r)
@@ -83,19 +95,40 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if sourceName == "" {
 		all := []map[string]any{}
 		t0 := time.Now()
-		logInfo("search: looping all %d sources for keyword=%q", len(sources), keyword)
-		for _, source := range sources {
-			st := time.Now()
-			res, e := s.search(source, keyword)
-			dur := time.Since(st)
-			if e != nil {
-				logWarn("search source=%q FAILED dur=%s err=%v", source.Name, dur, e)
-				continue
-			}
-			cnt := len(dataArray(res))
-			logInfo("search source=%q done dur=%s results=%d", source.Name, dur, cnt)
-			for _, item := range dataArray(res) {
-				item["sourceName"] = source.Name
+		logInfo("search: fanout all %d sources for keyword=%q (concurrency=%d)", len(sources), keyword, searchConcurrency)
+
+		type searchResult struct {
+			name  string
+			items []map[string]any
+			dur   time.Duration
+		}
+		results := make([]searchResult, len(sources))
+		sem := make(chan struct{}, searchConcurrency)
+		var wg sync.WaitGroup
+		for i, source := range sources {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(i int, source *SiteSource) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				st := time.Now()
+				res, e := s.search(source, keyword)
+				dur := time.Since(st)
+				if e != nil {
+					logWarn("search source=%q FAILED dur=%s err=%v", source.Name, dur, e)
+					results[i] = searchResult{name: source.Name, dur: dur}
+					return
+				}
+				items := dataArray(res)
+				logInfo("search source=%q done dur=%s results=%d", source.Name, dur, len(items))
+				results[i] = searchResult{name: source.Name, items: items, dur: dur}
+			}(i, source)
+		}
+		wg.Wait()
+
+		for i := range results {
+			for _, item := range results[i].items {
+				item["sourceName"] = results[i].name
 				all = append(all, item)
 			}
 		}
@@ -116,6 +149,126 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, fail("站源未找到"))
+}
+
+// handleSearchStream is the progressive-search counterpart of handleSearch.
+// Instead of aggregating every site source and returning one big JSON payload
+// (which forces the client to wait for the SLOWEST source before showing
+// anything), it fans the keyword search out across all active sources in
+// parallel and streams each source's result back over Server-Sent Events as
+// soon as that source completes. The frontend renders each source's content
+// box the moment it arrives, so fast sources (good network) show up first and
+// the slow outlier no longer blocks the whole page.
+func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, 200, fail("streaming unsupported"))
+		return
+	}
+	keyword := strings.TrimSpace(r.URL.Query().Get("keyword"))
+	fallback := strings.TrimSpace(r.URL.Query().Get("fallback"))
+	if keyword == "" {
+		writeJSON(w, 200, fail("keyword 不能为空"))
+		return
+	}
+	sources, err := s.getActiveSiteSources()
+	if err != nil {
+		writeJSON(w, 200, fail("获取站源失败"))
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	// send writes one SSE event and flushes. It returns false if the client
+	// disconnected, so the writer loop can stop early.
+	send := func(event string, payload any) bool {
+		data, e := json.Marshal(payload)
+		if e != nil {
+			return false
+		}
+		select {
+		case <-r.Context().Done():
+			return false
+		default:
+		}
+		fmt.Fprintf(w, "event: %s\n", event)
+		fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+		return true
+	}
+
+	logInfo("search/stream: keyword=%q fallback=%q activeSources=%d", keyword, fallback, len(sources))
+
+	if len(sources) == 0 {
+		send("meta", map[string]any{"total": 0, "keyword": keyword})
+		send("done", map[string]any{})
+		return
+	}
+
+	send("meta", map[string]any{"total": len(sources), "keyword": keyword})
+
+	type sres struct {
+		name    string
+		items   []map[string]any
+		dur     time.Duration
+		matched string
+		err     string
+	}
+	ch := make(chan sres, len(sources))
+	sem := make(chan struct{}, searchConcurrency)
+	var wg sync.WaitGroup
+	for _, source := range sources {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(source *SiteSource) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			st := time.Now()
+			res, e := s.search(source, keyword)
+			matched := keyword
+			// Per-source title fallback: if the CJK title yields nothing but a
+			// cleaner title was supplied, retry with it (mirrors the old
+			// client-side retry so we keep one stream instead of two).
+			if e == nil && len(dataArray(res)) == 0 && fallback != "" && fallback != keyword {
+				res, e = s.search(source, fallback)
+				matched = fallback
+			}
+			dur := time.Since(st)
+			if e != nil {
+				logWarn("search/stream source=%q FAILED dur=%s err=%v", source.Name, dur, e)
+				ch <- sres{name: source.Name, dur: dur, err: e.Error()}
+				return
+			}
+			items := dataArray(res)
+			for _, it := range items {
+				it["sourceName"] = source.Name
+			}
+			logInfo("search/stream source=%q done dur=%s results=%d matched=%q", source.Name, dur, len(items), matched)
+			ch <- sres{name: source.Name, items: items, dur: dur, matched: matched}
+		}(source)
+	}
+	go func() { wg.Wait(); close(ch) }()
+
+	for r2 := range ch {
+		payload := map[string]any{
+			"sourceName": r2.name,
+			"dur":        r2.dur.Milliseconds(),
+			"matched":    r2.matched,
+		}
+		if r2.err != "" {
+			payload["error"] = r2.err
+		} else {
+			payload["items"] = r2.items
+		}
+		if !send("search", payload) {
+			break
+		}
+	}
+	send("done", map[string]any{})
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {

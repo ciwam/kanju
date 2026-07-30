@@ -25,6 +25,11 @@ async function request(url, options = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const t0 = now();
+  const method = fetchOptions.method || "GET";
+  logInfo(
+    `[API] → ${method} ${url}`,
+    fetchOptions.body ? JSON.parse(fetchOptions.body) : undefined
+  );
   let resp;
   try {
     resp = await fetch(`${API_BASE}${url}`, {
@@ -32,10 +37,6 @@ async function request(url, options = {}) {
       signal,
       ...fetchOptions,
     });
-    logInfo(
-      `[API] → ${fetchOptions.method || "GET"} ${url}`,
-      fetchOptions.body ? JSON.parse(fetchOptions.body) : undefined
-    );
   } catch (e) {
     if (e.name === "AbortError") throw e;
     logError(`[API] ← ${url} FAILED dur=${fmtDur(now() - t0)}`, e);
