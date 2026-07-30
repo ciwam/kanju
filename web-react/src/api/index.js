@@ -29,6 +29,10 @@ async function request(url, options = {}) {
       signal,
       ...fetchOptions,
     });
+    console.log(
+      `[API] → ${fetchOptions.method || "GET"} ${url}`,
+      fetchOptions.body ? JSON.parse(fetchOptions.body) : undefined
+    );
   } catch (e) {
     if (e.name === "AbortError") throw e;
     notifyError();
@@ -37,11 +41,18 @@ async function request(url, options = {}) {
 
   if (!resp.ok) {
     notifyError();
+    console.warn(`[API] ← ${url} HTTP ${resp.status}`);
     throw new ServerError(`服务器错误: ${resp.status}`);
   }
 
   try {
-    return await resp.json();
+    const json = await resp.json();
+    console.log(
+      `[API] ← ${url}`,
+      json && json.isSuccess,
+      Array.isArray(json?.data) ? `data[${json.data.length}]` : ""
+    );
+    return json;
   } catch {
     notifyError();
     throw new ServerError("服务器响应格式错误");

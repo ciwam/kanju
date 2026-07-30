@@ -34,6 +34,7 @@ export default function Detail() {
 
   async function loadDetail() {
     setLoading(true);
+    console.log("[Detail] 加载详情:", url, "source=", sourceParam, "title=", titleParam);
     try {
       const data = await api.getDetail(url, sourceParam, titleParam);
       if (data.isSuccess) {
@@ -62,14 +63,18 @@ export default function Detail() {
     setActiveEp(ep);
     setPlayerLoading(true);
     setPlayerUrl("");
+    console.log("[Play] 请求播放地址:", ep.url, "ep=", ep.title);
     try {
       const data = await api.getPlayUrl(ep.url);
       if (data.isSuccess) {
+        console.log("[Play] 播放地址解析:", data.url, "type=", data.type);
         setPlayerUrl(data.url);
       } else {
+        console.warn("[Play] 解析失败，回退到原始地址:", ep.url);
         setPlayerUrl(ep.url);
       }
     } catch {
+      console.warn("[Play] 请求异常，回退到原始地址:", ep.url);
       setPlayerUrl(ep.url);
     }
     setPlayerLoading(false);

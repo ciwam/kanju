@@ -24,6 +24,7 @@ export default function Search() {
 
     setLoading(true);
     setSearched(true);
+    console.log("[Search] 搜索影片名:", clean);
     try {
       const data = await api.search(clean);
       if (data.isSuccess && data.data) {
@@ -39,6 +40,7 @@ export default function Search() {
   }
 
   function openDetail(item) {
+    console.log("[Search] 点击影片:", item.title, "source=", item.sourceName, "url=", item.url);
     navigate(
       `/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || "")}`
     );

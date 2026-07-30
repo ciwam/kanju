@@ -464,7 +464,9 @@ var playPatterns = []*regexp.Regexp{
 }
 
 func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
+	logInfo("play resolve: url=%s", playURL)
 	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
+		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
 		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
 	}
 	htmlText, err := fetchPage(playURL, desktopUA, "utf-8")
@@ -489,8 +491,10 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 		if !strings.HasPrefix(u, "http") {
 			u = resolveURL(playURL, baseURL, u)
 		}
+		logInfo("play resolved: url=%s type=%s", u, playType(u))
 		return map[string]any{"isSuccess": true, "url": u, "type": playType(u)}, nil
 	}
+	logInfo("play resolved: url=%s type=iframe(fallback)", playURL)
 	return map[string]any{"isSuccess": true, "url": playURL, "type": "iframe"}, nil
 }
 

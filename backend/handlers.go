@@ -59,6 +59,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("获取站源失败"))
 		return
 	}
+	logInfo("search: keyword=%q sourceName=%q activeSources=%d", keyword, sourceName, len(sources))
 	if len(sources) == 0 {
 		writeJSON(w, 200, map[string]any{
 			"isSuccess": false,
@@ -75,11 +76,14 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 				logWarn("source search failed: %s: %v", source.Name, e)
 				continue
 			}
+			cnt := len(dataArray(res))
+			logInfo("search source=%q results=%d", source.Name, cnt)
 			for _, item := range dataArray(res) {
 				item["sourceName"] = source.Name
 				all = append(all, item)
 			}
 		}
+		logInfo("search done: keyword=%q totalResults=%d", keyword, len(all))
 		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": all, "activeSourceCount": len(sources)})
 		return
 	}
@@ -90,6 +94,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, 200, fail("搜索失败: "+e.Error()))
 				return
 			}
+			logInfo("search source=%q results=%d", source.Name, len(dataArray(res)))
 			writeJSON(w, 200, res)
 			return
 		}
@@ -106,6 +111,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	detailURL := getStr(m, "url")
 	sourceName := getStrDefault(m, "sourceName", "")
 	title := getStr(m, "title")
+	logInfo("detail: url=%s sourceName=%q title=%q", detailURL, sourceName, title)
 	sources, err := s.getActiveSiteSources()
 	if err != nil {
 		writeJSON(w, 200, fail("获取站源失败"))
@@ -202,6 +208,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	if intro != "" {
 		merged["intro"] = intro
 	}
+	logInfo("detail done: channels=%d hasCover=%v hasIntro=%v", len(allChannels), cover != "", intro != "")
 	writeJSON(w, 200, merged)
 }
 
@@ -213,6 +220,7 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 	}
 	res, e := s.getPlayUrl(getStr(m, "url"))
 	if e != nil {
+		logWarn("play failed: url=%s: %v", getStr(m, "url"), e)
 		writeJSON(w, 200, fail("获取播放地址失败"))
 		return
 	}
