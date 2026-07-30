@@ -23,3 +23,24 @@ export function coverURL(url) {
   return url;
 }
 
+// 客户端图片内存缓存：第一次正常下载后，把解码后的图存成 dataURL，
+// 之后（切 Tab 回来 / 组件重挂载）直接复用，零网络请求。
+// 对同源代理路径（img1/2/3）有效；跨站的 img9 直连因 canvas 跨域污染无法读字节，
+// 只能依赖浏览器自身 HTTP 缓存（生产环境足够，dev 关掉 Disable cache 即可）。
+const coverCache = new Map(); // original(douban URL) -> 可用 src (dataURL 或原始直连地址)
+
+export function getCachedCover(original) {
+  return coverCache.get(original);
+}
+
+export function cacheCover(original, dataURL) {
+  if (original) coverCache.set(original, dataURL);
+}
+
+// 解析实际要用的 src：命中缓存直接返回 dataURL（零网络），否则走代理/直连网络地址。
+export function resolveCoverSrc(original, useProxy) {
+  const cached = coverCache.get(original);
+  if (cached) return cached;
+  return useProxy ? coverURL(original) : original;
+}
+
