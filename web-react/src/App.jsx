@@ -51,7 +51,6 @@ class ErrorBoundary extends Component {
 
 const Home = lazy(() => import("./views/Home"));
 const Search = lazy(() => import("./views/Search"));
-const Detail = lazy(() => import("./views/Detail"));
 const SubjectDetail = lazy(() => import("./views/SubjectDetail"));
 const Player = lazy(() => import("./views/Player"));
 const Live = lazy(() => import("./views/Live"));
@@ -232,7 +231,6 @@ export default function App() {
                   <Routes>
                     <Route path="/" element={<Home />} />
                     <Route path="/search" element={<Search />} />
-                    <Route path="/detail" element={<Detail />} />
                     <Route path="/subject/:id" element={<SubjectDetail />} />
                     <Route path="/player" element={<Player />} />
                     <Route path="/live" element={<Live />} />

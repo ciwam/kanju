@@ -67,12 +67,10 @@ async function request(url, options = {}) {
 }
 
 export const api = {
-  search(keyword, sourceName = "", signal) {
-    return request("/search", {
-      method: "POST",
-      body: JSON.stringify({ keyword, sourceName }),
-      signal,
-    });
+  // Douban keyword search: returns one card per unique film (deduplicated),
+  // matching the homepage grid so results navigate to /subject/:id.
+  searchDouban(keyword, signal) {
+    return request(`/douban?q=${encodeURIComponent(keyword)}`, { signal });
   },
 
   getDetail(url, sourceName = "", title = "", signal) {

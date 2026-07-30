@@ -26,10 +26,6 @@ export default function Favorites() {
     const doubanId = f.detailUrl?.match(/subject\/(\d+)/)?.[1];
     if (doubanId) {
       navigate(`/subject/${doubanId}`);
-    } else {
-      navigate(
-        `/detail?url=${encodeURIComponent(f.detailUrl)}&title=${encodeURIComponent(f.title)}`
-      );
     }
   }
 

@@ -265,6 +265,13 @@ func toMap(ss *SiteSource) map[string]any {
 
 func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	// keyword search: reuse the homepage's douban-subject detail flow by
+	// returning one card per unique film (deduplicated by douban id), so the
+	// search page can navigate to /subject/:id just like the homepage grid.
+	if kw := strings.TrimSpace(q.Get("q")); kw != "" {
+		s.handleDoubanSearch(w, kw)
+		return
+	}
 	dType := q.Get("type")
 	tag := q.Get("tag")
 	limit := q.Get("limit")
@@ -312,6 +319,60 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 			"episodesInfo": getMapStr(v, "episodes_info"),
 		})
 	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+}
+
+// handleDoubanSearch performs a free-text keyword search against Douban and
+// returns one subject per unique film (deduplicated by douban id), matching the
+// shape of the homepage grid so the search page can reuse the same cards and
+// navigate to /subject/:id. It uses Douban's suggest endpoint, which is stable
+// and returns id/title/url/cover for each match.
+func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		writeJSON(w, 200, fail("搜索词不能为空"))
+		return
+	}
+	u := "https://movie.douban.com/j/subject_suggest?q=" + url.QueryEscape(keyword)
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Referer", "https://movie.douban.com/")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, 200, fail("搜索失败，请稍后重试"))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
+		return
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var items []map[string]any
+	if err := json.Unmarshal(b, &items); err != nil {
+		// Non-JSON (e.g. empty/captcha) -> treat as no results rather than error.
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": []any{}})
+		return
+	}
+	seen := map[string]bool{}
+	list := []map[string]any{}
+	for _, it := range items {
+		id := getMapStr(it, "id")
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		list = append(list, map[string]any{
+			"id":           id,
+			"title":        getMapStr(it, "title"),
+			"cover":        getMapStr(it, "img"),
+			"url":          getMapStr(it, "url"),
+			"rate":         "",
+			"year":         getMapStr(it, "year"),
+			"episodesInfo": "",
+		})
+	}
+	logInfo("douban search: keyword=%q results=%d", keyword, len(list))
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
 }
 

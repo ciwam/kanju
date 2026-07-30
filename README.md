@@ -13,7 +13,7 @@
 │   ├── db_queries.go    # 站源/历史/收藏/直播 的数据访问
 │   ├── handlers.go      # 业务路由处理 (搜索/详情/播放/站源/历史/收藏/直播)
 │   ├── scrape.go        # 站源抓取 (MacCMS JSON API + HTML CSS/XPath 解析)
-│   ├── netutil.go       # 直播可用性检测、豆瓣抓取
+│   ├── netutil.go       # 豆瓣榜单/关键词搜索、豆瓣影片详情抓取
 │   ├── helpers.go       # 通用工具 (JSON、限流、Token 缓存)
 │   └── config.go        # 常量与配置
 │
@@ -87,7 +87,8 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 
 ## 功能
 
-- 视频站源搜索 / 详情 / 播放（支持 MacCMS `json_api` 与 HTML CSS/XPath 规则解析）
+- 搜索影片（豆瓣关键词搜索，结果按影片去重，点击复用首页详情页）
+- 影片详情 / 播放（支持 MacCMS `json_api` 与 HTML CSS/XPath 规则解析，多站源并发选集）
 - DPlayer 播放（M3U8 / MP4 / FLV）
 - 播放历史 & 收藏（按用户隔离）
 - 站源管理（增删改、启用/停用、批量导入/导出、可用性检测与备用源切换）
@@ -100,8 +101,8 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 | 接口 | 方法 | 说明 |
 |------|------|------|
 | `/api/auth/register` `/api/auth/login` `/api/auth/logout` `/api/auth/me` | POST/GET | 账号与鉴权 |
-| `/api/search` | POST | 搜索视频（聚合全部启用站源） |
-| `/api/detail` | POST | 获取详情与选集 |
+| `/api/douban` | GET | 豆瓣榜单；`q` 参数时按关键词搜索影片（每片一条，去重） |
+| `/api/detail` | POST | 获取详情与选集（按站源解析播放地址） |
 | `/api/play` | POST | 获取播放地址并识别类型 |
 | `/api/sources` | GET/POST | 站源管理 |
 | `/api/sources/delete` `/api/sources/toggle` `/api/sources/batch` | POST | 站源删除/切换/批量导入 |
