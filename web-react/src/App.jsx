@@ -55,7 +55,6 @@ const Detail = lazy(() => import("./views/Detail"));
 const SubjectDetail = lazy(() => import("./views/SubjectDetail"));
 const Player = lazy(() => import("./views/Player"));
 const Live = lazy(() => import("./views/Live"));
-const Cctv = lazy(() => import("./views/Cctv"));
 const HistoryPage = lazy(() => import("./views/History"));
 const Favorites = lazy(() => import("./views/Favorites"));
 const Settings = lazy(() => import("./views/Settings"));
@@ -125,12 +124,6 @@ function Header() {
               end
             >
               首页
-            </NavLink>
-            <NavLink
-              to="/cctv"
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-            >
-              CCTV
             </NavLink>
             <NavLink
               to="/history"
@@ -243,7 +236,6 @@ export default function App() {
                     <Route path="/subject/:id" element={<SubjectDetail />} />
                     <Route path="/player" element={<Player />} />
                     <Route path="/live" element={<Live />} />
-                    <Route path="/cctv" element={<Cctv />} />
                     <Route path="/history" element={<HistoryPage />} />
                     <Route path="/favorites" element={<Favorites />} />
                     <Route path="/settings" element={<Settings />} />

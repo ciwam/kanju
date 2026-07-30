@@ -261,59 +261,6 @@ func toMap(ss *SiteSource) map[string]any {
 	return m
 }
 
-// ---- live failover ----
-
-var cctvBackupURLs = map[string][]string{
-	"CCTV1":  {"http://69.30.245.50/live/cctv1.m3u8", "http://74.91.26.218:82/live/cctv1hd.m3u8"},
-	"CCTV2":  {"http://69.30.245.50/live/cctv2.m3u8", "http://74.91.26.218:82/live/cctv2hd.m3u8"},
-	"CCTV3":  {"http://69.30.245.50/live/cctv3.m3u8", "http://74.91.26.218:82/live/cctv3hd.m3u8"},
-	"CCTV4":  {"http://69.30.245.50/live/cctv4.m3u8", "http://74.91.26.218:82/live/cctv4hd.m3u8"},
-	"CCTV5":  {"http://69.30.245.50/live/cctv5.m3u8", "http://74.91.26.218:82/live/cctv5hd.m3u8"},
-	"CCTV5+": {"http://74.91.26.218:82/live/cctv5plus.m3u8"},
-	"CCTV6":  {"http://69.30.245.50/live/cctv6.m3u8", "http://74.91.26.218:82/live/cctv6hd.m3u8"},
-	"CCTV7":  {"http://69.30.245.50/live/cctv7.m3u8", "http://74.91.26.218:82/live/cctv7hd.m3u8"},
-	"CCTV8":  {"http://69.30.245.50/live/cctv8.m3u8", "http://74.91.26.218:82/live/cctv8hd.m3u8"},
-	"CCTV9":  {"http://69.30.245.50/live/cctv9.m3u8", "http://74.91.26.218:82/live/cctv9hd.m3u8"},
-	"CCTV10": {"http://69.30.245.50/live/cctv10.m3u8", "http://74.91.26.218:82/live/cctv10hd.m3u8"},
-	"CCTV11": {"http://74.91.26.218:82/live/cctv11hd.m3u8"},
-	"CCTV12": {"http://74.91.26.218:82/live/cctv12hd.m3u8"},
-	"CCTV13": {"http://74.91.26.218:82/live/cctv13hd.m3u8"},
-	"CCTV14": {"http://74.91.26.218:82/live/cctv14hd.m3u8"},
-	"CCTV15": {"http://74.91.26.218:82/live/cctv15hd.m3u8"},
-	"CCTV16": {"http://74.91.26.218:82/live/cctv16hd.m3u8"},
-	"CCTV17": {"http://74.91.26.218:82/live/cctv17hd.m3u8"},
-}
-
-func (s *Server) handleCheckLiveChannels(w http.ResponseWriter, r *http.Request) {
-	channels, err := s.getLiveChannels("央视")
-	if err != nil {
-		writeJSON(w, 200, fail("获取直播失败"))
-		return
-	}
-	updated := []string{}
-	for _, ch := range channels {
-		if isUrlReachable(ch.URL) {
-			continue
-		}
-		backups, ok := cctvBackupURLs[ch.Name]
-		if !ok {
-			continue
-		}
-		for _, backup := range backups {
-			if backup == ch.URL {
-				continue
-			}
-			if isUrlReachable(backup) {
-				if err := s.updateLiveChannelURL(ch.ID, backup); err == nil {
-					updated = append(updated, ch.Name)
-				}
-				break
-			}
-		}
-	}
-	writeJSON(w, 200, map[string]any{"isSuccess": true, "updated": updated})
-}
-
 // ---- douban ----
 
 func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {

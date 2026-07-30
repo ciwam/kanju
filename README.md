@@ -13,7 +13,7 @@
 │   ├── db_queries.go    # 站源/历史/收藏/直播 的数据访问
 │   ├── handlers.go      # 业务路由处理 (搜索/详情/播放/站源/历史/收藏/直播)
 │   ├── scrape.go        # 站源抓取 (MacCMS JSON API + HTML CSS/XPath 解析)
-│   ├── netutil.go       # 直播可用性检测、CCTV 备用源、豆瓣抓取
+│   ├── netutil.go       # 直播可用性检测、豆瓣抓取
 │   ├── helpers.go       # 通用工具 (JSON、限流、Token 缓存)
 │   └── config.go        # 常量与配置
 │
@@ -110,7 +110,6 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 | `/api/favorites` | GET/POST | 收藏 |
 | `/api/favorites/delete` | POST | 取消收藏 |
 | `/api/live` | GET | 直播频道 |
-| `/api/live/check` | POST | 直播可用性检测与切换 |
 | `/api/douban` `/api/douban/subject` | GET | 豆瓣榜单 / 影片详情 |
 | `/api/proxy/page` `/api/proxy/image` | GET | SSRF 安全代理 |
 | `/actuator/health` | GET | 健康检查 (`{"status":"UP"}`) |

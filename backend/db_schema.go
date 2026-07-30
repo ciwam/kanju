@@ -254,7 +254,6 @@ func (s *Server) migrate() error {
 
 func (s *Server) seed() {
 	s.seedPresetSources()
-	s.seedLiveChannels()
 	s.seedAdminUser()
 }
 
@@ -307,40 +306,6 @@ func (s *Server) seedSource(baseURL, name, searchURL, detailURL, backup string) 
 		"utf-8", "utf-8"); err != nil {
 		logWarn("seed source %s: %v", name, err)
 	}
-}
-
-func (s *Server) seedLiveChannels() {
-	var cnt int
-	_ = s.db.QueryRow("SELECT COUNT(*) FROM live_channel").Scan(&cnt)
-	if cnt > 0 {
-		return
-	}
-	channels := [][2]string{
-		{"CCTV1", "http://69.30.245.50/live/cctv1.m3u8"},
-		{"CCTV2", "http://69.30.245.50/live/cctv2.m3u8"},
-		{"CCTV3", "http://69.30.245.50/live/cctv3.m3u8"},
-		{"CCTV4", "http://69.30.245.50/live/cctv4.m3u8"},
-		{"CCTV5", "http://69.30.245.50/live/cctv5.m3u8"},
-		{"CCTV5+", "http://74.91.26.218:82/live/cctv5plus.m3u8"},
-		{"CCTV6", "http://69.30.245.50/live/cctv6.m3u8"},
-		{"CCTV7", "http://69.30.245.50/live/cctv7.m3u8"},
-		{"CCTV8", "http://69.30.245.50/live/cctv8.m3u8"},
-		{"CCTV9", "http://69.30.245.50/live/cctv9.m3u8"},
-		{"CCTV10", "http://69.30.245.50/live/cctv10.m3u8"},
-		{"CCTV11", "http://74.91.26.218:82/live/cctv11hd.m3u8"},
-		{"CCTV12", "http://74.91.26.218:82/live/cctv12hd.m3u8"},
-		{"CCTV13", "http://74.91.26.218:82/live/cctv13hd.m3u8"},
-		{"CCTV14", "http://74.91.26.218:82/live/cctv14hd.m3u8"},
-		{"CCTV15", "http://74.91.26.218:82/live/cctv15hd.m3u8"},
-		{"CCTV16", "http://74.91.26.218:82/live/cctv16hd.m3u8"},
-		{"CCTV17", "http://74.91.26.218:82/live/cctv17hd.m3u8"},
-	}
-	for i, ch := range channels {
-		_, _ = s.db.Exec(
-			"INSERT INTO live_channel (group_name, name, url, sort_order) VALUES (?, ?, ?, ?)",
-			"央视", ch[0], ch[1], i+1)
-	}
-	logInfo("Live channels seeded: %d", len(channels))
 }
 
 func (s *Server) seedAdminUser() {

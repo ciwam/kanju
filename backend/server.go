@@ -174,7 +174,6 @@ func (s *Server) routes() *http.ServeMux {
 	reg("POST /api/favorites/delete", s.handleRemoveFavorite)
 	// live
 	reg("GET /api/live", s.handleGetLiveChannels)
-	reg("POST /api/live/check", s.handleCheckLiveChannels)
 	// douban
 	reg("GET /api/douban", s.handleDouban)
 	reg("GET /api/douban/subject", s.handleDoubanSubject)

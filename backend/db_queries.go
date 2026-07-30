@@ -292,8 +292,3 @@ func (s *Server) getLiveChannels(group string) ([]*LiveChannel, error) {
 	}
 	return out, rows.Err()
 }
-
-func (s *Server) updateLiveChannelURL(id int64, newURL string) error {
-	_, err := s.db.Exec("UPDATE live_channel SET url = ? WHERE id = ?", newURL, id)
-	return err
-}
