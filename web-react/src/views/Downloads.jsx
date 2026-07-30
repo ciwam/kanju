@@ -6,6 +6,7 @@ import { VideoIcon, PlayIcon, DownloadIcon } from "../components/icons";
 import {
   getAllDownloads,
   getDownload,
+  putDownload,
   deleteDownload,
   getStorageEstimate,
   formatBytes,
@@ -34,15 +35,29 @@ export default function Downloads() {
   const load = useCallback(async () => {
     try {
       const list = await getAllDownloads();
-      setDownloads(list);
       const prog = {};
+      // Recover orphaned records: a record left in `downloading`/`queued` with
+      // no live in-memory progress means the download was interrupted (e.g. the
+      // page was reloaded while it was running). Mark it as errored so it stops
+      // hanging in the UI forever and the user can delete/retry it.
+      const recoveries = [];
       for (const d of list) {
-        // seed live progress for any in-flight (queued / downloading) download
-        const st = getState(d.id);
-        if (st && (st.status === "downloading" || st.status === "queued")) {
-          prog[d.id] = st;
+        const live = getState(d.id);
+        if ((d.status === "downloading" || d.status === "queued") && !live) {
+          d.status = "error";
+          d.error =
+            d.status === "queued"
+              ? "下载已取消（页面刷新）"
+              : "下载中断（页面刷新后丢失）";
+          recoveries.push(putDownload({ ...d }));
+        } else if (live && (live.status === "downloading" || live.status === "queued")) {
+          prog[d.id] = live;
         }
       }
+      if (recoveries.length) {
+        await Promise.all(recoveries);
+      }
+      setDownloads(list);
       setProgressMap(prog);
       await refreshStorage();
     } catch (e) {
@@ -197,7 +212,7 @@ export default function Downloads() {
                   const prog = progressMap[ep.id];
                   const status = prog ? prog.status : ep.status;
                   if (status === "downloading") {
-                    const pct = prog.totalSegments
+                    const pct = prog && prog.totalSegments
                       ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
                       : 0;
                     return (
