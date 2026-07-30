@@ -280,6 +280,15 @@ func (s *Server) seedPresetSources() {
 	s.seedSource("https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/", "豆瓣M3U8资源",
 		"?ac=list&wd={search}", "?ac=detail&ids={id}",
 		"https://dbzy.tv/api.php/provide/vod/from/dbm3u8/at/josn/")
+	// 资源站（MacCMS json_api）
+	s.seedSource("https://bfzyapi.com", "暴风资源站",
+		"/api.php/provide/vod/?ac=list&wd={search}", "/api.php/provide/vod/?ac=detail&ids={id}", "")
+	s.seedSource("https://jszyapi.com", "极速资源站",
+		"/api.php/provide/vod/?ac=list&wd={search}", "/api.php/provide/vod/?ac=detail&ids={id}", "")
+	s.seedSource("https://subocaiji.com", "速博资源网",
+		"/api.php/provide/vod/?ac=list&wd={search}", "/api.php/provide/vod/?ac=detail&ids={id}", "")
+	s.seedSource("https://api.zuidapi.com", "最大资源网",
+		"/api.php/provide/vod/?ac=list&wd={search}", "/api.php/provide/vod/?ac=detail&ids={id}", "")
 }
 
 func (s *Server) seedSource(baseURL, name, searchURL, detailURL, backup string) {
