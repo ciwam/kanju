@@ -827,6 +827,8 @@ body {
   transform: scale(1.05);
 }
 .no-cover {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1546,6 +1548,11 @@ body {
   object-fit: cover;
   border-radius: 4px;
   background: var(--bg3);
+}
+.history-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .history-info {
   flex: 1;

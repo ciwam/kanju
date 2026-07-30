@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { VideoIcon } from "../components/icons";
+import Cover from "../components/Cover";
+import { coverURL } from "../utils/cover";
 
 export default function History() {
   const navigate = useNavigate();
@@ -62,11 +63,6 @@ export default function History() {
     return d.toLocaleDateString();
   }
 
-  function proxyCover(url) {
-    if (!url) return "";
-    return url.startsWith("http") ? `/api/proxy/image?url=${encodeURIComponent(url)}` : url;
-  }
-
   if (loading) return <div className="loading">加载中...</div>;
 
   return (
@@ -75,18 +71,7 @@ export default function History() {
         list.map((h) => (
           <div key={h.id} className="history-item" onClick={() => play(h)}>
             <div className="hi-cover">
-              {h.cover ? (
-                <img
-                  src={proxyCover(h.cover)}
-                  loading="lazy"
-                  alt={h.title}
-                  onError={(e) => (e.target.style.display = "none")}
-                />
-              ) : (
-                <div className="hi-cover-ph">
-                  <VideoIcon size={24} color="var(--text3)" strokeWidth={1.5} />
-                </div>
-              )}
+              <Cover src={coverURL(h.cover)} title={h.title} phClass="hi-cover-ph" />
             </div>
             <div className="hi-info">
               <div className="hi-title">{h.title}</div>

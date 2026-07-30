@@ -74,15 +74,28 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("User-Agent", desktopUA)
 	req.Header.Set("Referer", "https://movie.douban.com/")
+	req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
 	resp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, "not found", 404)
 		return
 	}
 	defer resp.Body.Close()
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
+	// Douban 等站点在风控命中时会返回 200 + text/html 的挑战页；必须校验
+	// 状态码与内容类型，否则浏览器会把 HTML 当图片渲染（灰屏）。
+	if resp.StatusCode != http.StatusOK {
+		logWarn("[proxy-image] 上游返回非 200，已拒发 404: url=%s status=%d", rawURL, resp.StatusCode)
+		http.Error(w, "upstream error", 404)
+		return
 	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" || !strings.HasPrefix(ct, "image/") {
+		logWarn("[proxy-image] 上游返回非图片内容，已拒发 404 (疑似风控挑战页): url=%s status=%d content-type=%q",
+			rawURL, resp.StatusCode, ct)
+		http.Error(w, "not an image", 404)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10*1024*1024))
 }

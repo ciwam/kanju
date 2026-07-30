@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import Cover from "../components/Cover";
+import { coverURL } from "../utils/cover";
 
 export default function Favorites() {
   const navigate = useNavigate();
@@ -29,11 +31,6 @@ export default function Favorites() {
     }
   }
 
-  function proxyCover(url) {
-    if (!url) return "";
-    return url.startsWith("http") ? `/api/proxy/image?url=${encodeURIComponent(url)}` : url;
-  }
-
   if (loading) return <div className="loading">加载中...</div>;
 
   return (
@@ -41,16 +38,7 @@ export default function Favorites() {
       {list.length > 0 ? (
         list.map((f) => (
           <div key={f.id} className="history-item" onClick={() => openDetail(f)}>
-            {f.cover ? (
-              <img
-                src={proxyCover(f.cover)}
-                loading="lazy"
-                alt={f.title}
-                onError={(e) => (e.target.style.display = "none")}
-              />
-            ) : (
-              <div className="history-placeholder" />
-            )}
+            <Cover src={coverURL(f.cover)} title={f.title} phClass="history-placeholder" />
             <div className="history-info">
               <div className="history-title">{f.title}</div>
               <div className="history-ep">{f.sourceName}</div>

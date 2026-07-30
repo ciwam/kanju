@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { VideoIcon, StarIcon } from "../components/icons";
-import { logInfo, logError, now, fmtDur } from "../utils/logger";
+import { StarIcon } from "../components/icons";
+import Cover from "../components/Cover";
+import { coverURL } from "../utils/cover";
+import { logInfo, logError, logWarn, now, fmtDur } from "../utils/logger";
 
 export default function Search() {
   const [searchParams] = useSearchParams();
@@ -16,9 +18,7 @@ export default function Search() {
   const mapItem = useCallback(
     (item) => ({
       title: item.title,
-      cover: item.cover
-        ? `/api/proxy/image?url=${encodeURIComponent(item.cover)}`
-        : "",
+      cover: coverURL(item.cover),
       rawCover: item.cover,
       url: item.url,
       rate: item.rate,
@@ -99,18 +99,7 @@ export default function Search() {
                 onClick={() => openDouban(item)}
               >
                 <div className="cover-wrap">
-                  {item.cover ? (
-                    <img
-                      src={item.cover}
-                      loading="lazy"
-                      alt={item.title}
-                      onError={(e) => (e.target.style.display = "none")}
-                    />
-                  ) : (
-                    <div className="no-cover">
-                      <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
-                    </div>
-                  )}
+                  <Cover src={item.cover} title={item.title} />
                   {item.rate && parseFloat(item.rate) > 0 && (
                     <span className="rate-badge">
                       <StarIcon size={10} />

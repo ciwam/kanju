@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
+import { coverURL } from "../utils/cover";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -53,7 +54,7 @@ export default function SubjectDetail() {
       setLoading(false);
       return;
     }
-    if (cover) setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(cover)}`);
+    if (cover) setCoverSrc(coverURL(cover));
     loadSubject();
   }, [id]);
 
@@ -104,7 +105,7 @@ export default function SubjectDetail() {
         console.log("[Detail] subject title=", res.data.title, "url=", res.data.url);
         setData(res.data);
         if (res.data.cover && !cover) {
-          setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(res.data.cover)}`);
+          setCoverSrc(coverURL(res.data.cover));
         }
         setLoading(false);
         checkFavorite(res.data.url);

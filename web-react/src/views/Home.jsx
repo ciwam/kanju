@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { VideoIcon, StarIcon } from "../components/icons";
+import Cover from "../components/Cover";
+import { coverURL } from "../utils/cover";
 
 const tvTabs = [
   {
@@ -114,7 +116,7 @@ export default function Home() {
   const mapItem = useCallback(
     (item) => ({
       title: item.title,
-      cover: `/api/proxy/image?url=${encodeURIComponent(item.cover)}`,
+      cover: coverURL(item.cover),
       rawCover: item.cover,
       url: item.url,
       rate: item.rate,
@@ -302,18 +304,7 @@ export default function Home() {
           {items.map((item) => (
             <div key={item.url} className="video-card" onClick={() => openDouban(item)}>
               <div className="cover-wrap">
-                {item.cover ? (
-                  <img
-                    src={item.cover}
-                    loading="lazy"
-                    alt={item.title}
-                    onError={(e) => (e.target.style.display = "none")}
-                  />
-                ) : (
-                  <div className="no-cover">
-                    <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
-                  </div>
-                )}
+                <Cover src={item.cover} title={item.title} />
                 {item.rate && parseFloat(item.rate) > 0 && (
                   <span className="rate-badge">
                     <StarIcon size={10} />
