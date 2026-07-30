@@ -1,0 +1,121 @@
+// IndexedDB-backed offline storage for downloaded episodes.
+// Two object stores:
+//   - "downloads": metadata per downloaded episode (keyPath "id")
+//   - "segments":  raw blobs, keyed by `${downloadId}:${key}`
+//                   key ∈ {"file", "key", "0".."N-1"} for HLS segments
+
+const DB_NAME = "kanju-offline";
+const DB_VERSION = 1;
+const STORE_DOWNLOADS = "downloads";
+const STORE_SEGMENTS = "segments";
+
+let dbPromise = null;
+
+function openDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_DOWNLOADS)) {
+        db.createObjectStore(STORE_DOWNLOADS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(STORE_SEGMENTS)) {
+        db.createObjectStore(STORE_SEGMENTS);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function tx(db, store, mode) {
+  return db.transaction(store, mode).objectStore(store);
+}
+
+function reqToPromise(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// ---- downloads ----
+
+export async function putDownload(meta) {
+  const db = await openDB();
+  await reqToPromise(tx(db, STORE_DOWNLOADS, "readwrite").put(meta));
+  return meta;
+}
+
+export async function getDownload(id) {
+  const db = await openDB();
+  return reqToPromise(tx(db, STORE_DOWNLOADS, "readonly").get(id));
+}
+
+export async function getAllDownloads() {
+  const db = await openDB();
+  const all = await reqToPromise(tx(db, STORE_DOWNLOADS, "readonly").getAll());
+  return (all || []).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export async function deleteDownload(id) {
+  const db = await openDB();
+  // remove metadata
+  await reqToPromise(tx(db, STORE_DOWNLOADS, "readwrite").delete(id));
+  // remove all segments belonging to this download
+  const store = tx(db, STORE_SEGMENTS, "readwrite");
+  return new Promise((resolve, reject) => {
+    const range = IDBKeyRange.bound(`${id}:`, `${id}:\uffff`);
+    const req = store.openCursor(range);
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        cursor.delete();
+        cursor.continue();
+      } else {
+        resolve();
+      }
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// ---- segments ----
+
+export async function putSegment(downloadId, key, blob) {
+  const db = await openDB();
+  await reqToPromise(tx(db, STORE_SEGMENTS, "readwrite").put(blob, `${downloadId}:${key}`));
+}
+
+export async function getSegment(downloadId, key) {
+  const db = await openDB();
+  return reqToPromise(tx(db, STORE_SEGMENTS, "readonly").get(`${downloadId}:${key}`));
+}
+
+// ---- stats ----
+
+export async function getStorageEstimate() {
+  if (navigator.storage && navigator.storage.estimate) {
+    try {
+      return await navigator.storage.estimate();
+    } catch {
+      /* ignore */
+    }
+  }
+  return { usage: 0, quota: 0 };
+}
+
+export function formatBytes(bytes) {
+  if (!bytes && bytes !== 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = bytes / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+}

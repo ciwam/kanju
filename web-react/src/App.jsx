@@ -16,7 +16,9 @@ import {
   HomeIcon,
   HistoryIcon,
   UserIcon,
+  DownloadIcon,
 } from "./components/icons";
+import { subscribe } from "./utils/downloadManager";
 import { ErrorProvider } from "./components/ErrorContext";
 import { AuthProvider, useAuth } from "./components/AuthContext";
 
@@ -59,6 +61,7 @@ const Favorites = lazy(() => import("./views/Favorites"));
 const Settings = lazy(() => import("./views/Settings"));
 const Login = lazy(() => import("./views/Login"));
 const Admin = lazy(() => import("./views/Admin"));
+const Downloads = lazy(() => import("./views/Downloads"));
 
 function Header() {
   const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === "dark");
@@ -66,6 +69,16 @@ function Header() {
   const searchInput = useRef(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const [activeDownloads, setActiveDownloads] = useState(0);
+
+  useEffect(() => {
+    const active = new Set();
+    return subscribe((id, snap) => {
+      if (snap && snap.status === "downloading") active.add(id);
+      else active.delete(id);
+      setActiveDownloads(active.size);
+    });
+  }, []);
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
@@ -136,6 +149,13 @@ function Header() {
             >
               收藏
             </NavLink>
+            <NavLink
+              to="/downloads"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              下载
+              {activeDownloads > 0 && <span className="nav-badge">{activeDownloads}</span>}
+            </NavLink>
           </nav>
         </div>
 
@@ -203,6 +223,13 @@ function BottomNav() {
           <span>历史</span>
         </Link>
         <Link
+          to="/downloads"
+          className={`nav-item ${location.pathname === "/downloads" ? "active" : ""}`}
+        >
+          <DownloadIcon size={24} />
+          <span>下载</span>
+        </Link>
+        <Link
           to={user ? "/settings" : "/login"}
           className={`nav-item ${location.pathname === "/settings" || location.pathname === "/login" ? "active" : ""}`}
         >
@@ -236,6 +263,7 @@ export default function App() {
                     <Route path="/live" element={<Live />} />
                     <Route path="/history" element={<HistoryPage />} />
                     <Route path="/favorites" element={<Favorites />} />
+                    <Route path="/downloads" element={<Downloads />} />
                     <Route path="/settings" element={<Settings />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/admin" element={<Admin />} />

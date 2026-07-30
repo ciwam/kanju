@@ -10,5 +10,6 @@ export { default as PlayIcon } from "./PlayIcon";
 export { default as StarIcon } from "./StarIcon";
 export { default as ErrorIcon } from "./ErrorIcon";
 export { default as CheckIcon } from "./CheckIcon";
+export { default as DownloadIcon } from "./DownloadIcon";
 export { default as TvIcon } from "./TvIcon";
 export { default as UserIcon } from "./UserIcon";

@@ -2,8 +2,14 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon, DownloadIcon, CheckIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
+import {
+  subscribe,
+  downloadEpisode,
+  downloadEpisodes,
+} from "../utils/downloadManager";
+import { getAllDownloads } from "../utils/offlineDb";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -32,6 +38,10 @@ export default function SubjectDetail() {
   const [activeEp, setActiveEp] = useState(null);
   const [showPlayer, setShowPlayer] = useState(false);
   const [pendingPlayerInit, setPendingPlayerInit] = useState(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [downloadedIds, setDownloadedIds] = useState(() => new Set());
+  const [progressMap, setProgressMap] = useState({});
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
@@ -93,6 +103,25 @@ export default function SubjectDetail() {
       }
       if (detailAbortRef.current) detailAbortRef.current.abort();
     };
+  }, []);
+
+  // 进入页面时拉取已离线下载的集数，并订阅下载进度
+  useEffect(() => {
+    getAllDownloads().then((list) => {
+      const s = new Set();
+      for (const d of list) if (d.status === "completed") s.add(d.id);
+      setDownloadedIds(s);
+    });
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribe((dlId, snap) => {
+      setProgressMap((prev) => ({ ...prev, [dlId]: snap }));
+      if (snap.status === "completed") {
+        setDownloadedIds((prev) => new Set(prev).add(dlId));
+      }
+    });
+    return unsub;
   }, []);
 
   async function loadSubject() {
@@ -550,6 +579,120 @@ export default function SubjectDetail() {
     }
   }
 
+  function dlId(sourceName, channelName, epTitle) {
+    return `${id}::${sourceName}::${channelName || ""}::${epTitle || ""}`;
+  }
+
+  function handleDownload(sourceName, channelName, ep) {
+    const did = dlId(sourceName, channelName, ep.title);
+    if (downloadedIds.has(did) || (progressMap[did] && progressMap[did].status === "downloading")) {
+      return;
+    }
+    downloadEpisode({
+      id: did,
+      subjectId: id,
+      title: displayTitle,
+      episodeTitle: ep.title || "",
+      cover: coverSrc,
+      sourceName,
+      epUrl: ep.url,
+    });
+  }
+
+  function collectSelectedEpisodes() {
+    const list = [];
+    for (const entry of sourceEntries) {
+      if (entry.status !== "ready") continue;
+      for (const ch of entry.channels) {
+        for (const ep of ch.episodes || []) {
+          const did = dlId(entry.sourceName, ch.name, ep.title);
+          if (selectedIds.has(did)) {
+            list.push({
+              id: did,
+              subjectId: id,
+              title: displayTitle,
+              episodeTitle: ep.title || "",
+              cover: coverSrc,
+              sourceName: entry.sourceName,
+              epUrl: ep.url,
+            });
+          }
+        }
+      }
+    }
+    return list;
+  }
+
+  function handleBatchDownload() {
+    const list = collectSelectedEpisodes();
+    if (list.length === 0) return;
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    downloadEpisodes(list);
+  }
+
+  function toggleSelect(did) {
+    setSelectedIds((prev) => {
+      const n = new Set(prev);
+      if (n.has(did)) n.delete(did);
+      else n.add(did);
+      return n;
+    });
+  }
+
+  function renderEp(ep, ei, sourceName, channelName) {
+    const did = dlId(sourceName, channelName, ep.title);
+    const prog = progressMap[did];
+    const done = downloadedIds.has(did);
+    const downloading = prog && prog.status === "downloading";
+    if (selectMode) {
+      const sel = selectedIds.has(did);
+      return (
+        <button
+          key={ei}
+          className={`ep-btn selectable ${sel ? "selected" : ""}`}
+          onClick={() => toggleSelect(did)}
+        >
+          <span className="ep-label">{ep.title || `第${ei + 1}集`}</span>
+          {sel && <CheckIcon size={14} color="var(--accent)" />}
+        </button>
+      );
+    }
+    const pct =
+      downloading && prog.totalSegments
+        ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
+        : 0;
+    return (
+      <div key={ei} className="ep-wrap">
+        <button
+          className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
+          onClick={() => {
+            setShowPlayer(true);
+            loadPlayer(ep);
+          }}
+        >
+          {ep.title || `第${ei + 1}集`}
+        </button>
+        <button
+          className={`ep-dl ${done ? "done" : ""} ${downloading ? "loading" : ""}`}
+          title={done ? "已离线下载（点击去离线观看）" : downloading ? `下载中 ${pct}%` : "离线下载"}
+          onClick={() => {
+            if (done) navigate("/downloads");
+            else if (!downloading) handleDownload(sourceName, channelName, ep);
+          }}
+        >
+          {done ? (
+            <CheckIcon size={16} />
+          ) : downloading ? (
+            <span className="ep-dl-pct">{pct}%</span>
+          ) : (
+            <DownloadIcon size={16} />
+          )}
+        </button>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -696,7 +839,52 @@ export default function SubjectDetail() {
       </div>
 
       <div className="detail-episodes">
-        <h3 className="section-title">选集</h3>
+        <div className="ep-head">
+          <h3 className="section-title">选集</h3>
+          <div className="ep-tools">
+            {!selectMode ? (
+              <button className="ep-tool-btn" onClick={() => setSelectMode(true)}>
+                选择
+              </button>
+            ) : (
+              <>
+                <button
+                  className="ep-tool-btn"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedIds(new Set());
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  className="ep-tool-btn"
+                  onClick={() => {
+                    const all = new Set();
+                    for (const entry of sourceEntries) {
+                      if (entry.status !== "ready") continue;
+                      for (const ch of entry.channels) {
+                        for (const ep of ch.episodes || []) {
+                          all.add(dlId(entry.sourceName, ch.name, ep.title));
+                        }
+                      }
+                    }
+                    setSelectedIds(all);
+                  }}
+                >
+                  全选
+                </button>
+                <button
+                  className="ep-tool-btn primary"
+                  disabled={selectedIds.size === 0}
+                  onClick={handleBatchDownload}
+                >
+                  批量下载选集({selectedIds.size})
+                </button>
+              </>
+            )}
+          </div>
+        </div>
         {!streamStarted ? (
           <div className="ep-loading">
             <span className="ep-spinner" />
@@ -723,18 +911,7 @@ export default function SubjectDetail() {
                           <div className="ch-sub">{ch.name || `线路${ci + 1}`}</div>
                         )}
                         <div className="episode-grid">
-                          {ch.episodes?.map((ep, ei) => (
-                            <button
-                              key={ei}
-                              className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
-                              onClick={() => {
-                                setShowPlayer(true);
-                                loadPlayer(ep);
-                              }}
-                            >
-                              {ep.title || `第${ei + 1}集`}
-                            </button>
-                          ))}
+                          {ch.episodes?.map((ep, ei) => renderEp(ep, ei, entry.sourceName, ch.name))}
                         </div>
                       </div>
                     ))}

@@ -100,6 +100,45 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10*1024*1024))
 }
 
+// handleProxyMedia streams arbitrary media (m3u8 playlists, .ts segments, mp4,
+// AES keys, ...) through the SSRF-safe fetcher so the browser can download
+// offline content without being blocked by cross-origin restrictions. Bytes are
+// streamed (not buffered) so large files do not exhaust memory.
+func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
+	rawURL := r.URL.Query().Get("url")
+	if !isURLSafeForFetch(rawURL) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	client := &http.Client{Timeout: 120 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	req.Header.Set("Referer", rawURL)
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		logWarn("[proxy-media] 上游返回非 200，已拒发 404: url=%s status=%d", rawURL, resp.StatusCode)
+		http.Error(w, "upstream error", 404)
+		return
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	// 媒体可能很大（整段 mp4），仅做上限保护，默认流式透传。
+	const maxMediaBytes int64 = 3 << 30 // 3 GiB
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxMediaBytes))
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"status": "UP"})
 }
@@ -192,6 +231,7 @@ func (s *Server) routes() *http.ServeMux {
 	// proxy
 	reg("GET /api/proxy/page", s.handleProxyPage)
 	reg("GET /api/proxy/image", s.handleProxyImage)
+	reg("GET /api/proxy/media", s.handleProxyMedia)
 	// health
 	reg("GET /actuator/health", s.handleHealth)
 	// static SPA catch-all
