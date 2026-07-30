@@ -22,7 +22,6 @@
 │   ├── vite.config.js   # 开发代理 /api → http://localhost:28088
 │   └── dist/            # 构建产物 (由 Go 服务托管)
 │
-├── tvbox-sources.json   # 站源种子数据 (首次启动写入数据库)
 ├── data/                # SQLite 数据库 (data/kanju.db，自动创建)
 ├── go.mod / go.sum      # Go 模块 (module 根)
 ├── build.sh / Makefile  # 本地构建 (前端 + 后端) / Make 快捷指令
@@ -123,4 +122,4 @@ export SSHPASS=<服务器密码>
 ./deploy.sh deploy     # 本地构建并上传到 $SSH_HOST:$REMOTE_DIR
 ```
 
-部署内容：`dist/kanju`（无 cgo 单文件二进制）、`web-react/dist`、`tvbox-sources.json`、`start.sh/stop.sh/status.sh`。服务默认监听 `28088`，健康检查位于 `/actuator/health`。
+部署内容：`dist/kanju`（无 cgo 单文件二进制）、`web-react/dist`、`start.sh/stop.sh/status.sh`。服务默认监听 `28088`，健康检查位于 `/actuator/health`。

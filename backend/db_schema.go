@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -255,7 +254,6 @@ func (s *Server) migrate() error {
 
 func (s *Server) seed() {
 	s.seedPresetSources()
-	s.seedTvBoxSources()
 	s.seedLiveChannels()
 	s.seedAdminUser()
 }
@@ -300,80 +298,6 @@ func (s *Server) seedSource(baseURL, name, searchURL, detailURL, backup string) 
 		"utf-8", "utf-8"); err != nil {
 		logWarn("seed source %s: %v", name, err)
 	}
-}
-
-type tvboxSource struct {
-	BaseURL       string `json:"baseUrl"`
-	Name          string `json:"name"`
-	SearchURL     string `json:"searchUrl"`
-	ApiDetailURL  string `json:"apiDetailUrl"`
-	SourceType    string `json:"sourceType"`
-	BackupBaseURL string `json:"backupBaseUrl"`
-	SerialNumber  int    `json:"serialNumber"`
-	IsDisable     int    `json:"isDisable"`
-	UserAgent     string `json:"userAgent"`
-	ReqCharset    string `json:"reqCharset"`
-	HtmlCharset   string `json:"htmlCharset"`
-}
-
-func (s *Server) seedTvBoxSources() {
-	candidates := []string{"tvbox-sources.json", "resources/tvbox-sources.json", "h5app/src/main/resources/tvbox-sources.json"}
-	var data []byte
-	for _, p := range candidates {
-		if b, err := os.ReadFile(p); err == nil {
-			data = b
-			break
-		}
-	}
-	if data == nil {
-		return
-	}
-	var arr []tvboxSource
-	if err := json.Unmarshal(data, &arr); err != nil {
-		logWarn("parse tvbox-sources.json: %v", err)
-		return
-	}
-	added := 0
-	for _, o := range arr {
-		if o.BaseURL == "" {
-			continue
-		}
-		var cnt int
-		_ = s.db.QueryRow("SELECT COUNT(*) FROM site_source WHERE base_url = ?", o.BaseURL).Scan(&cnt)
-		if cnt > 0 {
-			continue
-		}
-		sourceType := o.SourceType
-		if sourceType == "" {
-			sourceType = "json_api"
-		}
-		ua := o.UserAgent
-		if ua == "" {
-			ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-		}
-		rc := o.ReqCharset
-		if rc == "" {
-			rc = "utf-8"
-		}
-		hc := o.HtmlCharset
-		if hc == "" {
-			hc = "utf-8"
-		}
-		serial := o.SerialNumber
-		if serial == 0 {
-			serial = 100
-		}
-		if _, err := s.db.Exec(
-			`INSERT INTO site_source
-			 (name, base_url, search_url, api_detail_url, source_type, backup_base_url,
-			  serial_number, is_disable, user_agent, req_charset, html_charset)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			o.Name, o.BaseURL, o.SearchURL, o.ApiDetailURL, sourceType, o.BackupBaseURL,
-			serial, o.IsDisable, ua, rc, hc); err == nil {
-			added++
-		}
-	}
-	logInfo("TVBox sources seeded: %d new", added)
 }
 
 func (s *Server) seedLiveChannels() {

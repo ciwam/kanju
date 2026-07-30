@@ -40,7 +40,7 @@ do_build() {
 do_deploy() {
     check_sshpass
 
-    local needed=(dist/kanju web-react/dist tvbox-sources.json start.sh stop.sh status.sh)
+    local needed=(dist/kanju web-react/dist start.sh stop.sh status.sh)
     for f in "${needed[@]}"; do
         if [ ! -e "$f" ]; then
             echo ">>> 缺少部署文件: $f，请先执行 ./build.sh build"
@@ -56,8 +56,7 @@ do_deploy() {
     $SCP_CMD dist/kanju "${SSH_HOST}:${REMOTE_DIR}/dist/" 2>/dev/null
     # 前端静态资源
     $SCP_CMD -r web-react/dist "${SSH_HOST}:${REMOTE_DIR}/web-react/" 2>/dev/null
-    # 站源种子 & 运维脚本
-    $SCP_CMD tvbox-sources.json "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null
+    # 运维脚本
     $SCP_CMD start.sh stop.sh status.sh "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null
     $SSH_CMD "chmod +x ${REMOTE_DIR}/dist/kanju ${REMOTE_DIR}/*.sh"
 
