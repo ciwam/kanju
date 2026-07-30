@@ -2,14 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon, DownloadIcon, CheckIcon } from "../components/icons";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon, CheckIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
-import {
-  subscribe,
-  downloadEpisode,
-  downloadEpisodes,
-} from "../utils/downloadManager";
-import { getAllDownloads } from "../utils/offlineDb";
+import { downloadEpisodes } from "../utils/downloadManager";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -40,8 +35,6 @@ export default function SubjectDetail() {
   const [pendingPlayerInit, setPendingPlayerInit] = useState(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [downloadedIds, setDownloadedIds] = useState(() => new Set());
-  const [progressMap, setProgressMap] = useState({});
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
@@ -103,25 +96,6 @@ export default function SubjectDetail() {
       }
       if (detailAbortRef.current) detailAbortRef.current.abort();
     };
-  }, []);
-
-  // 进入页面时拉取已离线下载的集数，并订阅下载进度
-  useEffect(() => {
-    getAllDownloads().then((list) => {
-      const s = new Set();
-      for (const d of list) if (d.status === "completed") s.add(d.id);
-      setDownloadedIds(s);
-    });
-  }, []);
-
-  useEffect(() => {
-    const unsub = subscribe((dlId, snap) => {
-      setProgressMap((prev) => ({ ...prev, [dlId]: snap }));
-      if (snap.status === "completed") {
-        setDownloadedIds((prev) => new Set(prev).add(dlId));
-      }
-    });
-    return unsub;
   }, []);
 
   async function loadSubject() {
@@ -583,22 +557,6 @@ export default function SubjectDetail() {
     return `${id}::${sourceName}::${channelName || ""}::${epTitle || ""}`;
   }
 
-  function handleDownload(sourceName, channelName, ep) {
-    const did = dlId(sourceName, channelName, ep.title);
-    if (downloadedIds.has(did) || (progressMap[did] && progressMap[did].status === "downloading")) {
-      return;
-    }
-    downloadEpisode({
-      id: did,
-      subjectId: id,
-      title: displayTitle,
-      episodeTitle: ep.title || "",
-      cover: coverSrc,
-      sourceName,
-      epUrl: ep.url,
-    });
-  }
-
   function collectSelectedEpisodes() {
     const list = [];
     for (const entry of sourceEntries) {
@@ -642,9 +600,6 @@ export default function SubjectDetail() {
 
   function renderEp(ep, ei, sourceName, channelName) {
     const did = dlId(sourceName, channelName, ep.title);
-    const prog = progressMap[did];
-    const done = downloadedIds.has(did);
-    const downloading = prog && prog.status === "downloading";
     if (selectMode) {
       const sel = selectedIds.has(did);
       return (
@@ -658,38 +613,17 @@ export default function SubjectDetail() {
         </button>
       );
     }
-    const pct =
-      downloading && prog.totalSegments
-        ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
-        : 0;
     return (
-      <div key={ei} className="ep-wrap">
-        <button
-          className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
-          onClick={() => {
-            setShowPlayer(true);
-            loadPlayer(ep);
-          }}
-        >
-          {ep.title || `第${ei + 1}集`}
-        </button>
-        <button
-          className={`ep-dl ${done ? "done" : ""} ${downloading ? "loading" : ""}`}
-          title={done ? "已离线下载（点击去离线观看）" : downloading ? `下载中 ${pct}%` : "离线下载"}
-          onClick={() => {
-            if (done) navigate("/downloads");
-            else if (!downloading) handleDownload(sourceName, channelName, ep);
-          }}
-        >
-          {done ? (
-            <CheckIcon size={16} />
-          ) : downloading ? (
-            <span className="ep-dl-pct">{pct}%</span>
-          ) : (
-            <DownloadIcon size={16} />
-          )}
-        </button>
-      </div>
+      <button
+        key={ei}
+        className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
+        onClick={() => {
+          setShowPlayer(true);
+          loadPlayer(ep);
+        }}
+      >
+        {ep.title || `第${ei + 1}集`}
+      </button>
     );
   }
 
