@@ -17,6 +17,23 @@ func envOr(key, def string) string {
 	return def
 }
 
+// resolveDBPath returns the database file path.
+// If dbPath is explicitly provided (via KANJU_DB) it is used as-is (absolute or
+// relative to the current working directory). Otherwise the database lives in a
+// data/ subdirectory next to the executable, so a deployment is self-contained
+// and the database travels with the binary.
+func resolveDBPath(dbPath string) string {
+	if dbPath != "" {
+		return dbPath
+	}
+	if exe, err := os.Executable(); err == nil {
+		if dir := filepath.Dir(exe); dir != "" {
+			return filepath.Join(dir, "data", "kanju.db")
+		}
+	}
+	return DefaultDBPath
+}
+
 // ---- proxy (SSRF-safe) ----
 
 func (s *Server) handleProxyPage(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +189,7 @@ func (s *Server) routes() *http.ServeMux {
 
 func main() {
 	port := envOr("PORT", DefaultPort)
-	dbPath := envOr("KANJU_DB", DefaultDBPath)
+	dbPath := resolveDBPath(envOr("KANJU_DB", ""))
 	staticDir := envOr("STATIC_DIR", DefaultStatic)
 
 	s := &Server{
