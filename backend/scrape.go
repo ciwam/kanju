@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/antchfx/htmlquery"
@@ -67,10 +68,20 @@ func isURLSafeForFetch(rawURL string) bool {
 	return true
 }
 
-func fetchPage(rawURL, ua, cs string) (string, error) {
+// fetchPage fetches a page and returns its body as a string.
+// When silent is true (e.g. proxy image/page requests that fire for every
+// cover/poster on screen) no timing logs are emitted, to avoid flooding the
+// dev log. Network timing is always captured and logged when debug is on and
+// silent is false — this is the core signal for diagnosing slow play-source
+// searches.
+func fetchPage(rawURL, ua, cs string, silent bool) (string, error) {
 	if !isURLSafeForFetch(rawURL) {
 		return "", fmt.Errorf("URL blocked by security policy: %s", rawURL)
 	}
+	if debugEnabled() && !silent {
+		logInfo("fetch → %s", rawURL)
+	}
+	start := time.Now()
 	client := &http.Client{Timeout: fetchReadTimeout}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -79,12 +90,21 @@ func fetchPage(rawURL, ua, cs string) (string, error) {
 	req.Header.Set("User-Agent", uaOrDefault(ua))
 	resp, err := client.Do(req)
 	if err != nil {
+		if debugEnabled() && !silent {
+			logInfo("fetch ✗ %s dur=%s err=%v", rawURL, time.Since(start), err)
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
+		if debugEnabled() && !silent {
+			logInfo("fetch ✗ %s dur=%s readErr=%v", rawURL, time.Since(start), err)
+		}
 		return "", err
+	}
+	if debugEnabled() && !silent {
+		logInfo("fetch ✓ %s dur=%s status=%d bytes=%d", rawURL, time.Since(start), resp.StatusCode, len(raw))
 	}
 	if cs == "" || cs == "utf-8" || cs == "UTF-8" {
 		return string(raw), nil
@@ -213,7 +233,7 @@ func (s *Server) searchViaHtml(source *SiteSource, keyword string) (map[string]a
 	if cs == "" {
 		cs = "utf-8"
 	}
-	htmlText, err := fetchPage(u, source.UserAgent, cs)
+	htmlText, err := fetchPage(u, source.UserAgent, cs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +277,7 @@ func (s *Server) searchViaJsonApi(source *SiteSource, keyword string) (map[strin
 	if cs == "" {
 		cs = "utf-8"
 	}
-	text, err := fetchPage(u, source.UserAgent, cs)
+	text, err := fetchPage(u, source.UserAgent, cs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +324,7 @@ func (s *Server) getDetailViaHtml(source *SiteSource, detailURL string) (map[str
 	if cs == "" {
 		cs = "utf-8"
 	}
-	htmlText, err := fetchPage(detailURL, source.UserAgent, cs)
+	htmlText, err := fetchPage(detailURL, source.UserAgent, cs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +410,7 @@ func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[stri
 	if cs == "" {
 		cs = "utf-8"
 	}
-	text, err := fetchPage(u, source.UserAgent, cs)
+	text, err := fetchPage(u, source.UserAgent, cs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +489,7 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
 		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
 	}
-	htmlText, err := fetchPage(playURL, desktopUA, "utf-8")
+	htmlText, err := fetchPage(playURL, desktopUA, "utf-8", false)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { logInfo, logError } from "../utils/logger";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -110,7 +111,7 @@ export default function Player() {
                     });
 
                     hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-                      console.log("[HLS] Level switched:", data.level, data.auto);
+                      logInfo("[HLS] Level switched:", data.level, data.auto);
                     });
 
                     setupHlsErrorRecovery(hls, player);
@@ -124,7 +125,7 @@ export default function Player() {
                 dpRef.current.video.currentTime = startPos;
               }
             })
-            .catch((e) => console.error("Failed to load hls.js:", e));
+            .catch((e) => logError("Failed to load hls.js:", e));
           return;
         }
         dpRef.current = new DPlayer({
@@ -137,7 +138,7 @@ export default function Player() {
           dpRef.current.video.currentTime = startPos;
         }
       })
-      .catch((e) => console.error("Failed to load DPlayer:", e));
+      .catch((e) => logError("Failed to load DPlayer:", e));
   }
 
   function setupEvents() {
@@ -166,7 +167,7 @@ export default function Player() {
           duration: Math.floor(dpRef.current.video.duration || 0),
         })
       )
-      .catch((e) => console.error("Failed to save progress:", e));
+      .catch((e) => logError("Failed to save progress:", e));
   }
 
   useEffect(() => {

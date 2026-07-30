@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { VideoIcon } from "../components/icons";
+import { logInfo, logError, now, fmtDur } from "../utils/logger";
 
 export default function Search() {
   const [searchParams] = useSearchParams();
@@ -24,7 +25,8 @@ export default function Search() {
 
     setLoading(true);
     setSearched(true);
-    console.log("[Search] 搜索影片名:", clean);
+    const t0 = now();
+    logInfo("[Search] 搜索影片名:", clean);
     try {
       const data = await api.search(clean);
       if (data.isSuccess && data.data) {
@@ -32,15 +34,16 @@ export default function Search() {
       } else {
         setResults([]);
       }
+      logInfo(`[Search] 搜索完成 keyword=${clean} results=${data?.data?.length ?? 0} dur=${fmtDur(now() - t0)}`);
     } catch (e) {
-      console.error("Search failed:", e);
+      logError(`[Search] 搜索失败 keyword=${clean} dur=${fmtDur(now() - t0)}`, e);
       setResults([]);
     }
     setLoading(false);
   }
 
   function openDetail(item) {
-    console.log("[Search] 点击影片:", item.title, "source=", item.sourceName, "url=", item.url);
+    logInfo("[Search] 点击影片:", item.title, "source=", item.sourceName, "url=", item.url);
     navigate(
       `/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || "")}`
     );

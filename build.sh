@@ -119,12 +119,18 @@ build_all() {
 
 run_dev() {
     log_info "======== 启动 Kanju (development) ========"
+    # 开发模式：开启全量链路日志。
+    #   KANJU_DEBUG=1       → 后端（Go）打印全链路计时日志
+    #   VITE_KANJU_DEBUG=1  → 前端（React）打印全链路计时日志（构建期内联）
+    # release 构建（build/deploy/start.sh）不设置这两个变量，因此不打印任何日志。
+    export KANJU_DEBUG=1
+    export VITE_KANJU_DEBUG=1
     # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
     clean
     build_frontend || return 1
     build_backend dist/kanju || return 1
     export STATIC_DIR="web-react/dist"
-    log_info "======== 启动应用 → http://localhost:28088 ========"
+    log_info "======== 启动应用 → http://localhost:28088 (DEBUG 日志已开启) ========"
     exec ./dist/kanju
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func dataArray(m map[string]any) []map[string]any {
@@ -46,6 +47,17 @@ func isSuccessWithData(resp map[string]any) bool {
 	return len(arr) > 0
 }
 
+func channelCount(resp map[string]any) int {
+	if resp == nil {
+		return 0
+	}
+	ch, ok := resp["channels"].([]any)
+	if !ok {
+		return 0
+	}
+	return len(ch)
+}
+
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	m, err := readJSONMap(r)
 	if err != nil {
@@ -70,20 +82,24 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	if sourceName == "" {
 		all := []map[string]any{}
+		t0 := time.Now()
+		logInfo("search: looping all %d sources for keyword=%q", len(sources), keyword)
 		for _, source := range sources {
+			st := time.Now()
 			res, e := s.search(source, keyword)
+			dur := time.Since(st)
 			if e != nil {
-				logWarn("source search failed: %s: %v", source.Name, e)
+				logWarn("search source=%q FAILED dur=%s err=%v", source.Name, dur, e)
 				continue
 			}
 			cnt := len(dataArray(res))
-			logInfo("search source=%q results=%d", source.Name, cnt)
+			logInfo("search source=%q done dur=%s results=%d", source.Name, dur, cnt)
 			for _, item := range dataArray(res) {
 				item["sourceName"] = source.Name
 				all = append(all, item)
 			}
 		}
-		logInfo("search done: keyword=%q totalResults=%d", keyword, len(all))
+		logInfo("search done: keyword=%q totalResults=%d dur=%s", keyword, len(all), time.Since(t0))
 		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": all, "activeSourceCount": len(sources)})
 		return
 	}
@@ -111,20 +127,28 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	detailURL := getStr(m, "url")
 	sourceName := getStrDefault(m, "sourceName", "")
 	title := getStr(m, "title")
-	logInfo("detail: url=%s sourceName=%q title=%q", detailURL, sourceName, title)
+	t0 := time.Now()
+	logInfo("detail: start url=%s sourceName=%q title=%q", detailURL, sourceName, title)
 	sources, err := s.getActiveSiteSources()
 	if err != nil {
 		writeJSON(w, 200, fail("获取站源失败"))
 		return
 	}
+	logInfo("detail: activeSources=%d prepareDur=%s", len(sources), time.Since(t0))
+
 	if sourceName != "" {
 		for _, source := range sources {
 			if source.Name == sourceName {
+				st := time.Now()
 				res, e := s.getDetail(source, detailURL)
+				dur := time.Since(st)
 				if e != nil {
+					logWarn("detail source=%q FAILED dur=%s err=%v", source.Name, dur, e)
 					writeJSON(w, 200, fail("获取详情失败: "+e.Error()))
 					return
 				}
+				cnt := channelCount(res)
+				logInfo("detail source=%q done dur=%s channels=%d", source.Name, dur, cnt)
 				if isSuccessWithData(res) {
 					if ch, ok := res["channels"].([]any); ok {
 						for _, c := range ch {
@@ -145,17 +169,21 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	intro := ""
 	anySuccess := false
 	for _, source := range sources {
+		st := time.Now()
 		res, e := s.getDetail(source, detailURL)
+		dur := time.Since(st)
 		if e != nil {
-			logWarn("source detail failed: %s: %v", source.Name, e)
+			logWarn("detail source=%q FAILED dur=%s err=%v", source.Name, dur, e)
 			continue
 		}
+		cnt := 0
 		if isSuccessWithData(res) {
 			if ch, ok := res["channels"].([]any); ok {
 				for _, c := range ch {
 					if cm, ok := c.(map[string]any); ok {
 						cm["_sourceName"] = source.Name
 						allChannels = append(allChannels, cm)
+						cnt++
 					}
 				}
 			}
@@ -171,6 +199,9 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else if title != "" && source.SourceType == "json_api" {
+			// Fallback: this source had no direct detail match, try searching by
+			// title and fetching the first result's detail.
+			sst := time.Now()
 			sres, se := s.search(source, title)
 			if se == nil {
 				if arr := dataArray(sres); len(arr) > 0 {
@@ -182,6 +213,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 								if cm, ok := c.(map[string]any); ok {
 									cm["_sourceName"] = source.Name
 									allChannels = append(allChannels, cm)
+									cnt++
 								}
 							}
 						}
@@ -199,7 +231,9 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			logInfo("detail source=%q fallback(title→detail) dur=%s channels=%d", source.Name, time.Since(sst), cnt)
 		}
+		logInfo("detail source=%q done dur=%s channels=%d", source.Name, dur, cnt)
 	}
 	merged := map[string]any{"isSuccess": anySuccess, "channels": allChannels}
 	if cover != "" {
@@ -208,7 +242,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	if intro != "" {
 		merged["intro"] = intro
 	}
-	logInfo("detail done: channels=%d hasCover=%v hasIntro=%v", len(allChannels), cover != "", intro != "")
+	logInfo("detail done: channels=%d dur=%s", len(allChannels), time.Since(t0))
 	writeJSON(w, 200, merged)
 }
 
@@ -218,12 +252,16 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
 	}
-	res, e := s.getPlayUrl(getStr(m, "url"))
+	playURL := getStr(m, "url")
+	t0 := time.Now()
+	logInfo("play: start url=%s", playURL)
+	res, e := s.getPlayUrl(playURL)
 	if e != nil {
-		logWarn("play failed: url=%s: %v", getStr(m, "url"), e)
+		logWarn("play FAILED url=%s dur=%s err=%v", playURL, time.Since(t0), e)
 		writeJSON(w, 200, fail("获取播放地址失败"))
 		return
 	}
+	logInfo("play done url=%s dur=%s type=%v", playURL, time.Since(t0), res["type"])
 	writeJSON(w, 200, res)
 }
 

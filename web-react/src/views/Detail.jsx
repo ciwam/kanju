@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
+import { logInfo, logWarn, logError, now, fmtDur } from "../utils/logger";
 
 export default function Detail() {
   const [searchParams] = useSearchParams();
@@ -34,16 +35,21 @@ export default function Detail() {
 
   async function loadDetail() {
     setLoading(true);
-    console.log("[Detail] 加载详情:", url, "source=", sourceParam, "title=", titleParam);
+    const t0 = now();
+    logInfo("[Detail] 加载详情(开始搜索播放源):", url, "source=", sourceParam, "title=", titleParam);
     try {
       const data = await api.getDetail(url, sourceParam, titleParam);
       if (data.isSuccess) {
         setDetail(data);
+        const chCount = data.channels?.length ?? 0;
+        logInfo(`[Detail] 详情加载完成 channels=${chCount} dur=${fmtDur(now() - t0)}`);
       } else {
         setError(data.errorMsg || "获取详情失败");
+        logWarn(`[Detail] 详情加载失败 dur=${fmtDur(now() - t0)} msg=${data.errorMsg || ""}`);
       }
     } catch {
       setError("网络错误，请稍后重试");
+      logError(`[Detail] 详情加载异常 dur=${fmtDur(now() - t0)}`);
     }
     setLoading(false);
   }
@@ -55,7 +61,7 @@ export default function Detail() {
         setIsFavorited(favRes.data.some((f) => f.detailUrl === url));
       }
     } catch (e) {
-      console.error("Failed to check favorite:", e);
+      logError("Failed to check favorite:", e);
     }
   }
 
@@ -63,18 +69,19 @@ export default function Detail() {
     setActiveEp(ep);
     setPlayerLoading(true);
     setPlayerUrl("");
-    console.log("[Play] 请求播放地址:", ep.url, "ep=", ep.title);
+    const t0 = now();
+    logInfo("[Play] 请求播放地址:", ep.url, "ep=", ep.title);
     try {
       const data = await api.getPlayUrl(ep.url);
       if (data.isSuccess) {
-        console.log("[Play] 播放地址解析:", data.url, "type=", data.type);
+        logInfo(`[Play] 播放地址解析: url=${data.url} type=${data.type} dur=${fmtDur(now() - t0)}`);
         setPlayerUrl(data.url);
       } else {
-        console.warn("[Play] 解析失败，回退到原始地址:", ep.url);
+        logWarn(`[Play] 解析失败，回退到原始地址: ${ep.url} dur=${fmtDur(now() - t0)}`);
         setPlayerUrl(ep.url);
       }
     } catch {
-      console.warn("[Play] 请求异常，回退到原始地址:", ep.url);
+      logWarn(`[Play] 请求异常，回退到原始地址: ${ep.url} dur=${fmtDur(now() - t0)}`);
       setPlayerUrl(ep.url);
     }
     setPlayerLoading(false);
@@ -106,7 +113,7 @@ export default function Detail() {
       }
       setIsFavorited(!isFavorited);
     } catch (e) {
-      console.error("Failed to toggle favorite:", e);
+      logError("Failed to toggle favorite:", e);
     }
   }
 

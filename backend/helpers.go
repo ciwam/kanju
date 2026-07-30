@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,8 +23,32 @@ type Server struct {
 	port      string
 }
 
-func logInfo(format string, args ...any) { log.Printf("[INFO] "+format, args...) }
-func logWarn(format string, args ...any) { log.Printf("[WARN] "+format, args...) }
+// debugMode gates all verbose logging. When false (release builds / no
+// KANJU_DEBUG env), no application logs are emitted at all. It is enabled by
+// `build.sh run` (development mode) via KANJU_DEBUG=1.
+var debugMode = false
+
+// initDebug reads KANJU_DEBUG from the environment to enable verbose logging.
+func initDebug() {
+	debugMode = os.Getenv("KANJU_DEBUG") != ""
+}
+
+// debugEnabled reports whether verbose logging is active.
+func debugEnabled() bool { return debugMode }
+
+func logInfo(format string, args ...any) {
+	if !debugMode {
+		return
+	}
+	log.Printf("[INFO] "+format, args...)
+}
+
+func logWarn(format string, args ...any) {
+	if !debugMode {
+		return
+	}
+	log.Printf("[WARN] "+format, args...)
+}
 
 // newUUID returns an RFC4122 v4 UUID string without external deps.
 func newUUID() string {

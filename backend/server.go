@@ -188,6 +188,11 @@ func (s *Server) routes() *http.ServeMux {
 }
 
 func main() {
+	// Enable verbose (full-chain) logging only when KANJU_DEBUG=1.
+	initDebug()
+	// Microsecond timestamps on every log line so slow-path analysis is precise.
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+
 	port := envOr("PORT", DefaultPort)
 	dbPath := resolveDBPath(envOr("KANJU_DB", ""))
 	staticDir := envOr("STATIC_DIR", DefaultStatic)
