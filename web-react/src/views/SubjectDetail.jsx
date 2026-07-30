@@ -1,383 +1,457 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from '../components/icons'
-import { createHlsConfig, setupHlsErrorRecovery, setupStallRecovery, optimizeVideoElement } from '../hlsConfig'
+import { useState, useEffect, useRef } from "react";
+import { useParams, useSearchParams, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
+import {
+  createHlsConfig,
+  setupHlsErrorRecovery,
+  setupStallRecovery,
+  optimizeVideoElement,
+} from "../hlsConfig";
 
 export default function SubjectDetail() {
-  const { id } = useParams()
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
 
-  const [data, setData] = useState(null)
-  const [detailData, setDetailData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [isFavorited, setIsFavorited] = useState(false)
-  const [coverSrc, setCoverSrc] = useState('')
-  const [searchLoading, setSearchLoading] = useState(false)
-  const [playerUrl, setPlayerUrl] = useState('')
-  const [playerLoading, setPlayerLoading] = useState(false)
-  const [isIframe, setIsIframe] = useState(false)
-  const [activeEp, setActiveEp] = useState(null)
-  const [showPlayer, setShowPlayer] = useState(false)
-  const [pendingPlayerInit, setPendingPlayerInit] = useState(null)
+  const [data, setData] = useState(null);
+  const [detailData, setDetailData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [isFavorited, setIsFavorited] = useState(false);
+  const [coverSrc, setCoverSrc] = useState("");
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [playerUrl, setPlayerUrl] = useState("");
+  const [playerLoading, setPlayerLoading] = useState(false);
+  const [isIframe, setIsIframe] = useState(false);
+  const [activeEp, setActiveEp] = useState(null);
+  const [showPlayer, setShowPlayer] = useState(false);
+  const [pendingPlayerInit, setPendingPlayerInit] = useState(null);
 
-  const cover = searchParams.get('cover') || ''
-  const pendingEpUrl = searchParams.get('epUrl') || ''
-  const detailDpRef = useRef(null)
-  const stallCleanupRef = useRef(null)
-  const fsCleanupRef = useRef(null)
-  const containerRef = useRef(null)
+  const cover = searchParams.get("cover") || "";
+  const pendingEpUrl = searchParams.get("epUrl") || "";
+  const detailDpRef = useRef(null);
+  const stallCleanupRef = useRef(null);
+  const fsCleanupRef = useRef(null);
+  const containerRef = useRef(null);
 
-  const firstEpisode = detailData?.channels?.[0]?.episodes?.[0]
-  const displayIntro = (data?.intro || detailData?.intro || '').replace(/&[a-z]+;/gi, '').trim()
-  const displayTitle = (data?.title || '').replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
+  const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
+  const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
+  const displayTitle = (data?.title || "")
+    .replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "")
+    .trim();
 
   useEffect(() => {
     if (!id) {
-      setError('参数错误')
-      setLoading(false)
-      return
+      setError("参数错误");
+      setLoading(false);
+      return;
     }
-    if (cover) setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(cover)}`)
-    loadSubject()
-  }, [id])
+    if (cover) setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(cover)}`);
+    loadSubject();
+  }, [id]);
 
   useEffect(() => {
-    if (!detailData?.channels?.length || !pendingEpUrl) return
+    if (!detailData?.channels?.length || !pendingEpUrl) return;
     for (const ch of detailData.channels) {
-      const ep = ch.episodes?.find(e => e.url === pendingEpUrl)
+      const ep = ch.episodes?.find((e) => e.url === pendingEpUrl);
       if (ep) {
-        setShowPlayer(true)
-        loadPlayer(ep)
-        return
+        setShowPlayer(true);
+        loadPlayer(ep);
+        return;
       }
     }
-  }, [detailData, pendingEpUrl])
+  }, [detailData, pendingEpUrl]);
 
   async function loadSubject() {
-    setLoading(true)
-    console.log('[Detail] loadSubject id=', id, 'cover=', cover)
+    setLoading(true);
+    console.log("[Detail] loadSubject id=", id, "cover=", cover);
     try {
-      const res = await api.getDoubanSubject(id, cover)
-      console.log('[Detail] getDoubanSubject response:', res)
+      const res = await api.getDoubanSubject(id, cover);
+      console.log("[Detail] getDoubanSubject response:", res);
       if (res.isSuccess && res.data) {
-        console.log('[Detail] subject title=', res.data.title, 'url=', res.data.url)
-        setData(res.data)
+        console.log("[Detail] subject title=", res.data.title, "url=", res.data.url);
+        setData(res.data);
         if (res.data.cover && !cover) {
-          setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(res.data.cover)}`)
+          setCoverSrc(`/api/proxy/image?url=${encodeURIComponent(res.data.cover)}`);
         }
-        setLoading(false)
-        checkFavorite(res.data.url)
-        searchSources(res.data.title)
+        setLoading(false);
+        checkFavorite(res.data.url);
+        searchSources(res.data.title);
       } else {
-        console.warn('[Detail] getDoubanSubject failed:', res.errorMsg)
-        setError(res.errorMsg || '获取详情失败')
-        setLoading(false)
-        return
+        console.warn("[Detail] getDoubanSubject failed:", res.errorMsg);
+        setError(res.errorMsg || "获取详情失败");
+        setLoading(false);
+        return;
       }
     } catch (e) {
-      console.error('[Detail] getDoubanSubject error:', e)
-      setError('网络错误')
-      setLoading(false)
-      return
+      console.error("[Detail] getDoubanSubject error:", e);
+      setError("网络错误");
+      setLoading(false);
+      return;
     }
   }
 
   async function checkFavorite(detailUrl) {
-    console.log('[Detail] checkFavorite detailUrl=', detailUrl)
+    console.log("[Detail] checkFavorite detailUrl=", detailUrl);
     try {
-      const favRes = await api.getFavorites()
-      console.log('[Detail] getFavorites response:', favRes)
+      const favRes = await api.getFavorites();
+      console.log("[Detail] getFavorites response:", favRes);
       if (favRes.isSuccess && favRes.data) {
-        const matched = favRes.data.some(f => f.detailUrl === detailUrl)
-        console.log('[Detail] isFavorited=', matched)
-        setIsFavorited(matched)
+        const matched = favRes.data.some((f) => f.detailUrl === detailUrl);
+        console.log("[Detail] isFavorited=", matched);
+        setIsFavorited(matched);
       }
     } catch (e) {
-      console.error('[Detail] checkFavorite error:', e)
+      console.error("[Detail] checkFavorite error:", e);
     }
   }
 
   async function searchSources(title) {
-    if (!title) return
-    const cleanTitle = title.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
-    const cjkTitle = cleanTitle.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || cleanTitle
-    console.log('[Detail] searchSources raw title=', JSON.stringify(title), 'cleanTitle=', JSON.stringify(cleanTitle), 'cjkTitle=', JSON.stringify(cjkTitle))
+    if (!title) return;
+    const cleanTitle = title.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
+    const cjkTitle = cleanTitle.match(/^[\u4e00-\u9fff\u3400-\u4dbf·]+/)?.[0]?.trim() || cleanTitle;
+    console.log(
+      "[Detail] searchSources raw title=",
+      JSON.stringify(title),
+      "cleanTitle=",
+      JSON.stringify(cleanTitle),
+      "cjkTitle=",
+      JSON.stringify(cjkTitle)
+    );
 
-    setSearchLoading(true)
+    setSearchLoading(true);
     try {
-      console.log('[Detail] api.search cjkTitle=', cjkTitle)
-      let res = await api.search(cjkTitle)
-      console.log('[Detail] search cjkTitle result:', res)
+      console.log("[Detail] api.search cjkTitle=", cjkTitle);
+      let res = await api.search(cjkTitle);
+      console.log("[Detail] search cjkTitle result:", res);
       if (!res.isSuccess || !res.data?.length) {
         if (cjkTitle !== cleanTitle) {
-          console.log('[Detail] cjkTitle no results, retry with cleanTitle=', cleanTitle)
-          res = await api.search(cleanTitle)
-          console.log('[Detail] search cleanTitle result:', res)
+          console.log("[Detail] cjkTitle no results, retry with cleanTitle=", cleanTitle);
+          res = await api.search(cleanTitle);
+          console.log("[Detail] search cleanTitle result:", res);
         }
       }
       if (res.isSuccess && res.data?.length) {
-        console.log('[Detail] search found', res.data.length, 'results from sources:', [...new Set(res.data.map(r => r.sourceName))])
-        const allChannels = []
-        let cover = ''
-        let intro = ''
+        console.log("[Detail] search found", res.data.length, "results from sources:", [
+          ...new Set(res.data.map((r) => r.sourceName)),
+        ]);
+        const allChannels = [];
+        let cover = "";
+        let intro = "";
         for (const item of res.data) {
           try {
-            console.log('[Detail] api.getDetail url=', item.url, 'sourceName=', item.sourceName, 'title=', cleanTitle)
-            const detailRes = await api.getDetail(item.url, item.sourceName || '', cleanTitle)
-            console.log('[Detail] getDetail response for', item.sourceName, ':', detailRes)
+            console.log(
+              "[Detail] api.getDetail url=",
+              item.url,
+              "sourceName=",
+              item.sourceName,
+              "title=",
+              cleanTitle
+            );
+            const detailRes = await api.getDetail(item.url, item.sourceName || "", cleanTitle);
+            console.log("[Detail] getDetail response for", item.sourceName, ":", detailRes);
             if (detailRes.isSuccess && detailRes.channels?.length) {
               for (const ch of detailRes.channels) {
-                ch._sourceName = ch._sourceName || item.sourceName
-                allChannels.push(ch)
+                ch._sourceName = ch._sourceName || item.sourceName;
+                allChannels.push(ch);
               }
-              if (!cover && detailRes.cover) cover = detailRes.cover
-              if (!intro && detailRes.intro) intro = detailRes.intro
+              if (!cover && detailRes.cover) cover = detailRes.cover;
+              if (!intro && detailRes.intro) intro = detailRes.intro;
             }
           } catch (e) {
-            console.warn('[Detail] getDetail failed for', item.sourceName, e)
+            console.warn("[Detail] getDetail failed for", item.sourceName, e);
           }
         }
         if (allChannels.length) {
-          console.log('[Detail] total channels from all sources:', allChannels.length)
-          setDetailData({ isSuccess: true, channels: allChannels, cover, intro })
+          console.log("[Detail] total channels from all sources:", allChannels.length);
+          setDetailData({ isSuccess: true, channels: allChannels, cover, intro });
         } else {
-          console.warn('[Detail] all getDetail returned no channels')
+          console.warn("[Detail] all getDetail returned no channels");
         }
       } else {
-        console.warn('[Detail] search returned no results')
+        console.warn("[Detail] search returned no results");
       }
     } catch (e) {
-      console.error('[Detail] searchSources error:', e)
+      console.error("[Detail] searchSources error:", e);
     }
-    setSearchLoading(false)
+    setSearchLoading(false);
   }
 
   async function loadPlayer(ep) {
-    console.log('[Player] ========== loadPlayer START ==========')
-    console.log('[Player] episode title=', ep.title)
-    console.log('[Player] episode url=', ep.url)
-    setActiveEp(ep)
-    setPlayerLoading(true)
-    setPlayerUrl('')
+    console.log("[Player] ========== loadPlayer START ==========");
+    console.log("[Player] episode title=", ep.title);
+    console.log("[Player] episode url=", ep.url);
+    setActiveEp(ep);
+    setPlayerLoading(true);
+    setPlayerUrl("");
     try {
-      console.log('[Player] calling api.getPlayUrl...')
-      const res = await api.getPlayUrl(ep.url)
-      console.log('[Player] getPlayUrl response: isSuccess=', res.isSuccess, 'url=', res.url, 'type=', res.type)
+      console.log("[Player] calling api.getPlayUrl...");
+      const res = await api.getPlayUrl(ep.url);
+      console.log(
+        "[Player] getPlayUrl response: isSuccess=",
+        res.isSuccess,
+        "url=",
+        res.url,
+        "type=",
+        res.type
+      );
       if (res.isSuccess) {
-        setPlayerUrl(res.url)
-        setIsIframe(res.type === 'iframe')
-        console.log('[Player] isIframe=', res.type === 'iframe')
-        if (res.type !== 'iframe') {
-          console.log('[Player] non-iframe, setting pendingPlayerInit with url=', res.url, 'type=', res.type)
-          setPlayerLoading(false)
-          setPendingPlayerInit({ url: res.url, type: res.type })
-          return
+        setPlayerUrl(res.url);
+        setIsIframe(res.type === "iframe");
+        console.log("[Player] isIframe=", res.type === "iframe");
+        if (res.type !== "iframe") {
+          console.log(
+            "[Player] non-iframe, setting pendingPlayerInit with url=",
+            res.url,
+            "type=",
+            res.type
+          );
+          setPlayerLoading(false);
+          setPendingPlayerInit({ url: res.url, type: res.type });
+          return;
         } else {
-          console.log('[Player] iframe type, playerUrl=', res.url)
-          console.log('[Player] iframe proxy URL=', `/api/proxy/page?url=${encodeURIComponent(res.url)}`)
+          console.log("[Player] iframe type, playerUrl=", res.url);
+          console.log(
+            "[Player] iframe proxy URL=",
+            `/api/proxy/page?url=${encodeURIComponent(res.url)}`
+          );
         }
       } else {
-        console.warn('[Detail] getPlayUrl failed, fallback to ep.url as iframe')
-        setPlayerUrl(ep.url)
-        setIsIframe(true)
+        console.warn("[Detail] getPlayUrl failed, fallback to ep.url as iframe");
+        setPlayerUrl(ep.url);
+        setIsIframe(true);
       }
     } catch (e) {
-      console.error('[Player] loadPlayer error:', e.message, e)
-      setPlayerUrl(ep.url)
-      setIsIframe(true)
+      console.error("[Player] loadPlayer error:", e.message, e);
+      setPlayerUrl(ep.url);
+      setIsIframe(true);
     }
-    setPlayerLoading(false)
-    console.log('[Player] ========== loadPlayer END ==========')
+    setPlayerLoading(false);
+    console.log("[Player] ========== loadPlayer END ==========");
 
-    api.saveHistory({
-      title: data?.title || '',
-      cover: data?.cover || coverSrc || '',
-      sourceName: '',
-      sourceUrl: data?.url || '',
-      episodeTitle: ep.title || '',
-      playUrl: ep.url,
-      position: 0,
-      duration: 0
-    }).then(() => console.log('[Player] saveHistory success')).catch((e) => console.error('[Player] saveHistory error:', e))
+    api
+      .saveHistory({
+        title: data?.title || "",
+        cover: data?.cover || coverSrc || "",
+        sourceName: "",
+        sourceUrl: data?.url || "",
+        episodeTitle: ep.title || "",
+        playUrl: ep.url,
+        position: 0,
+        duration: 0,
+      })
+      .then(() => console.log("[Player] saveHistory success"))
+      .catch((e) => console.error("[Player] saveHistory error:", e));
   }
 
   function setupFullscreenEvents(dp) {
-    if (!dp || !containerRef.current) return
-    const playerEl = containerRef.current.closest('.detail-player')
-    if (!playerEl) return
+    if (!dp || !containerRef.current) return;
+    const playerEl = containerRef.current.closest(".detail-player");
+    if (!playerEl) return;
 
     const enterFullscreen = () => {
-      playerEl.style.overflow = 'visible'
-      playerEl.style.borderRadius = '0'
-      playerEl.style.zIndex = '9999'
-    }
+      playerEl.style.overflow = "visible";
+      playerEl.style.borderRadius = "0";
+      playerEl.style.zIndex = "9999";
+    };
     const exitFullscreen = () => {
-      playerEl.style.overflow = ''
-      playerEl.style.borderRadius = ''
-      playerEl.style.zIndex = ''
-    }
+      playerEl.style.overflow = "";
+      playerEl.style.borderRadius = "";
+      playerEl.style.zIndex = "";
+    };
 
     // DPlayer events (DPlayer emits 'fullscreen' and 'fullscreen_cancel')
-    dp.on('fullscreen', enterFullscreen)
-    dp.on('fullscreen_cancel', exitFullscreen)
+    dp.on("fullscreen", enterFullscreen);
+    dp.on("fullscreen_cancel", exitFullscreen);
 
     // Also listen on document for Escape key or other browser fullscreen exits
     const onFsChange = () => {
       if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        exitFullscreen()
+        exitFullscreen();
       }
-    }
-    document.addEventListener('fullscreenchange', onFsChange)
-    document.addEventListener('webkitfullscreenchange', onFsChange)
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
 
     // Store cleanup ref
-    const prevCleanup = fsCleanupRef.current
+    const prevCleanup = fsCleanupRef.current;
     fsCleanupRef.current = () => {
-      document.removeEventListener('fullscreenchange', onFsChange)
-      document.removeEventListener('webkitfullscreenchange', onFsChange)
-      exitFullscreen()
-      if (prevCleanup) prevCleanup()
-    }
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+      exitFullscreen();
+      if (prevCleanup) prevCleanup();
+    };
   }
 
   function initDetailPlayer(url, type) {
-    console.log('[Player] ========== initDetailPlayer START ==========')
-    console.log('[Player] url=', url, 'type=', type)
-    const container = containerRef.current
-    console.log('[Player] container=', container)
+    console.log("[Player] ========== initDetailPlayer START ==========");
+    console.log("[Player] url=", url, "type=", type);
+    const container = containerRef.current;
+    console.log("[Player] container=", container);
     if (!container) {
-      console.error('[Player] containerRef.current is NULL, aborting')
-      return
+      console.error("[Player] containerRef.current is NULL, aborting");
+      return;
     }
     if (detailDpRef.current) {
-      console.log('[Player] destroying previous DPlayer instance')
-      detailDpRef.current.destroy()
-      detailDpRef.current = null
+      console.log("[Player] destroying previous DPlayer instance");
+      detailDpRef.current.destroy();
+      detailDpRef.current = null;
     }
     if (fsCleanupRef.current) {
-      console.log('[Player] cleaning up previous fullscreen events')
-      fsCleanupRef.current()
-      fsCleanupRef.current = null
+      console.log("[Player] cleaning up previous fullscreen events");
+      fsCleanupRef.current();
+      fsCleanupRef.current = null;
     }
     if (stallCleanupRef.current) {
-      console.log('[Player] cleaning up previous stall recovery')
-      stallCleanupRef.current()
-      stallCleanupRef.current = null
+      console.log("[Player] cleaning up previous stall recovery");
+      stallCleanupRef.current();
+      stallCleanupRef.current = null;
     }
-    container.replaceChildren()
-    console.log('[Player] container cleared, importing DPlayer...')
+    container.replaceChildren();
+    console.log("[Player] container cleared, importing DPlayer...");
 
-    import('dplayer').then(({ default: DPlayer }) => {
-      console.log('[Player] DPlayer loaded successfully')
-      if (type === 'm3u8' || url.includes('.m3u8')) {
-        console.log('[Player] HLS stream detected, importing hls.js...')
-        import('hls.js').then(({ default: Hls }) => {
-          console.log('[Player] hls.js loaded, creating HLS instance...')
-          const hlsConfig = createHlsConfig()
-          console.log('[Player] HLS config:', JSON.stringify(hlsConfig))
-          const hls = new Hls(hlsConfig)
-          console.log('[Player] HLS instance created, attaching to DPlayer...')
+    import("dplayer")
+      .then(({ default: DPlayer }) => {
+        console.log("[Player] DPlayer loaded successfully");
+        if (type === "m3u8" || url.includes(".m3u8")) {
+          console.log("[Player] HLS stream detected, importing hls.js...");
+          import("hls.js")
+            .then(({ default: Hls }) => {
+              console.log("[Player] hls.js loaded, creating HLS instance...");
+              const hlsConfig = createHlsConfig();
+              console.log("[Player] HLS config:", JSON.stringify(hlsConfig));
+              const hls = new Hls(hlsConfig);
+              console.log("[Player] HLS instance created, attaching to DPlayer...");
 
-          detailDpRef.current = new DPlayer({
-            container,
-            video: { url, type: 'customHls' },
-            customType: {
-              customHls: function(video, player) {
-                console.log('[Player] customHls callback fired, video.src=', video.src)
-                optimizeVideoElement(video)
-                console.log('[Player] calling hls.loadSource...')
-                hls.loadSource(video.src)
-                console.log('[Player] calling hls.attachMedia...')
-                hls.attachMedia(video)
-                console.log('[Player] HLS attached, waiting for events...')
+              detailDpRef.current = new DPlayer({
+                container,
+                video: { url, type: "customHls" },
+                customType: {
+                  customHls: function (video, player) {
+                    console.log("[Player] customHls callback fired, video.src=", video.src);
+                    optimizeVideoElement(video);
+                    console.log("[Player] calling hls.loadSource...");
+                    hls.loadSource(video.src);
+                    console.log("[Player] calling hls.attachMedia...");
+                    hls.attachMedia(video);
+                    console.log("[Player] HLS attached, waiting for events...");
 
-                hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
-                  console.log('[Player] MANIFEST_PARSED, levels=', data.levels?.length)
-                  video.play().then(() => {
-                    console.log('[Player] video.play() succeeded')
-                  }).catch(e => {
-                    console.warn('[Player] video.play() failed:', e.message)
-                  })
-                })
+                    hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+                      console.log("[Player] MANIFEST_PARSED, levels=", data.levels?.length);
+                      video
+                        .play()
+                        .then(() => {
+                          console.log("[Player] video.play() succeeded");
+                        })
+                        .catch((e) => {
+                          console.warn("[Player] video.play() failed:", e.message);
+                        });
+                    });
 
-                hls.on(Hls.Events.ERROR, (event, data) => {
-                  console.error('[Player] HLS ERROR:', data.type, data.details, data.fatal, data)
-                })
+                    hls.on(Hls.Events.ERROR, (event, data) => {
+                      console.error(
+                        "[Player] HLS ERROR:",
+                        data.type,
+                        data.details,
+                        data.fatal,
+                        data
+                      );
+                    });
 
-                hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
-                  console.log('[Player] FRAG_LOADED frag=', data.frag?.sn, 'size=', data.frag?.stats?.total)
-                })
+                    hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
+                      console.log(
+                        "[Player] FRAG_LOADED frag=",
+                        data.frag?.sn,
+                        "size=",
+                        data.frag?.stats?.total
+                      );
+                    });
 
-                hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                  if (video.buffered.length > 0) {
-                    const end = video.buffered.end(video.buffered.length - 1)
-                    const current = video.currentTime
-                    if (end - current > 15) {
-                      try { video.buffered.start(0) } catch {}
-                    }
-                  }
-                })
+                    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+                      if (video.buffered.length > 0) {
+                        const end = video.buffered.end(video.buffered.length - 1);
+                        const current = video.currentTime;
+                        if (end - current > 15) {
+                          try {
+                            video.buffered.start(0);
+                          } catch {}
+                        }
+                      }
+                    });
 
-                setupHlsErrorRecovery(hls, player)
-                stallCleanupRef.current = setupStallRecovery(video, hls)
-                console.log('[Player] HLS setup complete')
-              }
-            },
-            autoplay: true
-          })
-          setupFullscreenEvents(detailDpRef.current)
-          console.log('[Player] DPlayer instance created (HLS)')
-        }).catch(e => {
-          console.error('[Player] Failed to load hls.js:', e)
-        })
-        return
-      }
-      console.log('[Player] non-HLS, creating DPlayer with type=auto')
-      detailDpRef.current = new DPlayer({ container, video: { url, type: 'auto' }, autoplay: true })
-      setupFullscreenEvents(detailDpRef.current)
-      console.log('[Player] DPlayer instance created (auto)')
-    }).catch(e => {
-      console.error('[Player] Failed to load DPlayer:', e)
-    })
+                    setupHlsErrorRecovery(hls, player);
+                    stallCleanupRef.current = setupStallRecovery(video, hls);
+                    console.log("[Player] HLS setup complete");
+                  },
+                },
+                autoplay: true,
+              });
+              setupFullscreenEvents(detailDpRef.current);
+              console.log("[Player] DPlayer instance created (HLS)");
+            })
+            .catch((e) => {
+              console.error("[Player] Failed to load hls.js:", e);
+            });
+          return;
+        }
+        console.log("[Player] non-HLS, creating DPlayer with type=auto");
+        detailDpRef.current = new DPlayer({
+          container,
+          video: { url, type: "auto" },
+          autoplay: true,
+        });
+        setupFullscreenEvents(detailDpRef.current);
+        console.log("[Player] DPlayer instance created (auto)");
+      })
+      .catch((e) => {
+        console.error("[Player] Failed to load DPlayer:", e);
+      });
   }
 
   useEffect(() => {
     return () => {
-      if (fsCleanupRef.current) { fsCleanupRef.current(); fsCleanupRef.current = null }
-      if (stallCleanupRef.current) { stallCleanupRef.current(); stallCleanupRef.current = null }
-      if (detailDpRef.current) { detailDpRef.current.destroy(); detailDpRef.current = null }
-    }
-  }, [])
+      if (fsCleanupRef.current) {
+        fsCleanupRef.current();
+        fsCleanupRef.current = null;
+      }
+      if (stallCleanupRef.current) {
+        stallCleanupRef.current();
+        stallCleanupRef.current = null;
+      }
+      if (detailDpRef.current) {
+        detailDpRef.current.destroy();
+        detailDpRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (pendingPlayerInit && containerRef.current) {
-      console.log('[Player] useEffect: container ready, calling initDetailPlayer')
-      initDetailPlayer(pendingPlayerInit.url, pendingPlayerInit.type)
-      setPendingPlayerInit(null)
+      console.log("[Player] useEffect: container ready, calling initDetailPlayer");
+      initDetailPlayer(pendingPlayerInit.url, pendingPlayerInit.type);
+      setPendingPlayerInit(null);
     }
-  }, [pendingPlayerInit])
+  }, [pendingPlayerInit]);
 
   async function toggleFavorite() {
-    console.log('[Detail] toggleFavorite current isFavorited=', isFavorited)
+    console.log("[Detail] toggleFavorite current isFavorited=", isFavorited);
     try {
       if (isFavorited) {
-        await api.removeFavorite(data?.url || '')
-        console.log('[Detail] removeFavorite done')
+        await api.removeFavorite(data?.url || "");
+        console.log("[Detail] removeFavorite done");
       } else {
         await api.saveFavorite({
-          title: data?.title || '',
-          cover: data?.cover || '',
-          detailUrl: data?.url || '',
-          sourceName: ''
-        })
-        console.log('[Detail] saveFavorite done')
+          title: data?.title || "",
+          cover: data?.cover || "",
+          detailUrl: data?.url || "",
+          sourceName: "",
+        });
+        console.log("[Detail] saveFavorite done");
       }
-      setIsFavorited(!isFavorited)
+      setIsFavorited(!isFavorited);
     } catch (e) {
-      console.error('[Detail] toggleFavorite error:', e)
+      console.error("[Detail] toggleFavorite error:", e);
     }
   }
 
@@ -387,12 +461,12 @@ export default function SubjectDetail() {
         <div className="sk-layout">
           <div className="sk-player skeleton" />
           <div className="sk-info">
-            <div className="skeleton" style={{ width: '70%', height: 24, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: '50%', height: 14, marginBottom: 8 }} />
+            <div className="skeleton" style={{ width: "70%", height: 24, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: "50%", height: 14, marginBottom: 8 }} />
           </div>
         </div>
       </div>
-    )
+    );
   }
 
   if (error) {
@@ -400,21 +474,38 @@ export default function SubjectDetail() {
       <div className="page error-box">
         <ErrorIcon size={48} color="var(--text3)" strokeWidth={1.5} />
         <p>{error}</p>
-        <button className="back-btn" onClick={() => navigate(-1)}>返回</button>
+        <button className="back-btn" onClick={() => navigate(-1)}>
+          返回
+        </button>
       </div>
-    )
+    );
   }
 
-  console.log('[Player] RENDER: showPlayer=', showPlayer, 'playerLoading=', playerLoading, 'playerUrl=', playerUrl, 'isIframe=', isIframe)
+  console.log(
+    "[Player] RENDER: showPlayer=",
+    showPlayer,
+    "playerLoading=",
+    playerLoading,
+    "playerUrl=",
+    playerUrl,
+    "isIframe=",
+    isIframe
+  );
 
   return (
     <div className="page new-detail">
       <div className="detail-top">
         <div className="detail-player">
           {!showPlayer && firstEpisode ? (
-            <div className="player-poster" onClick={() => { setShowPlayer(true); loadPlayer(firstEpisode) }}>
+            <div
+              className="player-poster"
+              onClick={() => {
+                setShowPlayer(true);
+                loadPlayer(firstEpisode);
+              }}
+            >
               {coverSrc ? (
-                <img src={coverSrc} className="poster-img" alt={data?.title || ''} />
+                <img src={coverSrc} className="poster-img" alt={data?.title || ""} />
               ) : (
                 <div className="poster-placeholder">
                   <VideoIcon size={48} color="var(--text3)" strokeWidth={1.5} />
@@ -424,7 +515,7 @@ export default function SubjectDetail() {
                 <div className="play-btn-circle">
                   <PlayIcon size={24} />
                 </div>
-                <span className="play-hint">点击播放 {firstEpisode.title || '第1集'}</span>
+                <span className="play-hint">点击播放 {firstEpisode.title || "第1集"}</span>
               </div>
             </div>
           ) : playerLoading ? (
@@ -438,8 +529,8 @@ export default function SubjectDetail() {
               allowFullScreen
               allow="autoplay; fullscreen; picture-in-picture"
               title="视频播放器"
-              onLoad={() => console.log('[Player] iframe loaded OK, src=', playerUrl)}
-              onError={() => console.error('[Player] iframe load ERROR, src=', playerUrl)}
+              onLoad={() => console.log("[Player] iframe loaded OK, src=", playerUrl)}
+              onError={() => console.error("[Player] iframe load ERROR, src=", playerUrl)}
             />
           ) : (
             <div className="player-empty">
@@ -465,31 +556,35 @@ export default function SubjectDetail() {
             {data?.directors?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">导演</span>
-                <span className="meta-value">{data.directors.join(' / ')}</span>
+                <span className="meta-value">{data.directors.join(" / ")}</span>
               </div>
             )}
             {data?.actors?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">演员</span>
-                <span className="meta-value">{data.actors.slice(0, 6).join(' / ')}</span>
+                <span className="meta-value">{data.actors.slice(0, 6).join(" / ")}</span>
               </div>
             )}
             {data?.genres?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">类型</span>
                 <span className="meta-tags">
-                  {data.genres.map(g => <span key={g} className="tag">{g}</span>)}
+                  {data.genres.map((g) => (
+                    <span key={g} className="tag">
+                      {g}
+                    </span>
+                  ))}
                 </span>
               </div>
             )}
           </div>
           <div className="di-actions">
             <button
-              className={`action-btn ${isFavorited ? 'favorited' : 'primary'}`}
+              className={`action-btn ${isFavorited ? "favorited" : "primary"}`}
               onClick={toggleFavorite}
             >
               <HeartIcon size={16} filled />
-              {isFavorited ? '已收藏' : '收藏'}
+              {isFavorited ? "已收藏" : "收藏"}
             </button>
           </div>
           <div className="di-intro">
@@ -497,8 +592,8 @@ export default function SubjectDetail() {
               <p className="di-intro-text">{displayIntro}</p>
             ) : (
               <p className="di-intro-pending">
-                <span className="intro-sk-line" style={{ width: '90%' }} />
-                <span className="intro-sk-line" style={{ width: '75%' }} />
+                <span className="intro-sk-line" style={{ width: "90%" }} />
+                <span className="intro-sk-line" style={{ width: "75%" }} />
               </p>
             )}
           </div>
@@ -526,8 +621,11 @@ export default function SubjectDetail() {
                 {ch.episodes?.map((ep, ei) => (
                   <button
                     key={ei}
-                    className={`ep-btn ${activeEp && ep.url === activeEp.url ? 'active' : ''}`}
-                    onClick={() => { setShowPlayer(true); loadPlayer(ep) }}
+                    className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
+                    onClick={() => {
+                      setShowPlayer(true);
+                      loadPlayer(ep);
+                    }}
                   >
                     {ep.title || `第${ei + 1}集`}
                   </button>
@@ -539,12 +637,17 @@ export default function SubjectDetail() {
           <div className="ep-none">
             <VideoIcon size={40} color="var(--text3)" strokeWidth={1.5} />
             <p>未找到播放资源</p>
-            <button className="search-btn" onClick={() => {
-              navigate(`/search?q=${encodeURIComponent(displayTitle)}`)
-            }}>手动搜索</button>
+            <button
+              className="search-btn"
+              onClick={() => {
+                navigate(`/search?q=${encodeURIComponent(displayTitle)}`);
+              }}
+            >
+              手动搜索
+            </button>
           </div>
         )}
       </div>
     </div>
-  )
+  );
 }

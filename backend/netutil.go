@@ -1,0 +1,481 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+)
+
+var (
+	reYearStrip   = regexp.MustCompile(`\s*\(\d{4}\)$`)
+	reYearExtract = regexp.MustCompile(`.*\((\d{4})\)$`)
+	reDesc        = regexp.MustCompile(`<meta[^>]+name="description"[^>]+content="([^"]+)"`)
+	reWhitespace  = regexp.MustCompile(`\s+`)
+)
+
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[0])
+	}
+	if xri := r.Header.Get("X-Real-IP"); xri != "" {
+		return xri
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func isUrlReachable(rawURL string) bool {
+	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == 200 || resp.StatusCode == 301 || resp.StatusCode == 302
+}
+
+func fetchURLContent(rawURL string) (string, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func buildTestURL(baseURL, searchURL string) string {
+	if searchURL != "" {
+		t := strings.Replace(searchURL, "{search}", "test", 1)
+		if strings.HasPrefix(t, "http") {
+			return t
+		}
+		return baseURL + t
+	}
+	return baseURL
+}
+
+// ---- source update ----
+
+func (s *Server) handleCheckSourceUpdate(w http.ResponseWriter, r *http.Request) {
+	var baseURL string
+	if r.Method == http.MethodPost {
+		m, _ := readJSONMap(r)
+		baseURL = getStr(m, "baseUrl")
+	} else {
+		baseURL = r.URL.Query().Get("baseUrl")
+	}
+	if baseURL == "" {
+		s.handleCheckAllSourceUpdates(w, r)
+		return
+	}
+	source, err := s.getSiteSourceByBaseURL(baseURL)
+	if err != nil || source == nil {
+		writeJSON(w, 200, fail("站源不存在"))
+		return
+	}
+	result := map[string]any{
+		"isSuccess":     true,
+		"name":          source.Name,
+		"baseUrl":       source.BaseURL,
+		"backupBaseUrl": source.BackupBaseURL,
+	}
+	testURL := buildTestURL(source.BaseURL, source.SearchURL)
+	apiReachable := isUrlReachable(testURL)
+	result["apiReachable"] = apiReachable
+	result["testUrl"] = testURL
+	if !apiReachable && source.BackupBaseURL != "" {
+		backupTest := buildTestURL(source.BackupBaseURL, source.SearchURL)
+		result["backupReachable"] = isUrlReachable(backupTest)
+		result["backupTestUrl"] = backupTest
+	}
+	if source.RemoteConfigURL != "" {
+		if cfg, e := fetchURLContent(source.RemoteConfigURL); e == nil {
+			result["hasRemoteConfig"] = true
+			result["remoteConfig"] = cfg
+		} else {
+			result["hasRemoteConfig"] = false
+			result["remoteConfigError"] = e.Error()
+		}
+	} else {
+		result["hasRemoteConfig"] = false
+	}
+	writeJSON(w, 200, result)
+}
+
+func (s *Server) handleCheckAllSourceUpdates(w http.ResponseWriter, r *http.Request) {
+	sources, err := s.getAllSiteSources()
+	if err != nil {
+		writeJSON(w, 200, fail("获取站源失败"))
+		return
+	}
+	results := []map[string]any{}
+	for _, source := range sources {
+		res := map[string]any{
+			"name":          source.Name,
+			"baseUrl":       source.BaseURL,
+			"backupBaseUrl": source.BackupBaseURL,
+			"enabled":       source.IsDisable == 0,
+		}
+		testURL := buildTestURL(source.BaseURL, source.SearchURL)
+		reachable := isUrlReachable(testURL)
+		res["apiReachable"] = reachable
+		res["testUrl"] = testURL
+		if !reachable && source.BackupBaseURL != "" {
+			backupTest := buildTestURL(source.BackupBaseURL, source.SearchURL)
+			res["backupReachable"] = isUrlReachable(backupTest)
+			res["backupTestUrl"] = backupTest
+		}
+		if source.RemoteConfigURL != "" {
+			if cfg, e := fetchURLContent(source.RemoteConfigURL); e == nil {
+				res["hasRemoteConfig"] = true
+				res["remoteConfigUpdated"] = true
+				res["remoteConfig"] = cfg
+			} else {
+				res["hasRemoteConfig"] = true
+				res["remoteConfigUpdated"] = false
+				res["remoteConfigError"] = e.Error()
+			}
+		} else {
+			res["hasRemoteConfig"] = false
+			res["remoteConfigUpdated"] = false
+		}
+		results = append(results, res)
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": results})
+}
+
+func (s *Server) handleApplySourceUpdate(w http.ResponseWriter, r *http.Request) {
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, fail("请求格式错误"))
+		return
+	}
+	baseURL := getStr(m, "baseUrl")
+	remoteConfig := getStr(m, "remoteConfig")
+	if baseURL == "" || remoteConfig == "" {
+		writeJSON(w, 200, fail("参数不完整"))
+		return
+	}
+	source, err := s.getSiteSourceByBaseURL(baseURL)
+	if err != nil || source == nil {
+		writeJSON(w, 200, fail("站源不存在"))
+		return
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(remoteConfig), &cfg); err != nil {
+		writeJSON(w, 200, fail("更新失败: "+err.Error()))
+		return
+	}
+	if v := getMapStr(cfg, "name"); v != "" {
+		source.Name = v
+	}
+	if v := getMapStr(cfg, "baseUrl"); v != "" {
+		source.BaseURL = v
+	}
+	if v := getMapStr(cfg, "searchUrl"); v != "" {
+		source.SearchURL = v
+	}
+	if v := getMapStr(cfg, "apiDetailUrl"); v != "" {
+		source.ApiDetailURL = v
+	}
+	if v := getMapStr(cfg, "sourceType"); v != "" {
+		source.SourceType = v
+	}
+	if v := getMapStr(cfg, "userAgent"); v != "" {
+		source.UserAgent = v
+	}
+	if err := s.saveSiteSource(toMap(source)); err != nil {
+		writeJSON(w, 200, fail("更新失败: "+err.Error()))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "msg": "站源已更新"})
+}
+
+func (s *Server) handleSwitchToBackup(w http.ResponseWriter, r *http.Request) {
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, fail("请求格式错误"))
+		return
+	}
+	baseURL := getStr(m, "baseUrl")
+	source, err := s.getSiteSourceByBaseURL(baseURL)
+	if err != nil || source == nil {
+		writeJSON(w, 200, fail("站源不存在"))
+		return
+	}
+	if source.BackupBaseURL == "" {
+		writeJSON(w, 200, fail("该站源没有备用地址"))
+		return
+	}
+	oldBase := source.BaseURL
+	newBase := source.BackupBaseURL
+	if source.SearchURL != "" {
+		source.SearchURL = strings.Replace(source.SearchURL, oldBase, newBase, 1)
+	}
+	source.BaseURL = newBase
+	source.BackupBaseURL = oldBase
+	if err := s.saveSiteSource(toMap(source)); err != nil {
+		writeJSON(w, 200, fail("切换失败: "+err.Error()))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "msg": "已切换到备用地址: " + newBase})
+}
+
+// toMap converts a SiteSource back into a map for re-saving.
+func toMap(ss *SiteSource) map[string]any {
+	b, _ := json.Marshal(ss)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+// ---- live failover ----
+
+var cctvBackupURLs = map[string][]string{
+	"CCTV1":  {"http://69.30.245.50/live/cctv1.m3u8", "http://74.91.26.218:82/live/cctv1hd.m3u8"},
+	"CCTV2":  {"http://69.30.245.50/live/cctv2.m3u8", "http://74.91.26.218:82/live/cctv2hd.m3u8"},
+	"CCTV3":  {"http://69.30.245.50/live/cctv3.m3u8", "http://74.91.26.218:82/live/cctv3hd.m3u8"},
+	"CCTV4":  {"http://69.30.245.50/live/cctv4.m3u8", "http://74.91.26.218:82/live/cctv4hd.m3u8"},
+	"CCTV5":  {"http://69.30.245.50/live/cctv5.m3u8", "http://74.91.26.218:82/live/cctv5hd.m3u8"},
+	"CCTV5+": {"http://74.91.26.218:82/live/cctv5plus.m3u8"},
+	"CCTV6":  {"http://69.30.245.50/live/cctv6.m3u8", "http://74.91.26.218:82/live/cctv6hd.m3u8"},
+	"CCTV7":  {"http://69.30.245.50/live/cctv7.m3u8", "http://74.91.26.218:82/live/cctv7hd.m3u8"},
+	"CCTV8":  {"http://69.30.245.50/live/cctv8.m3u8", "http://74.91.26.218:82/live/cctv8hd.m3u8"},
+	"CCTV9":  {"http://69.30.245.50/live/cctv9.m3u8", "http://74.91.26.218:82/live/cctv9hd.m3u8"},
+	"CCTV10": {"http://69.30.245.50/live/cctv10.m3u8", "http://74.91.26.218:82/live/cctv10hd.m3u8"},
+	"CCTV11": {"http://74.91.26.218:82/live/cctv11hd.m3u8"},
+	"CCTV12": {"http://74.91.26.218:82/live/cctv12hd.m3u8"},
+	"CCTV13": {"http://74.91.26.218:82/live/cctv13hd.m3u8"},
+	"CCTV14": {"http://74.91.26.218:82/live/cctv14hd.m3u8"},
+	"CCTV15": {"http://74.91.26.218:82/live/cctv15hd.m3u8"},
+	"CCTV16": {"http://74.91.26.218:82/live/cctv16hd.m3u8"},
+	"CCTV17": {"http://74.91.26.218:82/live/cctv17hd.m3u8"},
+}
+
+func (s *Server) handleCheckLiveChannels(w http.ResponseWriter, r *http.Request) {
+	channels, err := s.getLiveChannels("央视")
+	if err != nil {
+		writeJSON(w, 200, fail("获取直播失败"))
+		return
+	}
+	updated := []string{}
+	for _, ch := range channels {
+		if isUrlReachable(ch.URL) {
+			continue
+		}
+		backups, ok := cctvBackupURLs[ch.Name]
+		if !ok {
+			continue
+		}
+		for _, backup := range backups {
+			if backup == ch.URL {
+				continue
+			}
+			if isUrlReachable(backup) {
+				if err := s.updateLiveChannelURL(ch.ID, backup); err == nil {
+					updated = append(updated, ch.Name)
+				}
+				break
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "updated": updated})
+}
+
+// ---- douban ----
+
+func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	dType := q.Get("type")
+	tag := q.Get("tag")
+	limit := q.Get("limit")
+	start := q.Get("start")
+	sort := q.Get("sort")
+	if limit == "" {
+		limit = "20"
+	}
+	if start == "" {
+		start = "0"
+	}
+	u := "https://movie.douban.com/j/search_subjects?type=" + url.QueryEscape(dType) +
+		"&tag=" + url.QueryEscape(tag) + "&page_limit=" + limit + "&page_start=" + start
+	if sort != "" {
+		u += "&sort=" + url.QueryEscape(sort)
+	}
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Referer", "https://movie.douban.com/")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
+		return
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var obj struct {
+		Subjects []map[string]any `json:"subjects"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
+		return
+	}
+	list := []map[string]any{}
+	for _, v := range obj.Subjects {
+		list = append(list, map[string]any{
+			"title":        getMapStr(v, "title"),
+			"cover":        getMapStr(v, "cover"),
+			"url":          getMapStr(v, "url"),
+			"rate":         getMapStr(v, "rate"),
+			"episodesInfo": getMapStr(v, "episodes_info"),
+		})
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+}
+
+func (s *Server) handleDoubanSubject(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	id := q.Get("id")
+	if id == "" {
+		writeJSON(w, 200, fail("缺少 id 参数"))
+		return
+	}
+	cover := q.Get("cover")
+	apiURL := "https://movie.douban.com/j/subject_abstract?subject_id=" + url.QueryEscape(id)
+	req, _ := http.NewRequest(http.MethodGet, apiURL, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Referer", "https://movie.douban.com/")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, 200, fail("获取影片详情失败"))
+		return
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var obj struct {
+		R       int            `json:"r"`
+		Subject map[string]any `json:"subject"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil || obj.R != 0 {
+		writeJSON(w, 200, fail("获取详情失败"))
+		return
+	}
+	subject := obj.Subject
+	data := map[string]any{}
+	data["id"] = id
+	data["url"] = "https://movie.douban.com/subject/" + id + "/"
+	rawTitle := getMapStr(subject, "title")
+	data["title"] = strings.TrimSpace(reYearStrip.ReplaceAllString(rawTitle, ""))
+	yr := reYearExtract.ReplaceAllString(rawTitle, "$1")
+	if yr == rawTitle {
+		yr = getMapStr(subject, "release_year")
+	}
+	data["year"] = yr
+	coverURL := cover
+	if coverURL == "" {
+		subjectType := getMapStr(subject, "subject_type")
+		mobileURL := "https://m.douban.com/movie/subject/" + id + "/"
+		if subjectType != "movie" {
+			mobileURL = "https://m.douban.com/tv/subject/" + id + "/"
+		}
+		if doc, e := fetchDoc(mobileURL); e == nil {
+			if og := doc.Find("meta[property=og:image]"); og.Length() > 0 {
+				coverURL = og.AttrOr("content", "")
+			}
+		}
+	}
+	data["cover"] = coverURL
+	data["rating"] = getMapStr(subject, "rate")
+	data["directors"] = subject["directors"]
+	data["actors"] = subject["actors"]
+	data["genres"] = subject["types"]
+	data["region"] = getMapStr(subject, "region")
+	data["episodes"] = getMapStr(subject, "episodes_count")
+	data["duration"] = getMapStr(subject, "duration")
+	data["subtype"] = getMapStr(subject, "subject_type")
+
+	intro := getMapStr(subject, "intro")
+	if intro == "" {
+		intro = getMapStr(subject, "description")
+	}
+	if intro == "" {
+		intro = getMapStr(subject, "card_subtitle")
+	}
+	if intro == "" {
+		subjectType := getMapStr(subject, "subject_type")
+		mobileURL := "https://m.douban.com/movie/subject/" + id + "/"
+		if subjectType != "movie" {
+			mobileURL = "https://m.douban.com/tv/subject/" + id + "/"
+		}
+		if doc, e := fetchDoc(mobileURL); e == nil {
+			html, _ := doc.Html()
+			if m := reDesc.FindStringSubmatch(html); len(m) > 1 {
+				if idx := strings.Index(m[1], "简介："); idx >= 0 {
+					intro = strings.TrimSpace(m[1][idx+len("简介："):])
+				} else {
+					intro = strings.TrimSpace(m[1])
+				}
+			}
+		}
+	}
+	data["intro"] = strings.TrimSpace(reWhitespace.ReplaceAllString(intro, " "))
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": data})
+}
+
+func fetchDoc(rawURL string) (*goquery.Document, error) {
+	if !isURLSafeForFetch(rawURL) {
+		return nil, fmt.Errorf("blocked")
+	}
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")
+	req.Header.Set("Referer", "https://m.douban.com/")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	return goquery.NewDocumentFromReader(strings.NewReader(string(b)))
+}

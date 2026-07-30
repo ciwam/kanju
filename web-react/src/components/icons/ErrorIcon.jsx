@@ -1,4 +1,4 @@
-export default function ErrorIcon({ size = 24, color = 'currentColor', strokeWidth = 1.5 }) {
+export default function ErrorIcon({ size = 24, color = "currentColor", strokeWidth = 1.5 }) {
   return (
     <svg
       width={size}
@@ -10,8 +10,8 @@ export default function ErrorIcon({ size = 24, color = 'currentColor', strokeWid
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <circle cx="12" cy="12" r="10"/>
-      <path d="M12 8v4M12 16h.01"/>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4M12 16h.01" />
     </svg>
-  )
+  );
 }

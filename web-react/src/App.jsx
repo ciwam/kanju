@@ -1,81 +1,111 @@
-import { HashRouter, Routes, Route, Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useState, useEffect, useRef, lazy, Suspense, Component } from 'react'
-import { SearchIcon, MoonIcon, SunIcon, SettingsIcon, HomeIcon, HistoryIcon, UserIcon } from './components/icons'
-import { ErrorProvider } from './components/ErrorContext'
-import { AuthProvider, useAuth } from './components/AuthContext'
+import {
+  HashRouter,
+  Routes,
+  Route,
+  Link,
+  NavLink,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import { useState, useEffect, useRef, lazy, Suspense, Component } from "react";
+import {
+  SearchIcon,
+  MoonIcon,
+  SunIcon,
+  SettingsIcon,
+  HomeIcon,
+  HistoryIcon,
+  UserIcon,
+} from "./components/icons";
+import { ErrorProvider } from "./components/ErrorContext";
+import { AuthProvider, useAuth } from "./components/AuthContext";
 
 class ErrorBoundary extends Component {
   constructor(props) {
-    super(props)
-    this.state = { hasError: false }
+    super(props);
+    this.state = { hasError: false };
   }
   static getDerivedStateFromError() {
-    return { hasError: true }
+    return { hasError: true };
   }
   render() {
     if (this.state.hasError) {
       return (
         <div className="page error-box">
           <p>页面加载出错</p>
-          <button className="back-btn" onClick={() => { this.setState({ hasError: false }); window.location.reload() }}>
+          <button
+            className="back-btn"
+            onClick={() => {
+              this.setState({ hasError: false });
+              window.location.reload();
+            }}
+          >
             重新加载
           </button>
         </div>
-      )
+      );
     }
-    return this.props.children
+    return this.props.children;
   }
 }
 
-const Home = lazy(() => import('./views/Home'))
-const Search = lazy(() => import('./views/Search'))
-const Detail = lazy(() => import('./views/Detail'))
-const SubjectDetail = lazy(() => import('./views/SubjectDetail'))
-const Player = lazy(() => import('./views/Player'))
-const Live = lazy(() => import('./views/Live'))
-const Cctv = lazy(() => import('./views/Cctv'))
-const HistoryPage = lazy(() => import('./views/History'))
-const Favorites = lazy(() => import('./views/Favorites'))
-const Settings = lazy(() => import('./views/Settings'))
-const Login = lazy(() => import('./views/Login'))
-const Admin = lazy(() => import('./views/Admin'))
+const Home = lazy(() => import("./views/Home"));
+const Search = lazy(() => import("./views/Search"));
+const Detail = lazy(() => import("./views/Detail"));
+const SubjectDetail = lazy(() => import("./views/SubjectDetail"));
+const Player = lazy(() => import("./views/Player"));
+const Live = lazy(() => import("./views/Live"));
+const Cctv = lazy(() => import("./views/Cctv"));
+const HistoryPage = lazy(() => import("./views/History"));
+const Favorites = lazy(() => import("./views/Favorites"));
+const Settings = lazy(() => import("./views/Settings"));
+const Login = lazy(() => import("./views/Login"));
+const Admin = lazy(() => import("./views/Admin"));
 
 function Header() {
-  const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === 'dark')
-  const [searchWord, setSearchWord] = useState('')
-  const searchInput = useRef(null)
-  const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const [isDark, setIsDark] = useState(document.documentElement.dataset.theme === "dark");
+  const [searchWord, setSearchWord] = useState("");
+  const searchInput = useRef(null);
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.dataset.theme === 'dark')
-    })
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => observer.disconnect()
-  }, [])
+      setIsDark(document.documentElement.dataset.theme === "dark");
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   function toggleTheme() {
-    const newTheme = !isDark
-    setIsDark(newTheme)
-    try { localStorage.setItem('theme', newTheme ? 'dark' : 'light') } catch {}
-    document.documentElement.dataset.theme = newTheme ? 'dark' : 'light'
+    const newTheme = !isDark;
+    setIsDark(newTheme);
+    try {
+      localStorage.setItem("theme", newTheme ? "dark" : "light");
+    } catch {}
+    document.documentElement.dataset.theme = newTheme ? "dark" : "light";
   }
 
   function focusSearch() {
-    searchInput.current?.focus()
+    searchInput.current?.focus();
   }
 
   function doSearch(e) {
-    if (e) e.preventDefault()
-    const kw = searchWord.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
-    if (!kw) return
-    const url = `/search?q=${encodeURIComponent(kw)}`
-    if (window.location.pathname === '/search' && window.location.search === `?q=${encodeURIComponent(kw)}`) {
-      window.location.reload()
-      return
+    if (e) e.preventDefault();
+    const kw = searchWord.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
+    if (!kw) return;
+    const url = `/search?q=${encodeURIComponent(kw)}`;
+    if (
+      window.location.pathname === "/search" &&
+      window.location.search === `?q=${encodeURIComponent(kw)}`
+    ) {
+      window.location.reload();
+      return;
     }
-    navigate(url)
+    navigate(url);
   }
 
   return (
@@ -83,14 +113,37 @@ function Header() {
       <div className="header-inner">
         <div className="header-left">
           <Link to="/" className="logo">
-            <span className="logo-icon"><SunIcon size={20} strokeWidth={2} /></span>
+            <span className="logo-icon">
+              <SunIcon size={20} strokeWidth={2} />
+            </span>
             <span className="logo-text">看剧吧</span>
           </Link>
           <nav className="nav-links">
-            <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} end>首页</NavLink>
-            <NavLink to="/cctv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>CCTV</NavLink>
-            <NavLink to="/history" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>历史</NavLink>
-            <NavLink to="/favorites" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>收藏</NavLink>
+            <NavLink
+              to="/"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+              end
+            >
+              首页
+            </NavLink>
+            <NavLink
+              to="/cctv"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              CCTV
+            </NavLink>
+            <NavLink
+              to="/history"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              历史
+            </NavLink>
+            <NavLink
+              to="/favorites"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              收藏
+            </NavLink>
           </nav>
         </div>
 
@@ -110,12 +163,16 @@ function Header() {
         </div>
 
         <div className="header-right">
-          <button className="theme-btn" onClick={toggleTheme} title={isDark ? '切换亮色' : '切换暗色'}>
+          <button
+            className="theme-btn"
+            onClick={toggleTheme}
+            title={isDark ? "切换亮色" : "切换暗色"}
+          >
             {isDark ? <MoonIcon size={20} /> : <SunIcon size={20} />}
           </button>
           {user ? (
             <div className="user-info">
-              {user.role === 'admin' && (
+              {user.role === "admin" && (
                 <Link to="/admin" className="settings-link tablet-only" title="管理面板">
                   <UserIcon size={20} />
                 </Link>
@@ -132,31 +189,41 @@ function Header() {
         </div>
       </div>
     </header>
-  )
+  );
 }
 
 function BottomNav() {
-  const location = useLocation()
-  const { user } = useAuth()
+  const location = useLocation();
+  const { user } = useAuth();
 
   return (
     <nav className="bottom-nav">
       <div className="bottom-nav-inner">
-        <Link to="/" className={`nav-item ${location.pathname === '/' ? 'active' : ''}`}>
+        <Link to="/" className={`nav-item ${location.pathname === "/" ? "active" : ""}`}>
           <HomeIcon size={24} />
           <span>首页</span>
         </Link>
-        <Link to="/history" className={`nav-item ${location.pathname === '/history' ? 'active' : ''}`}>
+        <Link
+          to="/history"
+          className={`nav-item ${location.pathname === "/history" ? "active" : ""}`}
+        >
           <HistoryIcon size={24} />
           <span>历史</span>
         </Link>
-        <Link to={user ? '/settings' : '/login'} className={`nav-item ${location.pathname === '/settings' || location.pathname === '/login' ? 'active' : ''}`}>
-          {user ? <span className="user-avatar-sm">{user.username[0].toUpperCase()}</span> : <UserIcon size={24} />}
-          <span>{user ? '我的' : '登录'}</span>
+        <Link
+          to={user ? "/settings" : "/login"}
+          className={`nav-item ${location.pathname === "/settings" || location.pathname === "/login" ? "active" : ""}`}
+        >
+          {user ? (
+            <span className="user-avatar-sm">{user.username[0].toUpperCase()}</span>
+          ) : (
+            <UserIcon size={24} />
+          )}
+          <span>{user ? "我的" : "登录"}</span>
         </Link>
       </div>
     </nav>
-  )
+  );
 }
 
 export default function App() {
@@ -169,28 +236,38 @@ export default function App() {
             <main className="main">
               <ErrorBoundary>
                 <Suspense fallback={<div className="loading">加载中...</div>}>
-                <Routes>
-                  <Route path="/" element={<Home />} />
-                  <Route path="/search" element={<Search />} />
-                  <Route path="/detail" element={<Detail />} />
-                  <Route path="/subject/:id" element={<SubjectDetail />} />
-                  <Route path="/player" element={<Player />} />
-                  <Route path="/live" element={<Live />} />
-                  <Route path="/cctv" element={<Cctv />} />
-                  <Route path="/history" element={<HistoryPage />} />
-                  <Route path="/favorites" element={<Favorites />} />
-                  <Route path="/settings" element={<Settings />} />
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/admin" element={<Admin />} />
-                  <Route path="*" element={<div className="page error-box"><p>页面不存在</p><Link to="/" className="back-btn">返回首页</Link></div>} />
-                </Routes>
-              </Suspense>
-            </ErrorBoundary>
-          </main>
-          <BottomNav />
-        </div>
+                  <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/search" element={<Search />} />
+                    <Route path="/detail" element={<Detail />} />
+                    <Route path="/subject/:id" element={<SubjectDetail />} />
+                    <Route path="/player" element={<Player />} />
+                    <Route path="/live" element={<Live />} />
+                    <Route path="/cctv" element={<Cctv />} />
+                    <Route path="/history" element={<HistoryPage />} />
+                    <Route path="/favorites" element={<Favorites />} />
+                    <Route path="/settings" element={<Settings />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/admin" element={<Admin />} />
+                    <Route
+                      path="*"
+                      element={
+                        <div className="page error-box">
+                          <p>页面不存在</p>
+                          <Link to="/" className="back-btn">
+                            返回首页
+                          </Link>
+                        </div>
+                      }
+                    />
+                  </Routes>
+                </Suspense>
+              </ErrorBoundary>
+            </main>
+            <BottomNav />
+          </div>
         </HashRouter>
       </AuthProvider>
     </ErrorProvider>
-  )
+  );
 }

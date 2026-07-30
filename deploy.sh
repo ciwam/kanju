@@ -3,20 +3,17 @@ set -e
 
 SSH_HOST="qing@10.66.66.1"
 SSH_PORT="22"
-REMOTE_DIR="/opt/tita_custom"
-REMOTE_TMP="/opt/tita_custom/tmp"
-JAR_PATTERN="tita-h5-*.jar"
-LOCAL_JAR=$(echo h5app/target/${JAR_PATTERN})
+REMOTE_DIR="/opt/kanju_custom"
+REMOTE_TMP="/opt/kanju_custom/tmp"
 
 SSH_CMD="sshpass -e ssh ${SSH_HOST} -p${SSH_PORT}"
 SCP_CMD="sshpass -e scp -P${SSH_PORT}"
 
 show_help() {
-    echo "用法: $0 {build-debug|build-release|deploy}"
+    echo "用法: $0 {build|deploy}"
     echo ""
-    echo "  build-debug    构建 debug 包并部署到远程"
-    echo "  build-release  构建 release 包并部署到远程"
-    echo "  deploy         仅部署已有 jar（不重新构建）"
+    echo "  build    本地构建（前端 React + 后端 Go 二进制）"
+    echo "  deploy   本地构建并部署到远程服务器"
 }
 
 check_sshpass() {
@@ -35,120 +32,66 @@ check_server() {
     echo ">>> 服务器连接正常"
 }
 
-preflight() {
-    check_sshpass
-    check_server
-}
-
 do_build() {
-    local mode="$1"
-    echo ">>> 构建项目 (${mode}) ..."
-    if [ "$mode" = "release" ]; then
-        ./build.sh build
-    else
-        ./build.sh frontend
-        ./build.sh jar
-    fi
+    echo ">>> 构建项目 (Go + React) ..."
+    ./build.sh build
 }
 
 do_deploy() {
-    local mode="${1:-debug}"
-
     check_sshpass
 
-    LOCAL_JAR=$(echo h5app/target/${JAR_PATTERN})
-    if [ ! -f "$LOCAL_JAR" ]; then
-        echo ">>> 本地 jar 不存在: h5app/target/${JAR_PATTERN}"
-        exit 1
-    fi
-
-    JAR_NAME=$(basename "$LOCAL_JAR")
-    BACKUP_NAME="${JAR_NAME}.backup-$(date +%Y%m%d-%H%M%S)"
-
-    REMOTE_JAR_EXISTS=$($SSH_CMD "test -f ${REMOTE_DIR}/${JAR_NAME} && echo 'yes' || echo 'no'" || true)
-    if [ "$REMOTE_JAR_EXISTS" = "yes" ]; then
-        echo ">>> 备份远程 jar 到 ${REMOTE_TMP}/${BACKUP_NAME} ..."
-        $SSH_CMD "mkdir -p ${REMOTE_TMP} && cp ${REMOTE_DIR}/${JAR_NAME} ${REMOTE_TMP}/${BACKUP_NAME}"
-    else
-        echo ">>> 远程 jar 不存在，跳过备份"
-    fi
-
-    echo ">>> 上传 jar 到 ${REMOTE_DIR} ..."
-    TOTAL_BYTES=$(stat -f%z "$LOCAL_JAR" 2>/dev/null || stat -c%s "$LOCAL_JAR")
-    FILE_SIZE=$(ls -lh "$LOCAL_JAR" | awk '{print $5}')
-    echo ">>> 文件大小: ${FILE_SIZE}"
-
-    $SCP_CMD "$LOCAL_JAR" "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null &
-    SCP_PID=$!
-
-    while kill -0 $SCP_PID 2>/dev/null; do
-        REMOTE_BYTES=$($SSH_CMD "stat -c%s ${REMOTE_DIR}/${JAR_NAME} 2>/dev/null" || echo 0)
-        if [ "$TOTAL_BYTES" -gt 0 ] 2>/dev/null && [ "$REMOTE_BYTES" -gt 0 ] 2>/dev/null; then
-            PCT=$((REMOTE_BYTES * 100 / TOTAL_BYTES))
-            echo -ne "\r>>> 上传进度: ${PCT}%  (${REMOTE_BYTES}/${TOTAL_BYTES} bytes)"
+    local needed=(dist/kanju web-react/dist tvbox-sources.json start.sh stop.sh status.sh)
+    for f in "${needed[@]}"; do
+        if [ ! -e "$f" ]; then
+            echo ">>> 缺少部署文件: $f，请先执行 ./build.sh build"
+            exit 1
         fi
-        sleep 2
     done
-    wait $SCP_PID
-    echo -e "\r>>> 上传完成 (100%)                              "
+
+    echo ">>> 准备远程目录 ${REMOTE_DIR} ..."
+    $SSH_CMD "mkdir -p ${REMOTE_DIR}/dist ${REMOTE_DIR}/web-react ${REMOTE_DIR}/data ${REMOTE_TMP}"
+
+    echo ">>> 上传应用文件 ..."
+    # Go 二进制（单文件，无 cgo 依赖）
+    $SCP_CMD dist/kanju "${SSH_HOST}:${REMOTE_DIR}/dist/" 2>/dev/null
+    # 前端静态资源
+    $SCP_CMD -r web-react/dist "${SSH_HOST}:${REMOTE_DIR}/web-react/" 2>/dev/null
+    # 站源种子 & 运维脚本
+    $SCP_CMD tvbox-sources.json "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null
+    $SCP_CMD start.sh stop.sh status.sh "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null
+    $SSH_CMD "chmod +x ${REMOTE_DIR}/dist/kanju ${REMOTE_DIR}/*.sh"
 
     echo ">>> 记录旧 PID ..."
     OLD_PID=$($SSH_CMD "cd ${REMOTE_DIR} && ./status.sh" | head -1)
-    echo ">>> 旧 PID: ${OLD_PID}"
-
-    if echo "$OLD_PID" | grep -qE '^[0-9]+$'; then
+    if echo "$OLD_PID" | grep -qE 'pid [0-9]+'; then
+        OLD_PID=$(echo "$OLD_PID" | grep -oE '[0-9]+')
+        echo ">>> 旧 PID: ${OLD_PID}"
         echo ">>> 停止服务 ..."
         $SSH_CMD "cd ${REMOTE_DIR} && ./stop.sh"
-
-        echo ">>> 等待旧进程退出 ..."
-        STOPPED=0
         for i in $(seq 1 30); do
-            CURRENT_PID=$($SSH_CMD "cd ${REMOTE_DIR} && ./status.sh" | head -1 || true)
-            if [ "$CURRENT_PID" != "$OLD_PID" ] || [ -z "$CURRENT_PID" ]; then
+            CURRENT=$($SSH_CMD "cd ${REMOTE_DIR} && ./status.sh" | head -1)
+            if ! echo "$CURRENT" | grep -qE 'pid [0-9]+'; then
                 echo ">>> 旧进程已退出"
-                STOPPED=1
                 break
             fi
             sleep 1
         done
-
-        if [ $STOPPED -eq 0 ]; then
-            echo ">>> 优雅关闭超时，执行 kill -9 $OLD_PID ..."
-            $SSH_CMD "kill -9 $OLD_PID" || true
-            for i in $(seq 1 5); do
-                CURRENT_PID=$($SSH_CMD "cd ${REMOTE_DIR} && ./status.sh" | head -1 || true)
-                if [ "$CURRENT_PID" != "$OLD_PID" ] || [ -z "$CURRENT_PID" ]; then
-                    echo ">>> 旧进程已强制退出"
-                    STOPPED=1
-                    break
-                fi
-                sleep 1
-            done
-        fi
-
-        if [ $STOPPED -eq 0 ]; then
-            echo ">>> 无法停止旧进程，部署中止"
-            exit 1
-        fi
     else
         echo ">>> 旧服务未运行，跳过停止步骤"
     fi
 
-    echo ">>> 启动服务 (profile=${mode}) ..."
-    $SSH_CMD "cd ${REMOTE_DIR} && SPRING_PROFILES_ACTIVE=${mode} ./start.sh"
+    echo ">>> 启动服务 ..."
+    $SSH_CMD "cd ${REMOTE_DIR} && ./start.sh"
 
     echo ">>> 等待服务启动 ..."
     STARTED=0
     for i in $(seq 1 10); do
         sleep 3
-        STATUS=$($SSH_CMD "cd ${REMOTE_DIR} && ./status.sh" || true)
-        if echo "$STATUS" | grep -q "is started"; then
-            HTTP_CODE=$($SSH_CMD "curl -s -o /dev/null -w '%{http_code}' http://localhost:28088/actuator/health 2>/dev/null" || true)
-            if echo "$HTTP_CODE" | grep -qE '^[23]'; then
-                echo ">>> 服务启动成功 (HTTP $HTTP_CODE)"
-                STARTED=1
-                break
-            fi
+        HTTP_CODE=$($SSH_CMD "curl -s -o /dev/null -w '%{http_code}' http://localhost:28088/actuator/health 2>/dev/null" || true)
+        if echo "$HTTP_CODE" | grep -qE '^[23]'; then
+            echo ">>> 服务启动成功 (HTTP $HTTP_CODE)"
+            STARTED=1
+            break
         fi
         echo ">>> 第 ${i} 次检查未就绪，继续等待 ..."
     done
@@ -156,24 +99,18 @@ do_deploy() {
     if [ $STARTED -eq 1 ]; then
         echo ">>> 部署完成"
     else
-        echo ">>> 服务启动失败"
+        echo ">>> 服务启动失败，请登录服务器查看 ${REMOTE_DIR}/kanju.log"
         exit 1
     fi
 }
 
 case "${1}" in
-    build-debug)
-        preflight
-        do_build debug
-        do_deploy debug
-        ;;
-    build-release)
-        preflight
-        do_build release
-        do_deploy release
+    build)
+        do_build
         ;;
     deploy)
-        do_deploy debug
+        do_build
+        do_deploy
         ;;
     *)
         show_help

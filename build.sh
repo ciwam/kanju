@@ -10,19 +10,16 @@ log_info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }
 log_warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $*"; }
 
-detect_cores() {
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    sysctl -n hw.ncpu 2>/dev/null || echo 4
-  else
-    nproc 2>/dev/null || echo 4
-  fi
-}
-
 check_prereqs() {
     local missing=0
 
+    if ! command -v go &>/dev/null; then
+        log_error "未找到 go，请先安装 Go 1.22+ (https://go.dev/dl/)"
+        missing=1
+    fi
+
     if ! command -v node &>/dev/null; then
-        log_error "未找到 node，请先安装 Node.js"
+        log_error "未找到 node，请先安装 Node.js 18+"
         missing=1
     fi
 
@@ -31,23 +28,8 @@ check_prereqs() {
         missing=1
     fi
 
-    if ! command -v java &>/dev/null; then
-        log_error "未找到 java，请先安装 JDK 17+"
-        missing=1
-    fi
-
-    if ! command -v mvn &>/dev/null; then
-        log_error "未找到 mvn，请先安装 Maven"
-        missing=1
-    fi
-
     if [ ! -d "web-react" ]; then
         log_error "未找到 web-react/ 目录，请在项目根目录运行此脚本"
-        missing=1
-    fi
-
-    if [ ! -d "h5app" ]; then
-        log_error "未找到 h5app/ 目录，请在项目根目录运行此脚本"
         missing=1
     fi
 
@@ -55,7 +37,7 @@ check_prereqs() {
 }
 
 build_frontend() {
-    log_info "开始构建前端..."
+    log_info "开始构建前端 (React / Vite)..."
 
     cd web-react
 
@@ -65,15 +47,19 @@ build_frontend() {
         return 1
     fi
 
-    npm ci --silent 2>&1 | tail -3
+    if [ ! -d "node_modules" ]; then
+        log_info "首次安装前端依赖 (npm install)..."
+        npm install 2>&1 | tail -3
+    else
+        npm ci --silent 2>&1 | tail -3 || npm install 2>&1 | tail -3
+    fi
     if [ ${PIPESTATUS[0]} -ne 0 ]; then
-        log_error "npm ci 失败"
+        log_error "npm install 失败"
         cd ..
         return 1
     fi
 
     npm run build 2>&1 | tail -5
-
     if [ ${PIPESTATUS[0]} -ne 0 ]; then
         log_error "npm run build 失败"
         cd ..
@@ -87,136 +73,103 @@ build_frontend() {
         return 1
     fi
 
-    # Copy frontend dist into Spring Boot static resources
-    rm -rf h5app/src/main/resources/static
-    cp -r web-react/dist h5app/src/main/resources/static
-    log_info "前端构建完成 → web-react/dist/ → h5app/src/main/resources/static/"
+    log_info "前端构建完成 → web-react/dist/"
 }
 
-build_jar() {
-    local mode="$1"
-    local cores
-    cores=$(detect_cores)
+build_backend() {
+    local out="${1:-dist/kanju}"
+    log_info "开始构建后端 (Go) → ${out} ..."
 
-    log_info "开始打包 JAR (-T ${cores}C)..."
-
-    cd h5app
-
-    if [ ! -f "pom.xml" ]; then
-        log_error "未找到 h5app/pom.xml"
-        cd ..
+    if [ ! -f "go.mod" ]; then
+        log_error "未找到 go.mod"
         return 1
     fi
 
-    if [ "$mode" = "debug" ]; then
-        mvn clean package -DskipTests -q -T "${cores}C" 2>&1
-    else
-        mvn clean package -q -T "${cores}C" 2>&1
+    # 代码规范检查：gofmt 自动格式化，go vet 静态检查
+    log_info "代码规范检查 (gofmt / go vet)..."
+    local unformatted
+    unformatted=$(gofmt -l backend/ 2>&1 || true)
+    if [ -n "$unformatted" ]; then
+        log_warn "以下文件未格式化，已自动执行 gofmt -w:"
+        echo "$unformatted"
+        gofmt -w backend/
     fi
-
-    if [ $? -ne 0 ]; then
-        log_error "Maven 打包失败"
-        cd ..
+    if ! go vet ./backend/... 2>&1; then
+        log_error "go vet 发现问题时退出"
         return 1
     fi
 
-    cd ..
-
-    JAR=$(echo h5app/target/tita-h5-*.jar)
-    if [ ! -f "$JAR" ]; then
-        log_error "JAR 文件未生成"
+    CGO_ENABLED=0 go build -o "${out}" ./backend 2>&1
+    if [ ${PIPESTATUS[0]} -ne 0 ]; then
+        log_error "go build 失败"
         return 1
     fi
 
-    log_info "JAR 打包完成 → ${JAR}"
+    log_info "后端构建完成 → ${out}"
 }
 
 build_all() {
-    local mode="$1"
-    log_info "======== 开始构建 Tita (${mode}) ========"
+    log_info "======== 开始构建 Kanju (Go + React) ========"
     check_prereqs || return 1
     build_frontend || return 1
-    build_jar "$mode" || return 1
-    log_info "======== 构建成功 (${mode}) ========"
+    build_backend dist/kanju || return 1
+    log_info "======== 构建成功 ========"
+    log_info "启动: ./start.sh   或   PORT=28088 ./dist/kanju"
 }
 
-run_debug() {
-    log_info "======== 开始构建并启动 Tita (debug) ========"
-    build_all debug || return 1
-    JAR=$(echo h5app/target/tita-h5-*.jar)
-    mkdir -p h5app/data
-    log_info "======== 启动应用 → http://localhost:8899 ========"
-    java -jar "$JAR" --spring.profiles.active=dev
-}
-
-run_release() {
-    log_info "======== 开始构建并启动 Tita (release) ========"
-    build_all release || return 1
-    JAR=$(echo h5app/target/tita-h5-*.jar)
-    mkdir -p h5app/data
-    log_info "======== 启动应用 → http://localhost:8899 ========"
-    java -jar "$JAR"
+run_dev() {
+    log_info "======== 启动 Kanju (development) ========"
+    if [ ! -d "web-react/dist" ]; then
+        build_frontend || return 1
+    fi
+    if [ ! -f "dist/kanju" ]; then
+        build_backend dist/kanju || return 1
+    fi
+    export STATIC_DIR="web-react/dist"
+    log_info "======== 启动应用 → http://localhost:28088 ========"
+    exec ./dist/kanju
 }
 
 clean() {
     log_info "开始清理构建缓存..."
-
     local dirs=(
-        ".vite"
         "web-react/node_modules"
         "web-react/dist"
-        "h5app/target"
-        "h5app/src/main/resources/static"
+        ".vite"
+        "dist"
     )
-
-    local files=(
-        "h5app/dependency-reduced-pom.xml"
-    )
-
     for d in "${dirs[@]}"; do
         if [ -d "$d" ]; then
             rm -rf "$d"
             log_info "已删除目录: $d"
         fi
     done
-
-    for f in "${files[@]}"; do
-        if [ -f "$f" ]; then
-            rm -f "$f"
-            log_info "已删除文件: $f"
-        fi
-    done
-
     log_info "======== 清理完成 ========"
 }
 
 show_help() {
-    echo "用法: $0 {build|run|run-debug|frontend|jar|clean}"
+    echo "用法: $0 {build|run|frontend|backend|clean}"
     echo ""
-    echo "  build         构建全部（前端 + JAR release）"
-    echo "  run           构建 release 包并启动应用"
-    echo "  run-debug     构建 debug 包并启动应用（开发模式）"
-    echo "  frontend      仅构建前端 → web/dist/"
-    echo "  jar           仅打包 JAR（debug，跳过测试）"
-    echo "  clean         清理构建缓存（node_modules、dist、target 等）"
+    echo "  build      构建全部（前端 React + 后端 Go）"
+    echo "  run        构建并直接启动（开发模式，服务 web-react/dist）"
+    echo "  frontend   仅构建前端 → web-react/dist/"
+    echo "  backend    仅构建后端 → dist/kanju"
+    echo "  clean      清理构建缓存（node_modules、dist 等）"
 }
 
 case "${1}" in
     build)
-        build_all release
+        build_all
         ;;
     run)
-        run_release
-        ;;
-    run-debug)
-        run_debug
+        run_dev
         ;;
     frontend)
         check_prereqs || exit 1
         build_frontend
         ;;
-    jar)
-        build_jar debug
+    backend)
+        build_backend dist/kanju
         ;;
     clean)
         clean

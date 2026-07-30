@@ -1,107 +1,107 @@
-import { useState, useEffect } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from '../components/icons'
+import { useState, useEffect } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 
 export default function Detail() {
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const url = searchParams.get('url') || ''
-  const titleParam = searchParams.get('title') || ''
-  const sourceParam = searchParams.get('source') || ''
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const url = searchParams.get("url") || "";
+  const titleParam = searchParams.get("title") || "";
+  const sourceParam = searchParams.get("source") || "";
 
-  const [detail, setDetail] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [isFavorited, setIsFavorited] = useState(false)
-  const [playerUrl, setPlayerUrl] = useState('')
-  const [playerLoading, setPlayerLoading] = useState(false)
-  const [activeEp, setActiveEp] = useState(null)
-  const [showPlayer, setShowPlayer] = useState(false)
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [isFavorited, setIsFavorited] = useState(false);
+  const [playerUrl, setPlayerUrl] = useState("");
+  const [playerLoading, setPlayerLoading] = useState(false);
+  const [activeEp, setActiveEp] = useState(null);
+  const [showPlayer, setShowPlayer] = useState(false);
 
-  const title = titleParam || detail?.title || '未知影片'
-  const firstEpisode = detail?.channels?.[0]?.episodes?.[0]
+  const title = titleParam || detail?.title || "未知影片";
+  const firstEpisode = detail?.channels?.[0]?.episodes?.[0];
 
   useEffect(() => {
     if (!url) {
-      setError('缺少参数')
-      setLoading(false)
-      return
+      setError("缺少参数");
+      setLoading(false);
+      return;
     }
-    loadDetail()
-    checkFavorite()
-  }, [url])
+    loadDetail();
+    checkFavorite();
+  }, [url]);
 
   async function loadDetail() {
-    setLoading(true)
+    setLoading(true);
     try {
-      const data = await api.getDetail(url, sourceParam, titleParam)
+      const data = await api.getDetail(url, sourceParam, titleParam);
       if (data.isSuccess) {
-        setDetail(data)
+        setDetail(data);
       } else {
-        setError(data.errorMsg || '获取详情失败')
+        setError(data.errorMsg || "获取详情失败");
       }
     } catch {
-      setError('网络错误，请稍后重试')
+      setError("网络错误，请稍后重试");
     }
-    setLoading(false)
+    setLoading(false);
   }
 
   async function checkFavorite() {
     try {
-      const favRes = await api.getFavorites()
+      const favRes = await api.getFavorites();
       if (favRes.isSuccess && favRes.data) {
-        setIsFavorited(favRes.data.some(f => f.detailUrl === url))
+        setIsFavorited(favRes.data.some((f) => f.detailUrl === url));
       }
     } catch (e) {
-      console.error('Failed to check favorite:', e)
+      console.error("Failed to check favorite:", e);
     }
   }
 
   async function loadPlayer(ep) {
-    setActiveEp(ep)
-    setPlayerLoading(true)
-    setPlayerUrl('')
+    setActiveEp(ep);
+    setPlayerLoading(true);
+    setPlayerUrl("");
     try {
-      const data = await api.getPlayUrl(ep.url)
+      const data = await api.getPlayUrl(ep.url);
       if (data.isSuccess) {
-        setPlayerUrl(data.url)
+        setPlayerUrl(data.url);
       } else {
-        setPlayerUrl(ep.url)
+        setPlayerUrl(ep.url);
       }
     } catch {
-      setPlayerUrl(ep.url)
+      setPlayerUrl(ep.url);
     }
-    setPlayerLoading(false)
+    setPlayerLoading(false);
   }
 
   function playFirst() {
-    if (!firstEpisode) return
-    setShowPlayer(true)
-    loadPlayer(firstEpisode)
+    if (!firstEpisode) return;
+    setShowPlayer(true);
+    loadPlayer(firstEpisode);
   }
 
   function switchEp(ep) {
-    if (ep.url === activeEp?.url) return
-    setShowPlayer(true)
-    loadPlayer(ep)
+    if (ep.url === activeEp?.url) return;
+    setShowPlayer(true);
+    loadPlayer(ep);
   }
 
   async function toggleFavorite() {
     try {
       if (isFavorited) {
-        await api.removeFavorite(url)
+        await api.removeFavorite(url);
       } else {
         await api.saveFavorite({
           title: titleParam,
-          cover: detail?.cover || '',
+          cover: detail?.cover || "",
           detailUrl: url,
-          sourceName: detail?.source || ''
-        })
+          sourceName: detail?.source || "",
+        });
       }
-      setIsFavorited(!isFavorited)
+      setIsFavorited(!isFavorited);
     } catch (e) {
-      console.error('Failed to toggle favorite:', e)
+      console.error("Failed to toggle favorite:", e);
     }
   }
 
@@ -111,13 +111,13 @@ export default function Detail() {
         <div className="sk-layout">
           <div className="sk-player skeleton" />
           <div className="sk-info">
-            <div className="skeleton" style={{ width: '70%', height: 24, marginBottom: 12 }} />
-            <div className="skeleton" style={{ width: '50%', height: 14, marginBottom: 8 }} />
-            <div className="skeleton" style={{ width: '60%', height: 14, marginBottom: 8 }} />
+            <div className="skeleton" style={{ width: "70%", height: 24, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: "50%", height: 14, marginBottom: 8 }} />
+            <div className="skeleton" style={{ width: "60%", height: 14, marginBottom: 8 }} />
           </div>
         </div>
       </div>
-    )
+    );
   }
 
   if (error) {
@@ -125,9 +125,11 @@ export default function Detail() {
       <div className="page error-box">
         <ErrorIcon size={48} color="var(--text3)" strokeWidth={1.5} />
         <p>{error}</p>
-        <button className="back-btn" onClick={() => navigate(-1)}>返回</button>
+        <button className="back-btn" onClick={() => navigate(-1)}>
+          返回
+        </button>
       </div>
-    )
+    );
   }
 
   return (
@@ -184,40 +186,44 @@ export default function Detail() {
             {detail?.directors?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">导演</span>
-                <span className="meta-value">{detail.directors.join(' / ')}</span>
+                <span className="meta-value">{detail.directors.join(" / ")}</span>
               </div>
             )}
             {detail?.actors?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">演员</span>
-                <span className="meta-value">{detail.actors.slice(0, 6).join(' / ')}</span>
+                <span className="meta-value">{detail.actors.slice(0, 6).join(" / ")}</span>
               </div>
             )}
             {detail?.genres?.length > 0 && (
               <div className="meta-row">
                 <span className="meta-label">类型</span>
                 <span className="meta-tags">
-                  {detail.genres.map(g => <span key={g} className="tag">{g}</span>)}
+                  {detail.genres.map((g) => (
+                    <span key={g} className="tag">
+                      {g}
+                    </span>
+                  ))}
                 </span>
               </div>
             )}
           </div>
           <div className="di-actions">
             <button
-              className={`action-btn ${isFavorited ? 'favorited' : 'primary'}`}
+              className={`action-btn ${isFavorited ? "favorited" : "primary"}`}
               onClick={toggleFavorite}
             >
               <HeartIcon size={16} filled />
-              {isFavorited ? '已收藏' : '收藏'}
+              {isFavorited ? "已收藏" : "收藏"}
             </button>
           </div>
           <div className="di-intro">
             {detail?.intro ? (
-              <p className="di-intro-text">{detail.intro.replace(/&[a-z]+;/gi, '').trim()}</p>
+              <p className="di-intro-text">{detail.intro.replace(/&[a-z]+;/gi, "").trim()}</p>
             ) : (
               <p className="di-intro-pending">
-                <span className="intro-sk-line" style={{ width: '90%' }} />
-                <span className="intro-sk-line" style={{ width: '75%' }} />
+                <span className="intro-sk-line" style={{ width: "90%" }} />
+                <span className="intro-sk-line" style={{ width: "75%" }} />
               </p>
             )}
           </div>
@@ -239,7 +245,7 @@ export default function Detail() {
               {ch.episodes?.map((ep, ei) => (
                 <button
                   key={ei}
-                  className={`ep-btn ${activeEp && ep.url === activeEp.url ? 'active' : ''}`}
+                  className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
                   onClick={() => switchEp(ep)}
                 >
                   {ep.title || `第${ei + 1}集`}
@@ -256,5 +262,5 @@ export default function Detail() {
         )}
       </div>
     </div>
-  )
+  );
 }

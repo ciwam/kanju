@@ -1,4 +1,4 @@
-import { ErrorIcon } from './icons'
+import { ErrorIcon } from "./icons";
 
 export default function ErrorPage({ onRetry }) {
   return (
@@ -12,7 +12,9 @@ export default function ErrorPage({ onRetry }) {
         <div className="error-info">
           <div className="error-info-item">
             <span className="error-label">后端地址:</span>
-            <span className="error-value">{import.meta.env.VITE_API_URL || 'http://localhost:28088'}</span>
+            <span className="error-value">
+              {import.meta.env.VITE_API_URL || "http://localhost:28088"}
+            </span>
           </div>
           <div className="error-info-item">
             <span className="error-label">错误原因:</span>
@@ -20,13 +22,22 @@ export default function ErrorPage({ onRetry }) {
           </div>
         </div>
         <button className="retry-btn" onClick={onRetry}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="23 4 23 10 17 10"/>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
           </svg>
           重新连接
         </button>
       </div>
     </div>
-  )
+  );
 }

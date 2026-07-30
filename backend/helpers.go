@@ -1,0 +1,236 @@
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Server holds shared runtime state.
+type Server struct {
+	db        *sql.DB
+	tokens    *TokenCache
+	rl        *rateLimiter
+	staticDir string
+	port      string
+}
+
+func logInfo(format string, args ...any) { log.Printf("[INFO] "+format, args...) }
+func logWarn(format string, args ...any) { log.Printf("[WARN] "+format, args...) }
+
+// newUUID returns an RFC4122 v4 UUID string without external deps.
+func newUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func readJSONMap(r *http.Request) (map[string]any, error) {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) == 0 {
+		return map[string]any{}, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func readJSONRaw(r *http.Request) ([]byte, error) {
+	return io.ReadAll(r.Body)
+}
+
+// ---- map helpers (mirror the Java JsonObject getters) ----
+
+func getStr(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		return formatNumber(t)
+	case bool:
+		return fmt.Sprintf("%v", t)
+	case json.Number:
+		return t.String()
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+func getStrDefault(m map[string]any, key, def string) string {
+	v := getStr(m, key)
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+func getInt(m map[string]any, key string) int {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0
+	}
+	switch t := v.(type) {
+	case float64:
+		return int(t)
+	case int:
+		return t
+	case json.Number:
+		i, _ := t.Int64()
+		return int(i)
+	case string:
+		var i int
+		if _, err := fmt.Sscanf(t, "%d", &i); err == nil {
+			return i
+		}
+	}
+	return 0
+}
+
+func getIntDefault(m map[string]any, key string, def int) int {
+	if _, ok := m[key]; !ok {
+		return def
+	}
+	v := getInt(m, key)
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+func getBool(m map[string]any, key string) bool {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return false
+	}
+	switch t := v.(type) {
+	case bool:
+		return t
+	case float64:
+		return t != 0
+	case string:
+		return t == "true" || t == "1"
+	}
+	return false
+}
+
+func formatNumber(f float64) string {
+	if f == float64(int64(f)) {
+		return fmt.Sprintf("%d", int64(f))
+	}
+	return fmt.Sprintf("%v", f)
+}
+
+// siteSourceFromMap builds a SiteSource from a request map (camelCase keys).
+func siteSourceFromMap(m map[string]any) *SiteSource {
+	return &SiteSource{
+		Name:                  getStr(m, "name"),
+		BaseURL:               getStr(m, "baseUrl"),
+		SearchURL:             getStr(m, "searchUrl"),
+		SearchPostData:        getStr(m, "searchPostData"),
+		RuleResultList:        getStr(m, "ruleResultList"),
+		RuleResultCover:       getStr(m, "ruleResultCover"),
+		ResultCoverPrefix:     getStr(m, "resultCoverPrefix"),
+		RuleResultLink:        getStr(m, "ruleResultLink"),
+		ResultLinkPrefix:      getStr(m, "resultLinkPrefix"),
+		RuleResultTitle:       getStr(m, "ruleResultTitle"),
+		RuleDetailCover:       getStr(m, "ruleDetailCover"),
+		RuleDetailCoverPrefix: getStr(m, "ruleDetailCoverPrefix"),
+		RuleDetailIntro:       getStr(m, "ruleDetailIntro"),
+		RuleChannelGroups:     getStr(m, "ruleChannelGroups"),
+		RuleEpList:            getStr(m, "ruleEpList"),
+		RuleEpTitle:           getStr(m, "ruleEpTitle"),
+		RuleEpLink:            getStr(m, "ruleEpLink"),
+		RuleEpLinkPrefix:      getStr(m, "ruleEpLinkPrefix"),
+		RuleIndex1List:        getStr(m, "ruleIndex1List"),
+		Index1Title:           getStr(m, "index1Title"),
+		RuleIndex2List:        getStr(m, "ruleIndex2List"),
+		Index2Title:           getStr(m, "index2Title"),
+		RuleIndex3List:        getStr(m, "ruleIndex3List"),
+		Index3Title:           getStr(m, "index3Title"),
+		RuleIndex4List:        getStr(m, "ruleIndex4List"),
+		Index4Title:           getStr(m, "index4Title"),
+		RuleIndexLink:         getStr(m, "ruleIndexLink"),
+		IndexLinkPrefix:       getStr(m, "indexLinkPrefix"),
+		RuleIndexTitle:        getStr(m, "ruleIndexTitle"),
+		RuleIndexCover:        getStr(m, "ruleIndexCover"),
+		IndexCoverPrefix:      getStr(m, "indexCoverPrefix"),
+		RuleIndexActor:        getStr(m, "ruleIndexActor"),
+		WebIndexURL:           getStr(m, "webIndexUrl"),
+		UserAgent:             getStr(m, "userAgent"),
+		ReqType:               getStrDefault(m, "reqType", "get"),
+		ReqCharset:            getStrDefault(m, "reqCharset", "utf-8"),
+		HtmlCharset:           getStrDefault(m, "htmlCharset", "utf-8"),
+		SerialNumber:          getIntDefault(m, "serialNumber", 1),
+		IsDisable:             boolToInt(getBool(m, "isDisable")),
+		SourceType:            getStrDefault(m, "sourceType", "html"),
+		ApiDetailURL:          getStr(m, "apiDetailUrl"),
+		RemoteConfigURL:       getStr(m, "remoteConfigUrl"),
+		BackupBaseURL:         getStr(m, "backupBaseUrl"),
+	}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// ---- simple in-memory rate limiter ----
+
+type rateLimiter struct {
+	mu       sync.Mutex
+	attempts map[string]int
+	windows  map[string]int64
+}
+
+func newRateLimiter() *rateLimiter {
+	return &rateLimiter{attempts: map[string]int{}, windows: map[string]int64{}}
+}
+
+// limited reports whether the key has exceeded maxAttempts within windowSeconds.
+func (r *rateLimiter) limited(key string, maxAttempts, windowSeconds int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().Unix()
+	if w, ok := r.windows[key]; !ok || now-w > int64(windowSeconds) {
+		r.attempts[key] = 1
+		r.windows[key] = now
+		return false
+	}
+	r.attempts[key]++
+	return r.attempts[key] > maxAttempts
+}
+
+// bearerToken extracts the token from the Authorization header.
+func bearerToken(r *http.Request) string {
+	t := r.Header.Get("Authorization")
+	if strings.HasPrefix(t, "Bearer ") {
+		return t[len("Bearer "):]
+	}
+	return t
+}

@@ -1,175 +1,206 @@
-import { useState, useEffect, useRef } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { createHlsConfig, setupHlsErrorRecovery, setupStallRecovery, optimizeVideoElement } from '../hlsConfig'
+import { useState, useEffect, useRef } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import {
+  createHlsConfig,
+  setupHlsErrorRecovery,
+  setupStallRecovery,
+  optimizeVideoElement,
+} from "../hlsConfig";
 
 export default function Player() {
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const dpRef = useRef(null)
-  const containerRef = useRef(null)
-  const saveChainRef = useRef(Promise.resolve())
-  const stallCleanupRef = useRef(null)
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const dpRef = useRef(null);
+  const containerRef = useRef(null);
+  const saveChainRef = useRef(Promise.resolve());
+  const stallCleanupRef = useRef(null);
 
-  const url = searchParams.get('url') || ''
-  const title = searchParams.get('title') || ''
-  const videoTitle = searchParams.get('videoTitle') || ''
-  const sourceUrl = searchParams.get('sourceUrl') || ''
-  const cover = searchParams.get('cover') || ''
-  const startPos = parseInt(searchParams.get('startPos')) || 0
+  const url = searchParams.get("url") || "";
+  const title = searchParams.get("title") || "";
+  const videoTitle = searchParams.get("videoTitle") || "";
+  const sourceUrl = searchParams.get("sourceUrl") || "";
+  const cover = searchParams.get("cover") || "";
+  const startPos = parseInt(searchParams.get("startPos")) || 0;
 
-  const [playerUrl, setPlayerUrl] = useState('')
-  const [playerLoading, setPlayerLoading] = useState(true)
-  const [isIframe, setIsIframe] = useState(false)
-  const [error, setError] = useState('')
+  const [playerUrl, setPlayerUrl] = useState("");
+  const [playerLoading, setPlayerLoading] = useState(true);
+  const [isIframe, setIsIframe] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!url) {
-      setError('缺少播放地址')
-      setPlayerLoading(false)
-      return
+      setError("缺少播放地址");
+      setPlayerLoading(false);
+      return;
     }
-    loadPlayer()
+    loadPlayer();
     return () => {
-      if (stallCleanupRef.current) stallCleanupRef.current()
-      if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
-    }
-  }, [url])
+      if (stallCleanupRef.current) stallCleanupRef.current();
+      if (dpRef.current) {
+        dpRef.current.destroy();
+        dpRef.current = null;
+      }
+    };
+  }, [url]);
 
   async function loadPlayer() {
-    setPlayerLoading(true)
+    setPlayerLoading(true);
     try {
-      const res = await api.getPlayUrl(url)
+      const res = await api.getPlayUrl(url);
       if (res.isSuccess) {
-        setPlayerUrl(res.url)
-        setIsIframe(res.type === 'iframe')
-        if (res.type !== 'iframe') {
-          setPlayerLoading(false)
-          setTimeout(() => initPlayer(res.url, res.type), 0)
-          return
+        setPlayerUrl(res.url);
+        setIsIframe(res.type === "iframe");
+        if (res.type !== "iframe") {
+          setPlayerLoading(false);
+          setTimeout(() => initPlayer(res.url, res.type), 0);
+          return;
         }
       } else {
-        setPlayerUrl(url)
-        setIsIframe(true)
+        setPlayerUrl(url);
+        setIsIframe(true);
       }
     } catch {
-      setPlayerUrl(url)
-      setIsIframe(true)
+      setPlayerUrl(url);
+      setIsIframe(true);
     }
-    setPlayerLoading(false)
+    setPlayerLoading(false);
   }
 
   function initPlayer(videoUrl, type) {
-    const container = containerRef.current
-    if (!container) return
-    if (dpRef.current) { dpRef.current.destroy(); dpRef.current = null }
-    container.replaceChildren()
+    const container = containerRef.current;
+    if (!container) return;
+    if (dpRef.current) {
+      dpRef.current.destroy();
+      dpRef.current = null;
+    }
+    container.replaceChildren();
 
-    import('dplayer').then(({ default: DPlayer }) => {
-      if (type === 'm3u8' || videoUrl.includes('.m3u8')) {
-        import('hls.js').then(({ default: Hls }) => {
-          const hlsConfig = createHlsConfig()
-          const hls = new Hls(hlsConfig)
+    import("dplayer")
+      .then(({ default: DPlayer }) => {
+        if (type === "m3u8" || videoUrl.includes(".m3u8")) {
+          import("hls.js")
+            .then(({ default: Hls }) => {
+              const hlsConfig = createHlsConfig();
+              const hls = new Hls(hlsConfig);
 
-          dpRef.current = new DPlayer({
-            container,
-            video: { url: videoUrl, type: 'customHls' },
-            customType: {
-              customHls: function(video, player) {
-                optimizeVideoElement(video)
-                hls.loadSource(video.src)
-                hls.attachMedia(video)
+              dpRef.current = new DPlayer({
+                container,
+                video: { url: videoUrl, type: "customHls" },
+                customType: {
+                  customHls: function (video, player) {
+                    optimizeVideoElement(video);
+                    hls.loadSource(video.src);
+                    hls.attachMedia(video);
 
-                hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                  video.play().catch(() => {})
-                })
+                    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                      video.play().catch(() => {});
+                    });
 
-                hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                  if (video.buffered.length > 0) {
-                    const end = video.buffered.end(video.buffered.length - 1)
-                    const current = video.currentTime
-                    if (end - current > 15) {
-                      try { video.buffered.start(0) } catch {}
-                    }
-                  }
-                })
+                    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+                      if (video.buffered.length > 0) {
+                        const end = video.buffered.end(video.buffered.length - 1);
+                        const current = video.currentTime;
+                        if (end - current > 15) {
+                          try {
+                            video.buffered.start(0);
+                          } catch {}
+                        }
+                      }
+                    });
 
-                hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-                  console.log('[HLS] Level switched:', data.level, data.auto)
-                })
+                    hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+                      console.log("[HLS] Level switched:", data.level, data.auto);
+                    });
 
-                setupHlsErrorRecovery(hls, player)
-                stallCleanupRef.current = setupStallRecovery(video, hls)
+                    setupHlsErrorRecovery(hls, player);
+                    stallCleanupRef.current = setupStallRecovery(video, hls);
+                  },
+                },
+                autoplay: true,
+              });
+              setupEvents();
+              if (startPos > 0 && dpRef.current.video) {
+                dpRef.current.video.currentTime = startPos;
               }
-            },
-            autoplay: true
-          })
-          setupEvents()
-          if (startPos > 0 && dpRef.current.video) {
-            dpRef.current.video.currentTime = startPos
-          }
-        }).catch(e => console.error('Failed to load hls.js:', e))
-        return
-      }
-      dpRef.current = new DPlayer({ container, video: { url: videoUrl, type: 'auto' }, autoplay: true })
-      setupEvents()
-      if (startPos > 0 && dpRef.current.video) {
-        dpRef.current.video.currentTime = startPos
-      }
-    }).catch(e => console.error('Failed to load DPlayer:', e))
+            })
+            .catch((e) => console.error("Failed to load hls.js:", e));
+          return;
+        }
+        dpRef.current = new DPlayer({
+          container,
+          video: { url: videoUrl, type: "auto" },
+          autoplay: true,
+        });
+        setupEvents();
+        if (startPos > 0 && dpRef.current.video) {
+          dpRef.current.video.currentTime = startPos;
+        }
+      })
+      .catch((e) => console.error("Failed to load DPlayer:", e));
   }
 
   function setupEvents() {
-    if (!dpRef.current) return
-    dpRef.current.on('pause', () => {
-      if (dpRef.current?.video) saveProgress()
-    })
-    dpRef.current.on('error', () => {
-      setIsIframe(true)
-      setPlayerUrl(url)
-    })
+    if (!dpRef.current) return;
+    dpRef.current.on("pause", () => {
+      if (dpRef.current?.video) saveProgress();
+    });
+    dpRef.current.on("error", () => {
+      setIsIframe(true);
+      setPlayerUrl(url);
+    });
   }
 
   function saveProgress() {
-    if (!dpRef.current?.video) return
-    saveChainRef.current = saveChainRef.current.then(() =>
-      api.saveHistory({
-        title: videoTitle || title,
-        cover,
-        sourceName: '',
-        sourceUrl,
-        episodeTitle: title,
-        playUrl: url,
-        position: Math.floor(dpRef.current.video.currentTime || 0),
-        duration: Math.floor(dpRef.current.video.duration || 0)
-      })
-    ).catch((e) => console.error('Failed to save progress:', e))
+    if (!dpRef.current?.video) return;
+    saveChainRef.current = saveChainRef.current
+      .then(() =>
+        api.saveHistory({
+          title: videoTitle || title,
+          cover,
+          sourceName: "",
+          sourceUrl,
+          episodeTitle: title,
+          playUrl: url,
+          position: Math.floor(dpRef.current.video.currentTime || 0),
+          duration: Math.floor(dpRef.current.video.duration || 0),
+        })
+      )
+      .catch((e) => console.error("Failed to save progress:", e));
   }
 
   useEffect(() => {
-    const interval = setInterval(() => { if (dpRef.current?.video) saveProgress() }, 15000)
-    const handleBeforeUnload = () => { if (dpRef.current?.video) saveProgress() }
-    window.addEventListener('beforeunload', handleBeforeUnload)
+    const interval = setInterval(() => {
+      if (dpRef.current?.video) saveProgress();
+    }, 15000);
+    const handleBeforeUnload = () => {
+      if (dpRef.current?.video) saveProgress();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
-      clearInterval(interval)
-      window.removeEventListener('beforeunload', handleBeforeUnload)
-      if (dpRef.current?.video) saveProgress()
-    }
-  }, [])
+      clearInterval(interval);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (dpRef.current?.video) saveProgress();
+    };
+  }, []);
 
   if (error) {
     return (
       <div className="page error-box">
         <p>{error}</p>
-        <button className="back-btn" onClick={() => navigate(-1)}>返回</button>
+        <button className="back-btn" onClick={() => navigate(-1)}>
+          返回
+        </button>
       </div>
-    )
+    );
   }
 
   return (
     <div className="player-page">
       <div className="player-header">
-        <button className="back-btn" onClick={() => navigate(-1)}>← 返回</button>
+        <button className="back-btn" onClick={() => navigate(-1)}>
+          ← 返回
+        </button>
         <span className="player-title">{videoTitle || title}</span>
       </div>
       <div className="player-container">
@@ -188,5 +219,5 @@ export default function Player() {
         )}
       </div>
     </div>
-  )
+  );
 }

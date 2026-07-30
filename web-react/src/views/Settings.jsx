@@ -1,148 +1,154 @@
-import { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { useAuth } from '../components/AuthContext'
-import { UserIcon } from '../components/icons'
+import { useState, useEffect, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { useAuth } from "../components/AuthContext";
+import { UserIcon } from "../components/icons";
 
 export default function Settings() {
-  const [sources, setSources] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [showImport, setShowImport] = useState(false)
-  const [importJson, setImportJson] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(null)
-  const [toastMsg, setToastMsg] = useState('')
-  const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [updateResults, setUpdateResults] = useState(null)
-  const toastTimerRef = useRef(null)
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
+  const [sources, setSources] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importJson, setImportJson] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [toastMsg, setToastMsg] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResults, setUpdateResults] = useState(null);
+  const toastTimerRef = useRef(null);
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
-    loadSources()
-    return () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current) }
-  }, [])
+    loadSources();
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   async function loadSources() {
-    setLoading(true)
+    setLoading(true);
     try {
-      const data = await api.getSources()
-      setSources(data.isSuccess ? (data.data || []) : [])
+      const data = await api.getSources();
+      setSources(data.isSuccess ? data.data || [] : []);
     } catch (e) {
-      console.error('Failed to load sources:', e)
+      console.error("Failed to load sources:", e);
     }
-    setLoading(false)
+    setLoading(false);
   }
 
   async function toggleSource(baseUrl) {
     try {
-      await api.toggleSource(baseUrl)
-      loadSources()
+      await api.toggleSource(baseUrl);
+      loadSources();
     } catch (e) {
-      console.error('Failed to toggle source:', e)
+      console.error("Failed to toggle source:", e);
     }
   }
 
   async function deleteSource(baseUrl) {
     try {
-      await api.deleteSource(baseUrl)
-      setConfirmDelete(null)
-      loadSources()
+      await api.deleteSource(baseUrl);
+      setConfirmDelete(null);
+      loadSources();
     } catch (e) {
-      console.error('Failed to delete source:', e)
+      console.error("Failed to delete source:", e);
     }
   }
 
   function showToast(msg) {
-    setToastMsg(msg)
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => setToastMsg(''), 3000)
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(""), 3000);
   }
 
   async function importSources() {
     try {
-      const parsed = JSON.parse(importJson)
-      const sourcesArr = Array.isArray(parsed) ? parsed : [parsed]
-      const valid = sourcesArr.filter(s => s && typeof s === 'object' && s.baseUrl && typeof s.baseUrl === 'string')
+      const parsed = JSON.parse(importJson);
+      const sourcesArr = Array.isArray(parsed) ? parsed : [parsed];
+      const valid = sourcesArr.filter(
+        (s) => s && typeof s === "object" && s.baseUrl && typeof s.baseUrl === "string"
+      );
       if (valid.length === 0) {
-        showToast('未找到有效的站源数据')
-        return
+        showToast("未找到有效的站源数据");
+        return;
       }
-      await api.batchSaveSources(valid)
-      setShowImport(false)
-      setImportJson('')
-      loadSources()
+      await api.batchSaveSources(valid);
+      setShowImport(false);
+      setImportJson("");
+      loadSources();
     } catch {
-      showToast('JSON 格式错误')
+      showToast("JSON 格式错误");
     }
   }
 
   function exportSources() {
-    const json = JSON.stringify(sources, null, 2)
-    const blob = new Blob([json], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'tita-sources.json'
-    a.click()
-    URL.revokeObjectURL(url)
+    const json = JSON.stringify(sources, null, 2);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "kanju-sources.json";
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function checkUpdates() {
-    setCheckingUpdate(true)
-    setUpdateResults(null)
+    setCheckingUpdate(true);
+    setUpdateResults(null);
     try {
-      const res = await api.checkSourceUpdate()
+      const res = await api.checkSourceUpdate();
       if (res.isSuccess) {
-        setUpdateResults(res.data || [])
-        const updatable = (res.data || []).filter(r => r.hasRemoteConfig && r.remoteConfigUpdated)
+        setUpdateResults(res.data || []);
+        const updatable = (res.data || []).filter(
+          (r) => r.hasRemoteConfig && r.remoteConfigUpdated
+        );
         if (updatable.length > 0) {
-          showToast(`发现 ${updatable.length} 个站源有更新`)
+          showToast(`发现 ${updatable.length} 个站源有更新`);
         } else {
-          showToast('暂无站源更新')
+          showToast("暂无站源更新");
         }
       } else {
-        showToast(res.errorMsg || '检查更新失败')
+        showToast(res.errorMsg || "检查更新失败");
       }
     } catch (e) {
-      console.error('Check update failed:', e)
-      showToast('检查更新失败')
+      console.error("Check update failed:", e);
+      showToast("检查更新失败");
     }
-    setCheckingUpdate(false)
+    setCheckingUpdate(false);
   }
 
   async function applyUpdate(item) {
     try {
-      const res = await api.applySourceUpdate(item.baseUrl, item.remoteConfig)
+      const res = await api.applySourceUpdate(item.baseUrl, item.remoteConfig);
       if (res.isSuccess) {
-        showToast(`${item.name} 已更新`)
-        loadSources()
-        setUpdateResults(null)
+        showToast(`${item.name} 已更新`);
+        loadSources();
+        setUpdateResults(null);
       } else {
-        showToast(res.errorMsg || '更新失败')
+        showToast(res.errorMsg || "更新失败");
       }
     } catch (e) {
-      console.error('Apply update failed:', e)
-      showToast('更新失败')
+      console.error("Apply update failed:", e);
+      showToast("更新失败");
     }
   }
 
   async function switchBackup(item) {
     try {
-      const res = await api.switchToBackup(item.baseUrl)
+      const res = await api.switchToBackup(item.baseUrl);
       if (res.isSuccess) {
-        showToast(res.msg || '已切换到备用地址')
-        loadSources()
-        setUpdateResults(null)
+        showToast(res.msg || "已切换到备用地址");
+        loadSources();
+        setUpdateResults(null);
       } else {
-        showToast(res.errorMsg || '切换失败')
+        showToast(res.errorMsg || "切换失败");
       }
     } catch (e) {
-      console.error('Switch backup failed:', e)
-      showToast('切换失败')
+      console.error("Switch backup failed:", e);
+      showToast("切换失败");
     }
   }
 
-  if (loading) return <div className="loading">加载中...</div>
+  if (loading) return <div className="loading">加载中...</div>;
 
   return (
     <div className="page settings-page">
@@ -160,10 +166,20 @@ export default function Settings() {
               <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
               <div>
                 <div className="user-card-name">{user.username}</div>
-                <div className="user-card-role">{user.role === 'admin' ? '管理员' : '普通用户'}</div>
+                <div className="user-card-role">
+                  {user.role === "admin" ? "管理员" : "普通用户"}
+                </div>
               </div>
             </div>
-            <button className="btn-outline" onClick={() => { logout(); navigate('/') }}>退出登录</button>
+            <button
+              className="btn-outline"
+              onClick={() => {
+                logout();
+                navigate("/");
+              }}
+            >
+              退出登录
+            </button>
           </div>
         ) : (
           <Link to="/login" className="user-card user-card-guest">
@@ -177,14 +193,18 @@ export default function Settings() {
         <div className="section-header">
           <h3>站源管理</h3>
           <div className="section-actions">
-            <button className="btn-outline" onClick={() => setShowImport(true)}>导入</button>
-            <button className="btn-outline" onClick={exportSources}>导出</button>
+            <button className="btn-outline" onClick={() => setShowImport(true)}>
+              导入
+            </button>
+            <button className="btn-outline" onClick={exportSources}>
+              导出
+            </button>
             <button
               className="btn-outline btn-check-update"
               onClick={checkUpdates}
               disabled={checkingUpdate}
             >
-              {checkingUpdate ? '检查中...' : '检查更新'}
+              {checkingUpdate ? "检查中..." : "检查更新"}
             </button>
           </div>
         </div>
@@ -199,12 +219,14 @@ export default function Settings() {
                 </div>
                 <div className="source-actions">
                   <button
-                    className={`btn-toggle ${s.enabled ? 'active' : ''}`}
+                    className={`btn-toggle ${s.enabled ? "active" : ""}`}
                     onClick={() => toggleSource(s.baseUrl)}
                   >
-                    {s.enabled ? '已启用' : '已禁用'}
+                    {s.enabled ? "已启用" : "已禁用"}
                   </button>
-                  <button className="btn-del" onClick={() => setConfirmDelete(s.baseUrl)}>删除</button>
+                  <button className="btn-del" onClick={() => setConfirmDelete(s.baseUrl)}>
+                    删除
+                  </button>
                 </div>
               </div>
             ))}
@@ -221,32 +243,28 @@ export default function Settings() {
                 <div key={idx} className="update-item">
                   <div className="update-info">
                     <span className="update-name">{item.name}</span>
-                    <span className={`update-status ${item.apiReachable ? 'online' : 'offline'}`}>
-                      {item.apiReachable ? '可用' : '不可用'}
+                    <span className={`update-status ${item.apiReachable ? "online" : "offline"}`}>
+                      {item.apiReachable ? "可用" : "不可用"}
                     </span>
                     {item.backupBaseUrl && !item.apiReachable && item.backupReachable && (
                       <span className="update-config has-update">备用可用</span>
                     )}
                     {item.hasRemoteConfig && (
-                      <span className={`update-config ${item.remoteConfigUpdated ? 'has-update' : ''}`}>
-                        {item.remoteConfigUpdated ? '有更新' : '已是最新'}
+                      <span
+                        className={`update-config ${item.remoteConfigUpdated ? "has-update" : ""}`}
+                      >
+                        {item.remoteConfigUpdated ? "有更新" : "已是最新"}
                       </span>
                     )}
                   </div>
                   <div className="update-actions">
                     {!item.apiReachable && item.backupBaseUrl && item.backupReachable && (
-                      <button
-                        className="btn-apply-update"
-                        onClick={() => switchBackup(item)}
-                      >
+                      <button className="btn-apply-update" onClick={() => switchBackup(item)}>
                         切换备用
                       </button>
                     )}
                     {item.hasRemoteConfig && item.remoteConfigUpdated && (
-                      <button
-                        className="btn-apply-update"
-                        onClick={() => applyUpdate(item)}
-                      >
+                      <button className="btn-apply-update" onClick={() => applyUpdate(item)}>
                         应用更新
                       </button>
                     )}
@@ -268,8 +286,12 @@ export default function Settings() {
               placeholder="粘贴站源 JSON..."
             />
             <div className="modal-buttons">
-              <button className="btn-cancel" onClick={() => setShowImport(false)}>取消</button>
-              <button className="btn-confirm" onClick={importSources}>导入</button>
+              <button className="btn-cancel" onClick={() => setShowImport(false)}>
+                取消
+              </button>
+              <button className="btn-confirm" onClick={importSources}>
+                导入
+              </button>
             </div>
           </div>
         </div>
@@ -281,8 +303,12 @@ export default function Settings() {
             <h3>确认删除</h3>
             <p>确定要删除这个站源吗？</p>
             <div className="modal-buttons">
-              <button className="btn-cancel" onClick={() => setConfirmDelete(null)}>取消</button>
-              <button className="btn-confirm" onClick={() => deleteSource(confirmDelete)}>删除</button>
+              <button className="btn-cancel" onClick={() => setConfirmDelete(null)}>
+                取消
+              </button>
+              <button className="btn-confirm" onClick={() => deleteSource(confirmDelete)}>
+                删除
+              </button>
             </div>
           </div>
         </div>
@@ -294,5 +320,5 @@ export default function Settings() {
         </div>
       )}
     </div>
-  )
+  );
 }

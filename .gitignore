@@ -1,12 +1,28 @@
-other/
-h5app/target/
-h5app/data/
-h5app/dependency-reduced-pom.xml
-h5app/src/main/resources/static/
-web/node_modules/
-web/dist/
+# Build artifacts
+/dist/
 web-react/node_modules/
 web-react/dist/
-.claude
-data
 .vite
+
+# Runtime data & logs
+data/
+kanju.pid
+kanju.log
+
+# Go
+*.out
+/coverage*
+
+# Tooling
+.claude
+.workbuddy/
+
+# Editor & OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Lint cache
+.eslintcache
+web-react/.eslintcache

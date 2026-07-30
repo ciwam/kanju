@@ -1,16 +1,23 @@
 export function createHlsConfig() {
-  let maxLevel = -1
+  let maxLevel = -1;
   try {
-    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     if (conn) {
-      const downlink = conn.downlink || 10
-      const effectiveType = conn.effectiveType || '4g'
-      if (effectiveType === 'slow-2g' || effectiveType === '2g' || downlink < 0.5) {
-        maxLevel = 0
-      } else if (effectiveType === '3g' || downlink < 2) {
-        maxLevel = 2
+      const downlink = conn.downlink || 10;
+      const effectiveType = conn.effectiveType || "4g";
+      if (effectiveType === "slow-2g" || effectiveType === "2g" || downlink < 0.5) {
+        maxLevel = 0;
+      } else if (effectiveType === "3g" || downlink < 2) {
+        maxLevel = 2;
       }
-      console.log('[HLS] Network:', effectiveType, 'downlink:', downlink + 'Mbps', 'maxLevel:', maxLevel)
+      console.log(
+        "[HLS] Network:",
+        effectiveType,
+        "downlink:",
+        downlink + "Mbps",
+        "maxLevel:",
+        maxLevel
+      );
     }
   } catch {}
 
@@ -58,113 +65,120 @@ export function createHlsConfig() {
     liveSyncDurationCount: 3,
     liveMaxLatencyDurationCount: 6,
 
-    testBandwidth: true
-  }
+    testBandwidth: true,
+  };
 }
 
 export function setupHlsErrorRecovery(hls, player) {
-  let mediaErrorRetryCount = 0
-  let networkErrorRetryCount = 0
-  const MAX_MEDIA_RETRIES = 3
-  const MAX_NETWORK_RETRIES = 5
+  let mediaErrorRetryCount = 0;
+  let networkErrorRetryCount = 0;
+  const MAX_MEDIA_RETRIES = 3;
+  const MAX_NETWORK_RETRIES = 5;
 
   hls.on(Hls.Events.ERROR, (event, data) => {
-    if (!data.fatal) return
+    if (!data.fatal) return;
 
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-      networkErrorRetryCount++
+      networkErrorRetryCount++;
       if (networkErrorRetryCount <= MAX_NETWORK_RETRIES) {
-        console.warn(`[HLS] Network error (${networkErrorRetryCount}/${MAX_NETWORK_RETRIES}), retrying...`)
-        setTimeout(() => {
-          if (hls.url) hls.startLoad()
-        }, Math.min(1000 * networkErrorRetryCount, 8000))
+        console.warn(
+          `[HLS] Network error (${networkErrorRetryCount}/${MAX_NETWORK_RETRIES}), retrying...`
+        );
+        setTimeout(
+          () => {
+            if (hls.url) hls.startLoad();
+          },
+          Math.min(1000 * networkErrorRetryCount, 8000)
+        );
       } else {
-        console.error('[HLS] Max network retries reached, switching to iframe fallback')
+        console.error("[HLS] Max network retries reached, switching to iframe fallback");
         if (player?.video?.src) {
-          hls.destroy()
+          hls.destroy();
         }
       }
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-      mediaErrorRetryCount++
+      mediaErrorRetryCount++;
       if (mediaErrorRetryCount <= MAX_MEDIA_RETRIES) {
-        console.warn(`[HLS] Media error (${mediaErrorRetryCount}/${MAX_MEDIA_RETRIES}), recovering...`)
+        console.warn(
+          `[HLS] Media error (${mediaErrorRetryCount}/${MAX_MEDIA_RETRIES}), recovering...`
+        );
         try {
-          hls.recoverMediaError()
+          hls.recoverMediaError();
         } catch (e) {
-          console.warn('[HLS] recoverMediaError failed, trying swap codec')
+          console.warn("[HLS] recoverMediaError failed, trying swap codec");
           try {
-            hls.swapAudioCodec()
-            hls.recoverMediaError()
+            hls.swapAudioCodec();
+            hls.recoverMediaError();
           } catch {
-            mediaErrorRetryCount = MAX_MEDIA_RETRIES
+            mediaErrorRetryCount = MAX_MEDIA_RETRIES;
           }
         }
       } else {
-        console.error('[HLS] Max media retries reached')
-        hls.destroy()
+        console.error("[HLS] Max media retries reached");
+        hls.destroy();
       }
     } else {
-      console.error('[HLS] Unrecoverable error:', data)
-      hls.destroy()
+      console.error("[HLS] Unrecoverable error:", data);
+      hls.destroy();
     }
-  })
+  });
 
   hls.on(Hls.Events.FRAG_LOADED, () => {
-    networkErrorRetryCount = 0
-  })
+    networkErrorRetryCount = 0;
+  });
 
   hls.on(Hls.Events.MANIFEST_PARSED, () => {
-    networkErrorRetryCount = 0
-    mediaErrorRetryCount = 0
-  })
+    networkErrorRetryCount = 0;
+    mediaErrorRetryCount = 0;
+  });
 }
 
 export function setupStallRecovery(video, hls) {
-  let stallCount = 0
-  let lastStallTime = 0
+  let stallCount = 0;
+  let lastStallTime = 0;
 
   const checkStall = () => {
     if (!video || video.paused || video.ended || video.readyState >= 4) {
-      if (video && video.readyState >= 4) stallCount = 0
-      return
+      if (video && video.readyState >= 4) stallCount = 0;
+      return;
     }
 
-    const now = Date.now()
+    const now = Date.now();
     if (video.currentTime === lastStallTime && video.readyState < 4) {
       if (now - lastStallTime > 3000) {
-        stallCount++
-        console.warn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`)
+        stallCount++;
+        console.warn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`);
         if (stallCount <= 3) {
           try {
-            video.currentTime += 0.1
+            video.currentTime += 0.1;
           } catch {}
         }
         if (stallCount > 2 && hls) {
           try {
-            hls.recoverMediaError()
+            hls.recoverMediaError();
           } catch {}
         }
-        lastStallTime = now
+        lastStallTime = now;
       }
     } else {
-      lastStallTime = now
-      stallCount = 0
+      lastStallTime = now;
+      stallCount = 0;
     }
-  }
+  };
 
-  const interval = setInterval(checkStall, 1000)
-  return () => clearInterval(interval)
+  const interval = setInterval(checkStall, 1000);
+  return () => clearInterval(interval);
 }
 
 export function optimizeVideoElement(video) {
-  if (!video) return
-  video.preload = 'metadata'
-  video.setAttribute('playsinline', '')
-  video.setAttribute('webkit-playsinline', '')
-  video.setAttribute('x5-video-player-type', 'h5')
-  video.setAttribute('x5-video-player-fullscreen', 'true')
-  video.setAttribute('x5-video-orientation', 'portraint')
+  if (!video) return;
+  video.preload = "metadata";
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.setAttribute("x5-video-player-type", "h5");
+  video.setAttribute("x5-video-player-fullscreen", "true");
+  video.setAttribute("x5-video-orientation", "portraint");
   try {
-    video.setPointerCapture = video.setPointerCapture || (() => {})
+    video.setPointerCapture = video.setPointerCapture || (() => {});
   } catch {}
 }

@@ -1,0 +1,321 @@
+package main
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"regexp"
+	"time"
+)
+
+var usernameRE = regexp.MustCompile(`^[a-zA-Z0-9_\x{4e00}-\x{9fff}]+$`)
+
+func hashPassword(password, salt string) string {
+	h := sha256.New()
+	h.Write([]byte(salt))
+	h.Write([]byte(password))
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
+func scanUser(rows *sql.Rows) (*User, error) {
+	var u User
+	var token sql.NullString
+	var expires sql.NullTime
+	if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Salt, &u.Role, &token, &expires, &u.CreatedAt); err != nil {
+		return nil, err
+	}
+	u.Token = token
+	u.TokenExpiresAt = expires
+	return &u, nil
+}
+
+func (s *Server) registerUser(username, password string) (*User, error) {
+	if len(username) < 2 {
+		return nil, fmt.Errorf("用户名至少2个字符")
+	}
+	if !usernameRE.MatchString(username) {
+		return nil, fmt.Errorf("用户名只能包含字母、数字、下划线或中文")
+	}
+	if len(password) < 5 {
+		return nil, fmt.Errorf("密码至少5个字符")
+	}
+	var cnt int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM app_user WHERE username = ?", username).Scan(&cnt)
+	if cnt > 0 {
+		return nil, fmt.Errorf("用户名已存在")
+	}
+	salt := generateSalt()
+	hash := hashPassword(password, salt)
+	token := newUUID()
+	res, err := s.db.Exec(
+		`INSERT INTO app_user (username, password_hash, salt, role, token, token_expires_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		username, hash, salt, "user", token, time.Now().Add(TokenExpiry).Format(time.RFC3339), time.Now().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	u := &User{ID: id, Username: username, Role: "user", Token: sql.NullString{String: token, Valid: true}}
+	s.tokens.put(token, tokenEntry{userID: id, role: "user", expiresAt: time.Now().Add(TokenExpiry)})
+	return u, nil
+}
+
+func (s *Server) loginUser(username, password string) (*User, error) {
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("用户名和密码不能为空")
+	}
+	rows, err := s.db.Query("SELECT id, username, password_hash, salt, role, token, token_expires_at, created_at FROM app_user WHERE username = ?", username)
+	if err != nil {
+		return nil, err
+	}
+	var u *User
+	if rows.Next() {
+		u, err = scanUser(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if u == nil {
+		return nil, fmt.Errorf("用户名或密码错误")
+	}
+	if hashPassword(password, u.Salt) != u.PasswordHash {
+		return nil, fmt.Errorf("用户名或密码错误")
+	}
+	newToken := newUUID()
+	expiry := time.Now().Add(TokenExpiry)
+	_, err = s.db.Exec("UPDATE app_user SET token = ?, token_expires_at = ? WHERE id = ?",
+		newToken, expiry.Format(time.RFC3339), u.ID)
+	if err != nil {
+		return nil, err
+	}
+	s.tokens.put(newToken, tokenEntry{userID: u.ID, role: u.Role, expiresAt: expiry})
+	u.Token = sql.NullString{String: newToken, Valid: true}
+	u.TokenExpiresAt = sql.NullTime{Time: expiry, Valid: true}
+	return u, nil
+}
+
+func (s *Server) userByToken(token string) (*User, error) {
+	rows, err := s.db.Query("SELECT id, username, password_hash, salt, role, token, token_expires_at, created_at FROM app_user WHERE token = ?", token)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, nil
+	}
+	return scanUser(rows)
+}
+
+func (s *Server) getUserByToken(token string) (*User, error) {
+	if token == "" {
+		return nil, nil
+	}
+	if e, ok := s.tokens.get(token); ok {
+		return s.getUserByID(e.userID)
+	}
+	u, err := s.userByToken(token)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, nil
+	}
+	if u.TokenExpiresAt.Valid && time.Now().After(u.TokenExpiresAt.Time) {
+		_, _ = s.db.Exec("UPDATE app_user SET token = NULL, token_expires_at = NULL WHERE id = ?", u.ID)
+		return nil, nil
+	}
+	s.tokens.put(token, tokenEntry{userID: u.ID, role: u.Role, expiresAt: u.TokenExpiresAt.Time})
+	return u, nil
+}
+
+func (s *Server) getUserByID(id int64) (*User, error) {
+	rows, err := s.db.Query("SELECT id, username, password_hash, salt, role, token, token_expires_at, created_at FROM app_user WHERE id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return scanUser(rows)
+	}
+	return nil, nil
+}
+
+func (s *Server) getAllUsers() ([]map[string]any, error) {
+	rows, err := s.db.Query("SELECT id, username, role, created_at FROM app_user ORDER BY id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var username, role, createdAt string
+		if err := rows.Scan(&id, &username, &role, &createdAt); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{"id": id, "username": username, "role": role, "createdAt": createdAt})
+	}
+	return out, nil
+}
+
+func (s *Server) logoutUser(token string) error {
+	if token == "" {
+		return nil
+	}
+	s.tokens.delete(token)
+	_, err := s.db.Exec("UPDATE app_user SET token = NULL, token_expires_at = NULL WHERE token = ?", token)
+	return err
+}
+
+func (s *Server) currentUser(r *http.Request) *User {
+	u, _ := s.getUserByToken(bearerToken(r))
+	return u
+}
+
+func (s *Server) requireUser(r *http.Request) (*User, error) {
+	u := s.currentUser(r)
+	if u == nil {
+		return nil, fmt.Errorf("未登录")
+	}
+	return u, nil
+}
+
+func (s *Server) requireAdmin(r *http.Request) (*User, error) {
+	u, err := s.requireUser(r)
+	if err != nil {
+		return nil, err
+	}
+	if u.Role != "admin" {
+		return nil, fmt.Errorf("无权限")
+	}
+	return u, nil
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if s.rl.limited("register:"+ip, 5, 300) {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "注册尝试过于频繁，请5分钟后再试"})
+		return
+	}
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	u, err := s.registerUser(getStr(m, "username"), getStr(m, "password"))
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
+		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
+	}})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if s.rl.limited("login:"+ip, 10, 300) {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "登录尝试过于频繁，请5分钟后再试"})
+		return
+	}
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	u, err := s.loginUser(getStr(m, "username"), getStr(m, "password"))
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
+		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
+	}})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	_ = s.logoutUser(bearerToken(r))
+	writeJSON(w, 200, map[string]any{"isSuccess": true})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
+		"id": u.ID, "username": u.Username, "role": u.Role,
+	}})
+}
+
+func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	users, err := s.getAllUsers()
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": users})
+}
+
+func (s *Server) handleAdminHistory(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	var uid *int64
+	if v := r.URL.Query().Get("userId"); v != "" {
+		if id, err := parseInt64(v); err == nil {
+			uid = &id
+		}
+	}
+	var hist []*History
+	var err error
+	if uid != nil {
+		hist, err = s.getHistory(uid)
+	} else {
+		hist, err = s.getAllHistory()
+	}
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": hist})
+}
+
+func (s *Server) handleAdminFavorites(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	var uid *int64
+	if v := r.URL.Query().Get("userId"); v != "" {
+		if id, err := parseInt64(v); err == nil {
+			uid = &id
+		}
+	}
+	var favs []*Favorite
+	var err error
+	if uid != nil {
+		favs, err = s.getFavorites(uid)
+	} else {
+		favs, err = s.getAllFavorites()
+	}
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": favs})
+}

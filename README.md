@@ -1,98 +1,126 @@
-# Tita H5 - 视频聚合播放
+# Kanju — 视频聚合播放
 
-基于 Vue 3 + Vite + Spring Boot 3.4.1 的视频聚合应用
+基于 **React (Vite) + Go** 的视频聚合应用：后端用纯 Go 实现（标准库 `net/http` + `modernc.org/sqlite`，无 cgo、无外部服务依赖），前端用 React + Vite 构建为静态资源，由 Go 服务直接托管。
 
 ## 项目结构
 
 ```
-├── h5app/          # Spring Boot 后端 (API服务)
-│   ├── .editorconfig
-│   ├── .env.sample
-│   ├── .gitattributes
-│   ├── src/main/java/so/tita/
-│   │   ├── Application.java              # Spring Boot 主入口
-│   │   ├── SeedData.java                 # 直播频道数据初始化
-│   │   ├── config/
-│   │   │   └── DatabaseInitializer.java  # 数据库表初始化 (CommandLineRunner)
-│   │   ├── controller/
-│   │   │   └── ApiController.java        # REST API 控制器
-│   │   └── service/
-│   │       ├── DataService.java          # 数据访问服务
-│   │       └── SiteSourceService.java    # 站源规则解析服务 (CSS/XPath)
-│   ├── src/main/resources/
-│   │   ├── application.properties        # 主配置
-│   │   ├── application-dev.properties    # 开发环境
-│   │   └── application-release.properties # 生产环境
-│   └── pom.xml
-├── web/            # Vue 3 前端
-│   ├── src/
-│   │   ├── api/          # API调用封装
-│   │   ├── router/       # Vue Router
-│   │   ├── views/        # 页面组件
-│   │   ├── components/   # 通用组件
-│   │   ├── App.vue       # 根组件
-│   │   ├── main.js       # 入口
-│   │   └── style.css     # 全局样式
-│   ├── vite.config.js    # Vite配置 (代理到 :8899)
-│   └── package.json
-└── other/          # APK原始文件
+.
+├── backend/             # Go 后端源码 (包 main，module 根在 go.mod)
+│   ├── server.go        # HTTP 服务、路由、CORS、SPA 静态托管、SSRF 安全代理
+│   ├── auth.go          # 注册/登录/登出/鉴权/管理员 (SHA-256+salt, Bearer Token)
+│   ├── db_schema.go     # 表结构、迁移、种子数据 (站源/直播/管理员)
+│   ├── db_queries.go    # 站源/历史/收藏/直播 的数据访问
+│   ├── handlers.go      # 业务路由处理 (搜索/详情/播放/站源/历史/收藏/直播)
+│   ├── scrape.go        # 站源抓取 (MacCMS JSON API + HTML CSS/XPath 解析)
+│   ├── netutil.go       # 直播可用性检测、CCTV 备用源、豆瓣抓取
+│   ├── helpers.go       # 通用工具 (JSON、限流、Token 缓存)
+│   └── config.go        # 常量与配置
+│
+├── web-react/           # React + Vite 前端
+│   ├── src/             # 页面、组件、API 封装
+│   ├── vite.config.js   # 开发代理 /api → http://localhost:28088
+│   └── dist/            # 构建产物 (由 Go 服务托管)
+│
+├── tvbox-sources.json   # 站源种子数据 (首次启动写入数据库)
+├── data/                # SQLite 数据库 (data/kanju.db，自动创建)
+├── go.mod / go.sum      # Go 模块 (module 根)
+├── build.sh / Makefile  # 本地构建 (前端 + 后端) / Make 快捷指令
+├── deploy.sh            # 远程部署 (SSH/SCP)
+├── start.sh / stop.sh / status.sh  # 进程管理
+├── .editorconfig / .golangci.yml   # 编辑器与 Go lint 规范
+└── dist/kanju     # 编译产物 (Go 单文件二进制)
 ```
 
-## 启动方式
+## 快速开始
 
-### 1. 启动 Spring Boot 后端
+### 1. 一键构建并启动
 
 ```bash
-cd h5app
-./mvnw spring-boot:run         # 开发模式 (调试日志)
-# 或
-mvn clean package -q
-java -jar target/tita-h5-1.0.0.jar  # 生产模式
+./build.sh build     # 构建前端 + 后端
+./start.sh           # 启动服务 → http://localhost:28088
 ```
 
-### 2. 启动 Vue 前端
+或开发模式（自动构建前端并在改动后启动）：
 
 ```bash
-cd web
-npm install                # 首次安装依赖
-npm run dev                # 启动开发服务器 :3000
+./build.sh run
 ```
 
-前端会自动代理 `/api` 请求到后端 `http://localhost:8899`
-
-### 3. 初始化直播频道数据
+### 2. 仅启动已构建的服务
 
 ```bash
-cd h5app
-java -jar target/tita-h5-1.0.0.jar --spring.profiles.active=dev
-# 或直接运行 SeedData
-java -cp target/tita-h5-1.0.0.jar so.tita.SeedData
+PORT=28088 ./dist/kanju
+# 可选环境变量：
+#   PORT        监听端口        (默认 28088)
+#   KANJU_DB     SQLite 路径     (默认 data/kanju.db)
+#   STATIC_DIR  前端静态目录     (默认 web-react/dist)
 ```
+
+默认管理员账号：**admin / admin**（首次启动后请尽快修改密码）。
+
+### 3. 前端开发服务器（热更新）
+
+```bash
+cd web-react
+npm install
+npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28088
+```
+
+## 代码规范
+
+项目按 Go / 前端社区惯例统一了配置文件，`build.sh` 与 `Makefile` 已固化检查：
+
+- **Go**：`gofmt`（Tab 缩进）、`go vet`；可选 `golangci-lint`（见 `.golangci.yml`，启用 gofmt/govet/ineffassign/unused/staticcheck）。
+  ```bash
+  make fmt      # gofmt -w backend/
+  make vet      # go vet ./backend/...
+  make lint     # fmt + vet + (若已装) golangci-lint
+  make build    # 构建前端 + 后端
+  ```
+- **前端**：`web-react` 下提供 ESLint + Prettier 配置，格式化不改动业务逻辑。
+  ```bash
+  cd web-react
+  npm run lint      # 检查
+  npm run format    # 自动格式化 src/
+  ```
+- **通用**：`.editorconfig` 统一换行符（LF）、UTF-8、末尾换行与缩进风格。
 
 ## 功能
 
-- 直播频道 (央视 + 卫视)
-- 站源搜索/详情/播放 (CSS/XPath规则解析)
-- DPlayer播放 (M3U8/MP4/FLV)
-- 历史记录 & 收藏
-- 站源导入/导出管理
+- 视频站源搜索 / 详情 / 播放（支持 MacCMS `json_api` 与 HTML CSS/XPath 规则解析）
+- DPlayer 播放（M3U8 / MP4 / FLV）
+- 播放历史 & 收藏（按用户隔离）
+- 站源管理（增删改、启用/停用、批量导入/导出、可用性检测与备用源切换）
+- 直播频道（央视/卫视）与自动故障切换
+- 豆瓣高分榜单与影片详情
+- SSRF 安全代理（`/api/proxy/*` 禁止访问内网/元数据地址）
 
-## API接口
+## API 接口
 
 | 接口 | 方法 | 说明 |
 |------|------|------|
-| `/api/search` | POST | 搜索视频 |
-| `/api/detail` | POST | 获取详情 |
-| `/api/play` | POST | 获取播放地址 |
+| `/api/auth/register` `/api/auth/login` `/api/auth/logout` `/api/auth/me` | POST/GET | 账号与鉴权 |
+| `/api/search` | POST | 搜索视频（聚合全部启用站源） |
+| `/api/detail` | POST | 获取详情与选集 |
+| `/api/play` | POST | 获取播放地址并识别类型 |
 | `/api/sources` | GET/POST | 站源管理 |
+| `/api/sources/delete` `/api/sources/toggle` `/api/sources/batch` | POST | 站源删除/切换/批量导入 |
+| `/api/sources/check-update` `/api/sources/apply-update` `/api/sources/switch-backup` | POST | 站源更新检测/应用/切换备用 |
 | `/api/history` | GET/POST | 播放历史 |
-| `/api/favorites` | GET/POST | 收藏管理 |
+| `/api/favorites` | GET/POST | 收藏 |
+| `/api/favorites/delete` | POST | 取消收藏 |
 | `/api/live` | GET | 直播频道 |
+| `/api/live/check` | POST | 直播可用性检测与切换 |
+| `/api/douban` `/api/douban/subject` | GET | 豆瓣榜单 / 影片详情 |
+| `/api/proxy/page` `/api/proxy/image` | GET | SSRF 安全代理 |
+| `/actuator/health` | GET | 健康检查 (`{"status":"UP"}`) |
 
-## 运维端点 (Actuator)
+## 部署
 
-| 端点 | 说明 |
-|------|------|
-| `/actuator/health` | 健康检查 |
-| `/actuator/info` | 应用信息 |
-| `/actuator/metrics` | 应用指标 |
+```bash
+export SSHPASS=<服务器密码>
+./deploy.sh deploy     # 本地构建并上传到 $SSH_HOST:$REMOTE_DIR
+```
+
+部署内容：`dist/kanju`（无 cgo 单文件二进制）、`web-react/dist`、`tvbox-sources.json`、`start.sh/stop.sh/status.sh`。服务默认监听 `28088`，健康检查位于 `/actuator/health`。

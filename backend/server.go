@@ -1,0 +1,201 @@
+package main
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// ---- proxy (SSRF-safe) ----
+
+func (s *Server) handleProxyPage(w http.ResponseWriter, r *http.Request) {
+	rawURL := r.URL.Query().Get("url")
+	if !isURLSafeForFetch(rawURL) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.Copy(w, resp.Body)
+}
+
+func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
+	rawURL := r.URL.Query().Get("url")
+	if !isURLSafeForFetch(rawURL) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	req.Header.Set("Referer", "https://movie.douban.com/")
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10*1024*1024))
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"status": "UP"})
+}
+
+// ---- CORS ----
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---- static (SPA) ----
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	if p == "/" {
+		p = "/index.html"
+	}
+	clean := filepath.Clean(p)
+	file := filepath.Join(s.staticDir, clean)
+	if !strings.HasPrefix(file, filepath.Clean(s.staticDir)) {
+		http.NotFound(w, r)
+		return
+	}
+	if info, err := os.Stat(file); err == nil && !info.IsDir() {
+		http.ServeFile(w, r, file)
+		return
+	}
+	// SPA fallback
+	index := filepath.Join(s.staticDir, "index.html")
+	if _, err := os.Stat(index); err == nil {
+		http.ServeFile(w, r, index)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// ---- routes ----
+
+func (s *Server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	reg := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, h)
+	}
+	// auth
+	reg("POST /api/auth/register", s.handleRegister)
+	reg("POST /api/auth/login", s.handleLogin)
+	reg("POST /api/auth/logout", s.handleLogout)
+	reg("GET /api/auth/me", s.handleMe)
+	// admin
+	reg("GET /api/admin/users", s.handleAdminUsers)
+	reg("GET /api/admin/history", s.handleAdminHistory)
+	reg("GET /api/admin/favorites", s.handleAdminFavorites)
+	// search/detail/play
+	reg("POST /api/search", s.handleSearch)
+	reg("POST /api/detail", s.handleDetail)
+	reg("POST /api/play", s.handlePlay)
+	// sources
+	reg("GET /api/sources", s.handleGetSources)
+	reg("POST /api/sources", s.handleSaveSource)
+	reg("POST /api/sources/delete", s.handleDeleteSource)
+	reg("POST /api/sources/toggle", s.handleToggleSource)
+	reg("POST /api/sources/batch", s.handleBatchSaveSources)
+	reg("POST /api/sources/check-update", s.handleCheckSourceUpdate)
+	reg("POST /api/sources/apply-update", s.handleApplySourceUpdate)
+	reg("POST /api/sources/switch-backup", s.handleSwitchToBackup)
+	// history / favorites
+	reg("GET /api/history", s.handleGetHistory)
+	reg("POST /api/history", s.handleSaveHistory)
+	reg("GET /api/favorites", s.handleGetFavorites)
+	reg("POST /api/favorites", s.handleSaveFavorite)
+	reg("POST /api/favorites/delete", s.handleRemoveFavorite)
+	// live
+	reg("GET /api/live", s.handleGetLiveChannels)
+	reg("POST /api/live/check", s.handleCheckLiveChannels)
+	// douban
+	reg("GET /api/douban", s.handleDouban)
+	reg("GET /api/douban/subject", s.handleDoubanSubject)
+	// proxy
+	reg("GET /api/proxy/page", s.handleProxyPage)
+	reg("GET /api/proxy/image", s.handleProxyImage)
+	// health
+	reg("GET /actuator/health", s.handleHealth)
+	// static SPA catch-all
+	mux.Handle("/", s.cors(http.HandlerFunc(s.handleStatic)))
+	return mux
+}
+
+func main() {
+	port := envOr("PORT", DefaultPort)
+	dbPath := envOr("KANJU_DB", DefaultDBPath)
+	staticDir := envOr("STATIC_DIR", DefaultStatic)
+
+	s := &Server{
+		tokens:    newTokenCache(),
+		rl:        newRateLimiter(),
+		staticDir: staticDir,
+		port:      port,
+	}
+	if err := s.openDB(dbPath); err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer s.db.Close()
+
+	addr := ":" + port
+	logInfo("============================================================")
+	logInfo("Kanju API server is running!")
+	logInfo("Local:   http://localhost:%s", port)
+	logInfo("Static:  %s", staticDir)
+	logInfo("DB:      %s", dbPath)
+	logInfo("============================================================")
+
+	mux := s.cors(s.routes())
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
+}

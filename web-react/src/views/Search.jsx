@@ -1,45 +1,47 @@
-import { useState, useEffect } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
-import { api } from '../api'
-import { VideoIcon } from '../components/icons'
+import { useState, useEffect } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { VideoIcon } from "../components/icons";
 
 export default function Search() {
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const [results, setResults] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
 
-  const query = searchParams.get('q') || ''
+  const query = searchParams.get("q") || "";
 
   useEffect(() => {
     if (query) {
-      doSearch(query)
+      doSearch(query);
     }
-  }, [query])
+  }, [query]);
 
   async function doSearch(kw) {
-    const clean = kw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, '').trim()
-    if (!clean) return
+    const clean = kw.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
+    if (!clean) return;
 
-    setLoading(true)
-    setSearched(true)
+    setLoading(true);
+    setSearched(true);
     try {
-      const data = await api.search(clean)
+      const data = await api.search(clean);
       if (data.isSuccess && data.data) {
-        setResults(data.data)
+        setResults(data.data);
       } else {
-        setResults([])
+        setResults([]);
       }
     } catch (e) {
-      console.error('Search failed:', e)
-      setResults([])
+      console.error("Search failed:", e);
+      setResults([]);
     }
-    setLoading(false)
+    setLoading(false);
   }
 
   function openDetail(item) {
-    navigate(`/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || '')}`)
+    navigate(
+      `/detail?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}&source=${encodeURIComponent(item.sourceName || "")}`
+    );
   }
 
   return (
@@ -54,14 +56,18 @@ export default function Search() {
         {results.length > 0 && (
           <div className="grid-5">
             {results.map((item, idx) => (
-              <div key={`${item.sourceName || ''}-${item.url || idx}`} className="video-card" onClick={() => openDetail(item)}>
+              <div
+                key={`${item.sourceName || ""}-${item.url || idx}`}
+                className="video-card"
+                onClick={() => openDetail(item)}
+              >
                 <div className="cover-wrap">
                   {item.cover ? (
                     <img
                       src={item.cover}
                       loading="lazy"
                       alt={item.title}
-                      onError={(e) => e.target.style.display = 'none'}
+                      onError={(e) => (e.target.style.display = "none")}
                     />
                   ) : (
                     <div className="no-cover">
@@ -79,5 +85,5 @@ export default function Search() {
         )}
       </div>
     </div>
-  )
+  );
 }

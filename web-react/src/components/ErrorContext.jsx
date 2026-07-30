@@ -1,41 +1,39 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react'
-import { setOnErrorCallback } from '../api'
-import ErrorPage from './ErrorPage'
+import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { setOnErrorCallback } from "../api";
+import ErrorPage from "./ErrorPage";
 
-const ErrorContext = createContext(null)
+const ErrorContext = createContext(null);
 
 export function useError() {
-  return useContext(ErrorContext)
+  return useContext(ErrorContext);
 }
 
 export function ErrorProvider({ children }) {
-  const [serverError, setServerError] = useState(false)
+  const [serverError, setServerError] = useState(false);
 
   const triggerError = useCallback(() => {
-    setServerError(true)
-  }, [])
+    setServerError(true);
+  }, []);
 
   const clearError = useCallback(() => {
-    setServerError(false)
-  }, [])
+    setServerError(false);
+  }, []);
 
   const retry = useCallback(() => {
-    setServerError(false)
-    window.location.reload()
-  }, [])
+    setServerError(false);
+    window.location.reload();
+  }, []);
 
   useEffect(() => {
-    setOnErrorCallback(triggerError)
-    return () => setOnErrorCallback(null)
-  }, [triggerError])
+    setOnErrorCallback(triggerError);
+    return () => setOnErrorCallback(null);
+  }, [triggerError]);
 
   if (serverError) {
-    return <ErrorPage onRetry={retry} />
+    return <ErrorPage onRetry={retry} />;
   }
 
   return (
-    <ErrorContext.Provider value={{ triggerError, clearError }}>
-      {children}
-    </ErrorContext.Provider>
-  )
+    <ErrorContext.Provider value={{ triggerError, clearError }}>{children}</ErrorContext.Provider>
+  );
 }

@@ -1,0 +1,533 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/antchfx/htmlquery"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
+)
+
+const defaultUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
+const desktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+
+func fail(msg string) map[string]any {
+	return map[string]any{"isSuccess": false, "errorMsg": msg}
+}
+
+func uaOrDefault(ua string) string {
+	if ua == "" {
+		return defaultUA
+	}
+	return ua
+}
+
+func isURLSafeForFetch(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	host := u.Hostname()
+	if host == "" {
+		return false
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			return false
+		}
+	}
+	if strings.HasPrefix(host, "169.254.169.254") || strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
+		return false
+	}
+	if strings.HasPrefix(host, "172.") {
+		parts := strings.Split(host, ".")
+		if len(parts) >= 2 {
+			var second int
+			if _, err := fmt.Sscanf(parts[1], "%d", &second); err == nil && second >= 16 && second <= 31 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func fetchPage(rawURL, ua, cs string) (string, error) {
+	if !isURLSafeForFetch(rawURL) {
+		return "", fmt.Errorf("URL blocked by security policy: %s", rawURL)
+	}
+	client := &http.Client{Timeout: fetchReadTimeout}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", uaOrDefault(ua))
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if cs == "" || cs == "utf-8" || cs == "UTF-8" {
+		return string(raw), nil
+	}
+	r, err := charset.NewReaderLabel(cs, bytes.NewReader(raw))
+	if err != nil {
+		return string(raw), nil
+	}
+	decoded, err := io.ReadAll(r)
+	if err != nil {
+		return string(raw), nil
+	}
+	return string(decoded), nil
+}
+
+func parseHTML(s string) (*html.Node, error) {
+	return html.Parse(strings.NewReader(s))
+}
+
+// selectNodes selects elements matching rule within context, trying CSS first then XPath.
+func selectNodes(context *html.Node, rule string) []*html.Node {
+	if rule == "" || context == nil {
+		return nil
+	}
+	if sel := goquery.NewDocumentFromNode(context).Find(rule); sel.Length() > 0 {
+		return sel.Nodes
+	}
+	if nodes := htmlquery.Find(context, rule); len(nodes) > 0 {
+		return nodes
+	}
+	return nil
+}
+
+func extractText(node *html.Node) string {
+	if node == nil {
+		return ""
+	}
+	return strings.TrimSpace(goquery.NewDocumentFromNode(node).Text())
+}
+
+// textOf returns the text of the first element matching rule within context.
+func textOf(context *html.Node, rule string) string {
+	if rule == "" {
+		return extractText(context)
+	}
+	if nodes := selectNodes(context, rule); len(nodes) > 0 {
+		return extractText(nodes[0])
+	}
+	return ""
+}
+
+func attrVal(n *html.Node, name string) string {
+	for _, a := range n.Attr {
+		if a.Key == name {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func extractAttr(node *html.Node, attr string) string {
+	if node == nil {
+		return ""
+	}
+	v := attrVal(node, attr)
+	if v == "" {
+		v = attrVal(node, "data-"+attr)
+	}
+	return strings.TrimSpace(v)
+}
+
+// attrOf returns attr of the first element matching rule within context.
+func attrOf(context *html.Node, rule, attr string) string {
+	if rule == "" {
+		return extractAttr(context, attr)
+	}
+	if nodes := selectNodes(context, rule); len(nodes) > 0 {
+		return extractAttr(nodes[0], attr)
+	}
+	return ""
+}
+
+func getBaseURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return u.Scheme + "://" + u.Hostname()
+}
+
+func resolveURL(basePageURL, prefix, relative string) string {
+	if strings.HasPrefix(relative, "//") {
+		return "https:" + relative
+	}
+	if strings.HasPrefix(relative, "http") {
+		return relative
+	}
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+	if strings.HasPrefix(relative, "/") {
+		return prefix + relative[1:]
+	}
+	return prefix + relative
+}
+
+// ---- search ----
+
+func (s *Server) search(source *SiteSource, keyword string) (map[string]any, error) {
+	if source.SourceType == "json_api" {
+		return s.searchViaJsonApi(source, keyword)
+	}
+	return s.searchViaHtml(source, keyword)
+}
+
+func (s *Server) searchViaHtml(source *SiteSource, keyword string) (map[string]any, error) {
+	searchURL := source.SearchURL
+	if searchURL == "" {
+		return fail("未配置搜索地址"), nil
+	}
+	u := strings.Replace(searchURL, "{search}", url.QueryEscape(keyword), 1)
+	if !strings.HasPrefix(u, "http") {
+		u = source.BaseURL + u
+	}
+	cs := source.ReqCharset
+	if cs == "" {
+		cs = "utf-8"
+	}
+	htmlText, err := fetchPage(u, source.UserAgent, cs)
+	if err != nil {
+		return nil, err
+	}
+	root, err := parseHTML(htmlText)
+	if err != nil {
+		return nil, err
+	}
+
+	results := []map[string]any{}
+	for _, item := range selectNodes(root, source.RuleResultList) {
+		video := map[string]any{}
+		video["title"] = textOf(item, source.RuleResultTitle)
+		cover := attrOf(item, source.RuleResultCover, "src")
+		if cover == "" {
+			cover = textOf(item, source.RuleResultCover)
+		}
+		if cover != "" && !strings.HasPrefix(cover, "http") {
+			cover = resolveURL(u, firstNonEmpty(source.ResultCoverPrefix, getBaseURL(u)), cover)
+		}
+		video["cover"] = cover
+		link := attrOf(item, source.RuleResultLink, "href")
+		if link == "" {
+			link = textOf(item, source.RuleResultLink)
+		}
+		if link != "" && !strings.HasPrefix(link, "http") {
+			link = resolveURL(u, firstNonEmpty(source.ResultLinkPrefix, getBaseURL(u)), link)
+		}
+		video["url"] = link
+		results = append(results, video)
+	}
+	return map[string]any{"isSuccess": true, "data": results}, nil
+}
+
+func (s *Server) searchViaJsonApi(source *SiteSource, keyword string) (map[string]any, error) {
+	searchURL := source.SearchURL
+	if searchURL == "" {
+		return fail("未配置搜索地址"), nil
+	}
+	u := source.BaseURL + strings.Replace(searchURL, "{search}", url.QueryEscape(keyword), 1)
+	cs := source.ReqCharset
+	if cs == "" {
+		cs = "utf-8"
+	}
+	text, err := fetchPage(u, source.UserAgent, cs)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Code int              `json:"code"`
+		List []map[string]any `json:"list"`
+	}
+	if err := json.Unmarshal([]byte(text), &resp); err != nil {
+		return nil, err
+	}
+	if resp.Code != 1 {
+		return fail("API返回错误"), nil
+	}
+	results := []map[string]any{}
+	for _, vod := range resp.List {
+		results = append(results, map[string]any{
+			"title": getMapStr(vod, "vod_name"),
+			"cover": getMapStr(vod, "vod_pic"),
+			"url":   "json_api://vod/" + getMapStr(vod, "vod_id"),
+		})
+	}
+	return map[string]any{"isSuccess": true, "data": results}, nil
+}
+
+// ---- detail ----
+
+func (s *Server) getDetail(source *SiteSource, detailURL string) (map[string]any, error) {
+	if strings.HasPrefix(detailURL, "json_api://vod/") {
+		vodID := strings.TrimPrefix(detailURL, "json_api://vod/")
+		return s.getDetailViaJsonApi(source, vodID)
+	}
+	if source.SourceType == "json_api" {
+		vodID := detailURL
+		if regexp.MustCompile(`^\d+$`).MatchString(detailURL) {
+			vodID = detailURL
+		}
+		return s.getDetailViaJsonApi(source, vodID)
+	}
+	return s.getDetailViaHtml(source, detailURL)
+}
+
+func (s *Server) getDetailViaHtml(source *SiteSource, detailURL string) (map[string]any, error) {
+	cs := source.ReqCharset
+	if cs == "" {
+		cs = "utf-8"
+	}
+	htmlText, err := fetchPage(detailURL, source.UserAgent, cs)
+	if err != nil {
+		return nil, err
+	}
+	root, err := parseHTML(htmlText)
+	if err != nil {
+		return nil, err
+	}
+
+	result := map[string]any{"isSuccess": true}
+
+	if source.RuleDetailCover != "" {
+		if nodes := selectNodes(root, source.RuleDetailCover); len(nodes) > 0 {
+			cover := attrOf(nodes[0], "", "src")
+			if cover == "" {
+				cover = textOf(nodes[0], "")
+			}
+			if cover != "" && !strings.HasPrefix(cover, "http") {
+				cover = resolveURL(detailURL, firstNonEmpty(source.RuleDetailCoverPrefix, getBaseURL(detailURL)), cover)
+			}
+			result["cover"] = cover
+		}
+	}
+	if source.RuleDetailIntro != "" {
+		if nodes := selectNodes(root, source.RuleDetailIntro); len(nodes) > 0 {
+			result["intro"] = textOf(nodes[0], "")
+		}
+	}
+
+	channels := []map[string]any{}
+	if source.RuleChannelGroups != "" && source.RuleEpList != "" {
+		for _, ch := range selectNodes(root, source.RuleChannelGroups) {
+			channel := map[string]any{"name": extractText(ch)}
+			episodes := []map[string]any{}
+			for _, ep := range selectNodes(ch, source.RuleEpList) {
+				episode := map[string]any{}
+				episode["title"] = textOf(ep, source.RuleEpTitle)
+				link := attrOf(ep, source.RuleEpLink, "href")
+				if link == "" {
+					link = textOf(ep, source.RuleEpLink)
+				}
+				if link != "" && !strings.HasPrefix(link, "http") {
+					link = resolveURL(detailURL, firstNonEmpty(source.RuleEpLinkPrefix, getBaseURL(detailURL)), link)
+				}
+				episode["url"] = link
+				episodes = append(episodes, episode)
+			}
+			channel["episodes"] = episodes
+			channels = append(channels, channel)
+		}
+	} else if source.RuleEpList != "" {
+		channel := map[string]any{"name": "默认线路"}
+		episodes := []map[string]any{}
+		for _, ep := range selectNodes(root, source.RuleEpList) {
+			episode := map[string]any{}
+			episode["title"] = textOf(ep, source.RuleEpTitle)
+			link := attrOf(ep, source.RuleEpLink, "href")
+			if link == "" {
+				link = textOf(ep, source.RuleEpLink)
+			}
+			if link != "" && !strings.HasPrefix(link, "http") {
+				link = resolveURL(detailURL, firstNonEmpty(source.RuleEpLinkPrefix, getBaseURL(detailURL)), link)
+			}
+			episode["url"] = link
+			episodes = append(episodes, episode)
+		}
+		channel["episodes"] = episodes
+		channels = append(channels, channel)
+	}
+	result["channels"] = channels
+	return result, nil
+}
+
+func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[string]any, error) {
+	detailURL := source.ApiDetailURL
+	if detailURL == "" {
+		detailURL = strings.Replace(source.SearchURL, "ac=list&wd={search}", "ac=detail&ids={id}", 1)
+	}
+	if detailURL == "" {
+		return fail("未配置详情地址"), nil
+	}
+	u := source.BaseURL + strings.Replace(detailURL, "{id}", vodID, 1)
+	cs := source.ReqCharset
+	if cs == "" {
+		cs = "utf-8"
+	}
+	text, err := fetchPage(u, source.UserAgent, cs)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		List []map[string]any `json:"list"`
+	}
+	if err := json.Unmarshal([]byte(text), &resp); err != nil {
+		return nil, err
+	}
+	if len(resp.List) == 0 {
+		return fail("详情获取失败"), nil
+	}
+	vod := resp.List[0]
+	result := map[string]any{"isSuccess": true}
+	result["cover"] = getMapStr(vod, "vod_pic")
+
+	content := getMapStr(vod, "vod_content")
+	if content != "" {
+		content = regexp.MustCompile(`<[^>]+>`).ReplaceAllString(content, "")
+		result["intro"] = strings.TrimSpace(content)
+	}
+
+	playFrom := getMapStr(vod, "vod_play_from")
+	playURL := getMapStr(vod, "vod_play_url")
+	channels := []map[string]any{}
+	if playFrom != "" && playURL != "" {
+		sourceURLs := strings.Split(playURL, "$$$")
+		var sourceNames []string
+		if strings.Contains(playFrom, "$$$") {
+			sourceNames = strings.Split(playFrom, "$$$")
+		} else {
+			sourceNames = strings.Split(playFrom, ",")
+		}
+		for i := 0; i < len(sourceURLs) && i < len(sourceNames); i++ {
+			channel := map[string]any{"name": strings.TrimSpace(sourceNames[i])}
+			episodes := []map[string]any{}
+			for _, epItem := range strings.Split(sourceURLs[i], "#") {
+				if epItem == "" {
+					continue
+				}
+				parts := strings.SplitN(epItem, "$", 2)
+				if len(parts) < 2 {
+					continue
+				}
+				epURL := strings.TrimSpace(parts[1])
+				if !strings.HasPrefix(epURL, "http") {
+					epURL = resolveURL(u, source.BaseURL, epURL)
+				}
+				episodes = append(episodes, map[string]any{"title": strings.TrimSpace(parts[0]), "url": epURL})
+			}
+			channel["episodes"] = episodes
+			channels = append(channels, channel)
+		}
+	}
+	result["channels"] = channels
+	return result, nil
+}
+
+// ---- play URL ----
+
+var playPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`["']([^"']*\.m3u8[^"']*)["']`),
+	regexp.MustCompile(`["']([^"']*\.mp4[^"']*)["']`),
+	regexp.MustCompile(`["']([^"']*\.flv[^"']*)["']`),
+	regexp.MustCompile(`["']([^"']*\.mpd[^"']*)["']`),
+	regexp.MustCompile(`src["']?\s*[=:]\s*["']([^"']+)["']`),
+	regexp.MustCompile(`(?:url|file|path|video_url|play_url|source)["']?\s*[=:]\s*["']([^"']*(?:\.m3u8|\.mp4|\.flv)[^"']*)["']`),
+	regexp.MustCompile(`https?://[^"'\s]+\.m3u8[^"'\s]*`),
+	regexp.MustCompile(`https?://[^"'\s]+\.mp4[^"'\s]*`),
+	regexp.MustCompile(`https?://[^"'\s]+\.flv[^"'\s]*`),
+}
+
+func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
+	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
+		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
+	}
+	htmlText, err := fetchPage(playURL, desktopUA, "utf-8")
+	if err != nil {
+		return nil, err
+	}
+	baseURL := getBaseURL(playURL)
+	for _, p := range playPatterns {
+		matches := p.FindStringSubmatch(htmlText)
+		var u string
+		if len(matches) >= 2 {
+			u = matches[1]
+		} else if m := p.FindString(htmlText); m != "" {
+			u = m
+		}
+		if u == "" {
+			continue
+		}
+		if u == "" || strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "javascript:") || u == "about:blank" {
+			continue
+		}
+		if !strings.HasPrefix(u, "http") {
+			u = resolveURL(playURL, baseURL, u)
+		}
+		return map[string]any{"isSuccess": true, "url": u, "type": playType(u)}, nil
+	}
+	return map[string]any{"isSuccess": true, "url": playURL, "type": "iframe"}, nil
+}
+
+func playType(u string) string {
+	switch {
+	case strings.Contains(u, ".m3u8"):
+		return "m3u8"
+	case strings.Contains(u, ".mp4"):
+		return "mp4"
+	case strings.Contains(u, ".flv"):
+		return "flv"
+	case strings.Contains(u, ".mpd"):
+		return "mpd"
+	default:
+		return "iframe"
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func getMapStr(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	if f, ok := v.(float64); ok {
+		return formatNumber(f)
+	}
+	return fmt.Sprintf("%v", v)
+}

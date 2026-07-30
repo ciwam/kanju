@@ -1,22 +1,30 @@
 {
-  "name": "tita-react",
+  "name": "kanju-react",
   "private": true,
   "version": "0.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "eslint src --ext .js,.jsx",
+    "format": "prettier --write \"src/**/*.{js,jsx,json,css,md}\""
   },
   "dependencies": {
+    "dplayer": "^1.27.1",
+    "hls.js": "^1.6.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.1",
-    "dplayer": "^1.27.1",
-    "hls.js": "^1.6.2"
+    "react-router-dom": "^7.6.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.5.2",
+    "eslint": "^8.57.1",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^4.6.2",
+    "globals": "^15.15.0",
+    "prettier": "^3.9.6",
     "vite": "^6.3.5"
   }
 }
