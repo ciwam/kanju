@@ -2703,6 +2703,21 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dp-ep.queued {
+  gap: 10px;
+}
+.dp-ep.queued .dp-ep-title {
+  flex: 1;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-ep-status.queued {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #f0a020;
+}
 .dp-player-modal {
   position: fixed;
   inset: 0;

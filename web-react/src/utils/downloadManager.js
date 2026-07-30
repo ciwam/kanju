@@ -61,6 +61,18 @@ export function getState(id) {
   return states.get(id) || null;
 }
 
+// Build a progress snapshot from a base metadata object.
+function snapshotOf(meta) {
+  return {
+    id: meta.id,
+    status: meta.status,
+    totalSegments: meta.totalSegments,
+    downloadedSegments: meta.downloadedSegments,
+    sizeBytes: meta.sizeBytes,
+    error: meta.error || null,
+  };
+}
+
 // ---- m3u8 parsing ----
 
 function parseAttributes(line) {
@@ -290,18 +302,9 @@ export async function downloadEpisode(opts) {
     createdAt: Date.now(),
   };
 
-  const snapshot = () => ({
-    id,
-    status: baseMeta.status,
-    totalSegments: baseMeta.totalSegments,
-    downloadedSegments: baseMeta.downloadedSegments,
-    sizeBytes: baseMeta.sizeBytes,
-    error: baseMeta.error || null,
-  });
+  const onProgress = () => emit(id, snapshotOf(baseMeta));
 
-  const onProgress = () => emit(id, snapshot());
-
-  emit(id, snapshot());
+  emit(id, snapshotOf(baseMeta));
 
   try {
     const res = await api.getPlayUrl(epUrl);
@@ -320,7 +323,7 @@ export async function downloadEpisode(opts) {
       baseMeta.status = "error";
       baseMeta.error = "该源为内嵌播放页，不支持离线下载";
       await putDownload({ ...baseMeta });
-      emit(id, snapshot());
+      emit(id, snapshotOf(baseMeta));
       return;
     }
 
@@ -332,7 +335,7 @@ export async function downloadEpisode(opts) {
     } else {
       await downloadFile(id, realUrl, baseMeta, onProgress);
     }
-    emit(id, snapshot());
+    emit(id, snapshotOf(baseMeta));
     logInfo("[download] completed id=", id, "size=", baseMeta.sizeBytes);
   } catch (e) {
     logError("[download] failed id=", id, e);
@@ -341,13 +344,43 @@ export async function downloadEpisode(opts) {
     try {
       await putDownload({ ...baseMeta });
     } catch {}
-    emit(id, snapshot());
+    emit(id, snapshotOf(baseMeta));
   }
 }
 
-// Batch download a list of episode option objects (sequential to bound load).
+// Batch download a list of episode option objects.
+// Strategy: first create a `queued` record for every episode (so the UI can
+// show pending items immediately instead of only the one currently downloading),
+// then process them sequentially to bound concurrent load.
 export async function downloadEpisodes(list) {
+  const toDownload = [];
   for (const opts of list) {
+    const id = opts.id;
+    if (!id) continue;
+    const existing = await getDownload(id);
+    if (existing && (existing.status === "completed" || existing.status === "downloading")) {
+      // already done or in progress — don't reset / re-queue
+      continue;
+    }
+    const queued = {
+      id,
+      subjectId: opts.subjectId,
+      title: opts.title || "",
+      episodeTitle: opts.episodeTitle || "",
+      cover: opts.cover || "",
+      sourceName: opts.sourceName || "",
+      type: "unknown",
+      status: "queued",
+      totalSegments: 0,
+      downloadedSegments: 0,
+      sizeBytes: 0,
+      createdAt: Date.now(),
+    };
+    await putDownload({ ...queued });
+    emit(id, snapshotOf(queued));
+    toDownload.push(opts);
+  }
+  for (const opts of toDownload) {
     // eslint-disable-next-line no-await-in-loop
     await downloadEpisode(opts);
   }

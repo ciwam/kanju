@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import OfflinePlayer from "../components/OfflinePlayer";
+import Cover from "../components/Cover";
 import { VideoIcon, PlayIcon, DownloadIcon } from "../components/icons";
 import {
   getAllDownloads,
+  getDownload,
   deleteDownload,
   getStorageEstimate,
   formatBytes,
@@ -13,64 +15,67 @@ import { logError } from "../utils/logger";
 
 export default function Downloads() {
   const navigate = useNavigate();
-  const [groups, setGroups] = useState([]);
+  const [downloads, setDownloads] = useState([]);
   const [usage, setUsage] = useState({ usage: 0, quota: 0 });
-  const [totalSize, setTotalSize] = useState(0);
   const [playingId, setPlayingId] = useState(null);
   const [exportingId, setExportingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [progressMap, setProgressMap] = useState({});
 
+  const refreshStorage = useCallback(async () => {
+    try {
+      const est = await getStorageEstimate();
+      setUsage(est);
+    } catch (e) {
+      logError("[Downloads] storage estimate error", e);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const list = await getAllDownloads();
-      const map = new Map();
-      let size = 0;
+      setDownloads(list);
       const prog = {};
       for (const d of list) {
-        size += d.sizeBytes || 0;
-        const key = `${d.subjectId || ""}::${d.title}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            key,
-            title: d.title,
-            cover: d.cover,
-            subjectId: d.subjectId,
-            episodes: [],
-          });
-        }
-        map.get(key).episodes.push(d);
-        // seed live progress for any in-flight download
+        // seed live progress for any in-flight (queued / downloading) download
         const st = getState(d.id);
-        if (st && st.status === "downloading") prog[d.id] = st;
+        if (st && (st.status === "downloading" || st.status === "queued")) {
+          prog[d.id] = st;
+        }
       }
-      setGroups([...map.values()]);
-      setTotalSize(size);
       setProgressMap(prog);
-      const est = await getStorageEstimate();
-      setUsage(est);
+      await refreshStorage();
     } catch (e) {
       logError("[Downloads] load error", e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshStorage]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   // Live progress: reflect in-flight downloads; refresh from DB on terminal.
+  // When a brand-new record (queued / just-started) arrives, fetch its full
+  // metadata (cover/title/etc.) from IndexedDB and add it to the list so the
+  // downloads page can show pending items immediately.
   useEffect(() => {
     const unsub = subscribe((id, snap) => {
-      if (snap.status === "downloading") {
-        setProgressMap((prev) => ({ ...prev, [id]: snap }));
-      } else if (snap.status === "completed" || snap.status === "error") {
-        setProgressMap((prev) => {
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
+      setDownloads((prev) => {
+        if (!prev.some((d) => d.id === id)) {
+          getDownload(id).then((rec) => {
+            if (rec) {
+              setDownloads((p) =>
+                p.some((x) => x.id === id) ? p : [...p, rec]
+              );
+            }
+          });
+        }
+        return prev;
+      });
+      setProgressMap((prev) => ({ ...prev, [id]: snap }));
+      if (snap.status === "completed" || snap.status === "error") {
         load();
       }
     });
@@ -108,6 +113,33 @@ export default function Downloads() {
     }
   }
 
+  // group flat download records by movie; total size is derived below
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const d of downloads) {
+      const key = `${d.subjectId || ""}::${d.title}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          title: d.title,
+          cover: d.cover,
+          subjectId: d.subjectId,
+          episodes: [],
+        });
+      }
+      map.get(key).episodes.push(d);
+    }
+    for (const g of map.values()) {
+      g.episodes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    }
+    return [...map.values()];
+  }, [downloads]);
+
+  const totalSize = useMemo(
+    () => downloads.reduce((s, d) => s + (d.sizeBytes || 0), 0),
+    [downloads]
+  );
+
   if (loading) {
     return (
       <div className="page">
@@ -116,7 +148,7 @@ export default function Downloads() {
     );
   }
 
-  const totalEpisodes = groups.reduce((n, g) => n + g.episodes.length, 0);
+  const totalEpisodes = downloads.length;
 
   return (
     <div className="page downloads-page">
@@ -149,13 +181,12 @@ export default function Downloads() {
           {groups.map((g) => (
             <div key={g.key} className="dp-group">
               <div className="dp-group-head">
-                {g.cover ? (
-                  <img src={g.cover} className="dp-cover" alt={g.title} />
-                ) : (
-                  <div className="dp-cover placeholder">
-                    <VideoIcon size={28} color="var(--text3)" strokeWidth={1.5} />
-                  </div>
-                )}
+                <Cover
+                  src={g.cover}
+                  title={g.title}
+                  className="dp-cover"
+                  phClass="dp-cover placeholder"
+                />
                 <div className="dp-group-info">
                   <h3 className="dp-group-title">{g.title || "未命名影片"}</h3>
                   <span className="dp-group-count">{g.episodes.length} 集</span>
@@ -164,10 +195,8 @@ export default function Downloads() {
               <div className="dp-ep-list">
                 {g.episodes.map((ep) => {
                   const prog = progressMap[ep.id];
-                  const isDownloading = prog && prog.status === "downloading";
-                  const isError = ep.status === "error" ||
-                    (prog && prog.status === "error");
-                  if (isDownloading) {
+                  const status = prog ? prog.status : ep.status;
+                  if (status === "downloading") {
                     const pct = prog.totalSegments
                       ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
                       : 0;
@@ -184,11 +213,22 @@ export default function Downloads() {
                       </div>
                     );
                   }
-                  if (isError) {
+                  if (status === "queued") {
+                    return (
+                      <div key={ep.id} className="dp-ep queued">
+                        <span className="dp-ep-title">{ep.episodeTitle || ep.id}</span>
+                        <span className="dp-ep-status queued">排队中…</span>
+                        <button className="dp-ep-del" onClick={() => handleDelete(ep.id)}>
+                          取消
+                        </button>
+                      </div>
+                    );
+                  }
+                  if (status === "error") {
                     return (
                       <div key={ep.id} className="dp-ep error">
                         <span className="dp-ep-title">{ep.episodeTitle || ep.id}</span>
-                        <span className="dp-ep-err">{ep.error || "下载失败"}</span>
+                        <span className="dp-ep-err">{ep.error || prog?.error || "下载失败"}</span>
                         <button className="dp-ep-del" onClick={() => handleDelete(ep.id)}>
                           删除
                         </button>

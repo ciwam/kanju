@@ -36,7 +36,7 @@ function hostOf(url) {
   }
 }
 
-export default function Cover({ src, title, phClass = "no-cover" }) {
+export default function Cover({ src, title, phClass = "no-cover", className = "" }) {
   const [failed, setFailed] = useState(false);
   const [fellBack, setFellBack] = useState(false); // 已做过一次选路回退，避免双向回退死循环
   const [prevSrc, setPrevSrc] = useState(src);
@@ -66,7 +66,7 @@ export default function Cover({ src, title, phClass = "no-cover" }) {
 
   if (!src || failed) {
     return (
-      <div className={phClass}>
+      <div className={`${phClass} ${className}`.trim()}>
         <VideoIcon size={28} color="var(--text3)" strokeWidth={1.5} />
       </div>
     );
@@ -128,6 +128,7 @@ export default function Cover({ src, title, phClass = "no-cover" }) {
   return (
     <img
       src={realSrc}
+      className={className}
       loading="lazy"
       alt={title || ""}
       onLoad={handleLoad}
