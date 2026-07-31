@@ -2396,6 +2396,40 @@ body {
   opacity: 0.5;
   cursor: not-allowed;
 }
+.source-sort {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+.source-sort-label {
+  font-size: 13px;
+  color: var(--text3);
+}
+.sort-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+}
+.sort-tab {
+  padding: 5px 14px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text3);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+.sort-tab:hover {
+  color: var(--accent);
+}
+.sort-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
 .ep-wrap {
   position: relative;
   display: inline-flex;

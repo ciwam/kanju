@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
@@ -35,6 +35,9 @@ export default function SubjectDetail() {
   const [pendingPlayerInit, setPendingPlayerInit] = useState(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  // 站源排序：default = 与设置页站源配置顺序(serial_number)一致；smart = 当前到达顺序(智能排序)
+  const [sortMode, setSortMode] = useState("default");
+  const [sourceOrder, setSourceOrder] = useState([]); // 站源名称按配置顺序排列
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
@@ -51,6 +54,21 @@ export default function SubjectDetail() {
     .replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "")
     .trim();
 
+  // 站源展示顺序：default 模式按设置页配置顺序重排；smart 模式保持到达顺序(不变)
+  const orderedEntries = useMemo(() => {
+    if (sortMode === "default" && sourceOrder.length > 0) {
+      const idx = new Map();
+      sourceOrder.forEach((n, i) => idx.set(n, i));
+      const miss = Number.MAX_SAFE_INTEGER;
+      return [...sourceEntries].sort((a, b) => {
+        const ia = idx.has(a.sourceName) ? idx.get(a.sourceName) : miss;
+        const ib = idx.has(b.sourceName) ? idx.get(b.sourceName) : miss;
+        return ia - ib;
+      });
+    }
+    return sourceEntries;
+  }, [sourceEntries, sortMode, sourceOrder]);
+
   useEffect(() => {
     if (!id) {
       setError("参数错误");
@@ -58,6 +76,8 @@ export default function SubjectDetail() {
       return;
     }
     if (cover) setCoverSrc(coverURL(cover));
+    setSortMode("default");
+    loadSourceOrder();
     loadSubject();
   }, [id]);
 
@@ -139,6 +159,18 @@ export default function SubjectDetail() {
       }
     } catch (e) {
       console.error("[Detail] checkFavorite error:", e);
+    }
+  }
+
+  // 读取设置页中的站源配置顺序(serial_number)，供「默认排序」使用
+  async function loadSourceOrder() {
+    try {
+      const res = await api.getSources();
+      if (res && res.isSuccess && Array.isArray(res.data)) {
+        setSourceOrder(res.data.map((s) => s.name).filter(Boolean));
+      }
+    } catch (e) {
+      logWarn("[Detail] loadSourceOrder error:", e);
     }
   }
 
@@ -832,7 +864,26 @@ export default function SubjectDetail() {
           </div>
         ) : (
           <>
-            {sourceEntries.map((entry) => {
+            <div className="source-sort">
+              <span className="source-sort-label">站源排序</span>
+              <div className="sort-tabs">
+                <button
+                  type="button"
+                  className={`sort-tab ${sortMode === "default" ? "active" : ""}`}
+                  onClick={() => setSortMode("default")}
+                >
+                  默认排序
+                </button>
+                <button
+                  type="button"
+                  className={`sort-tab ${sortMode === "smart" ? "active" : ""}`}
+                  onClick={() => setSortMode("smart")}
+                >
+                  智能排序
+                </button>
+              </div>
+            </div>
+            {orderedEntries.map((entry) => {
               if (entry.status === "ready") {
                 return (
                   <div key={entry.id || entry.sourceName} className="channel-block">
