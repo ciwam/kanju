@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon, CheckIcon } from "../components/icons";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
 import { downloadEpisodes } from "../utils/downloadManager";
 import {
@@ -611,7 +611,6 @@ export default function SubjectDetail() {
           onClick={() => toggleSelect(did)}
         >
           <span className="ep-label">{ep.title || `第${ei + 1}集`}</span>
-          {sel && <CheckIcon size={14} color="var(--accent)" />}
         </button>
       );
     }
