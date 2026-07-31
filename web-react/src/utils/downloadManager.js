@@ -8,7 +8,7 @@
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, putSegment, getSegment } from "./offlineDb";
+import { putDownload, getDownload, deleteDownload, putSegment, getSegment } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -22,8 +22,8 @@ async function fetchText(url) {
   return res.text();
 }
 
-async function fetchBlob(url) {
-  const res = await fetch(proxyURL(url));
+async function fetchBlobAbort(url, signal) {
+  const res = await fetch(proxyURL(url), signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`拉取失败 HTTP ${res.status}`);
   return res.blob();
 }
@@ -59,6 +59,32 @@ function emit(id, snapshot) {
 
 export function getState(id) {
   return states.get(id) || null;
+}
+
+// ---- pause / cancel control ----
+// Each actively-running download owns an AbortController. `mode` records whether
+// the abort was triggered for a pause (keep partial data, status -> "paused")
+// or a cancel (delete the whole record). When no fetch is in flight at abort
+// time, the abort promise never rejects, so we also branch on `mode` after the
+// download routine returns.
+
+const abortControllers = new Map(); // id -> { controller: AbortController, mode: null|"pause"|"cancel" }
+
+// Resolve the terminal state implied by `mode` after a paused/cancelled run.
+// Returns a promise if the mode needs handling, or null when the run should be
+// treated as a normal completion.
+function finalizeByMode(meta, ctrl) {
+  if (ctrl.mode === "cancel") {
+    return deleteDownload(meta.id).then(() => {
+      states.delete(meta.id);
+      emit(meta.id, { id: meta.id, status: "deleted" });
+    });
+  }
+  if (ctrl.mode === "pause") {
+    meta.status = "paused";
+    return putDownload({ ...meta }).then(() => emit(meta.id, snapshotOf(meta)));
+  }
+  return null;
 }
 
 // Build a progress snapshot from a base metadata object.
@@ -179,8 +205,8 @@ async function mapWithConcurrency(items, limit, worker) {
 
 // ---- download flows ----
 
-async function downloadHls(downloadId, realUrl, meta, onProgress) {
-  logInfo("[download] HLS start id=", downloadId, "url=", realUrl);
+async function downloadHls(downloadId, realUrl, meta, onProgress, ctrl, resume) {
+  logInfo("[download] HLS start id=", downloadId, "resume=", !!resume, "url=", realUrl);
   const masterText = await fetchText(realUrl);
   const variants = parseVariants(masterText);
   let mediaUrl = realUrl;
@@ -211,37 +237,56 @@ async function downloadHls(downloadId, realUrl, meta, onProgress) {
     }
   }
 
-  meta.totalSegments = segments.length + (key ? 1 : 0) + (map ? 1 : 0);
-  meta.downloadedSegments = 0;
-  meta.sizeBytes = 0;
+  // On a fresh download we reset counters; on resume we keep the persisted
+  // progress (already-downloaded segments are counted in meta).
+  if (!resume) {
+    meta.totalSegments = segments.length + (key ? 1 : 0) + (map ? 1 : 0);
+    meta.downloadedSegments = 0;
+    meta.sizeBytes = 0;
+  }
   await putDownload({ ...meta });
 
   // key
   if (key) {
-    const kb = await fetchBlob(resolveUrl(mediaUrl, key.uri));
-    await putSegment(downloadId, "key", kb);
-    meta.downloadedSegments++;
-    meta.sizeBytes += kb.size;
+    let kb = resume ? await getSegment(downloadId, "key") : null;
+    if (!kb) {
+      kb = await fetchBlobAbort(resolveUrl(mediaUrl, key.uri), ctrl.controller.signal);
+      if (ctrl.mode === "cancel") return;
+      await putSegment(downloadId, "key", kb);
+      meta.downloadedSegments++;
+      meta.sizeBytes += kb.size;
+    }
     onProgress();
   }
   // init map (fMP4)
   if (map) {
-    const mb = await fetchBlob(resolveUrl(mediaUrl, map.uri));
-    await putSegment(downloadId, "map", mb);
-    meta.downloadedSegments++;
-    meta.sizeBytes += mb.size;
+    let mb = resume ? await getSegment(downloadId, "map") : null;
+    if (!mb) {
+      mb = await fetchBlobAbort(resolveUrl(mediaUrl, map.uri), ctrl.controller.signal);
+      if (ctrl.mode === "cancel") return;
+      await putSegment(downloadId, "map", mb);
+      meta.downloadedSegments++;
+      meta.sizeBytes += mb.size;
+    }
     onProgress();
   }
 
   // segments (limited concurrency) — use the array index as the deterministic
   // segment key so concurrent workers never collide on the same name.
+  // On resume, segments already stored in IndexedDB are skipped (their count
+  // is already reflected in meta.downloadedSegments).
   await mapWithConcurrency(segments, 6, async (segUri, idx) => {
-    const blob = await fetchBlob(resolveUrl(mediaUrl, segUri));
+    if (ctrl.mode === "cancel" || ctrl.controller.signal.aborted) return;
+    const existing = resume ? await getSegment(downloadId, String(idx)) : null;
+    if (existing) return;
+    const blob = await fetchBlobAbort(resolveUrl(mediaUrl, segUri), ctrl.controller.signal);
+    if (ctrl.mode === "cancel") return; // cancel raced the fetch; discard
     await putSegment(downloadId, String(idx), blob);
     meta.downloadedSegments++;
     meta.sizeBytes += blob.size;
     onProgress();
   });
+  if (ctrl.mode === "cancel" || ctrl.mode === "pause") return;
 
   const localPlaylist = buildLocalPlaylist(mediaText, segments, key, map, downloadId);
   meta.localPlaylist = localPlaylist;
@@ -249,18 +294,36 @@ async function downloadHls(downloadId, realUrl, meta, onProgress) {
   await putDownload({ ...meta });
 }
 
-async function downloadFile(downloadId, realUrl, meta, onProgress) {
-  logInfo("[download] FILE start id=", downloadId, "url=", realUrl);
-  meta.totalSegments = 1;
-  meta.downloadedSegments = 0;
-  meta.sizeBytes = 0;
+async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume) {
+  logInfo("[download] FILE start id=", downloadId, "resume=", !!resume, "url=", realUrl);
+  // A direct file is downloaded as one blob; resuming re-uses the stored blob
+  // if present, otherwise re-fetches the whole file.
+  if (resume) {
+    const existing = await getSegment(downloadId, "file");
+    if (existing) {
+      meta.downloadedSegments = 1;
+      meta.sizeBytes = existing.size;
+      meta.status = "completed";
+      meta.localPlaylist = null;
+      await putDownload({ ...meta });
+      emit(downloadId, snapshotOf(meta));
+      return;
+    }
+  }
+  if (!resume) {
+    meta.totalSegments = 1;
+    meta.downloadedSegments = 0;
+    meta.sizeBytes = 0;
+  }
   await putDownload({ ...meta });
-  const blob = await fetchBlob(realUrl);
+  const blob = await fetchBlobAbort(realUrl, ctrl.controller.signal);
+  if (ctrl.mode === "cancel") return; // discard partial
   await putSegment(downloadId, "file", blob);
   meta.downloadedSegments = 1;
   meta.sizeBytes = blob.size;
   onProgress();
   meta.status = "completed";
+  meta.localPlaylist = null;
   await putDownload({ ...meta });
 }
 
@@ -269,6 +332,79 @@ async function downloadFile(downloadId, realUrl, meta, onProgress) {
 export async function isDownloaded(id) {
   const d = await getDownload(id);
   return !!(d && d.status === "completed");
+}
+
+// Core download routine shared by fresh downloads and resume.
+// `resume` keeps already-stored segments (status stays "downloading"); the
+// caller is responsible for having paused the previous run first.
+async function runDownload(meta, epUrl, resume) {
+  const id = meta.id;
+  const onProgress = () => emit(id, snapshotOf(meta));
+
+  meta.status = "downloading";
+  await putDownload({ ...meta });
+  emit(id, snapshotOf(meta));
+
+  const ctrl = { controller: new AbortController(), mode: null };
+  abortControllers.set(id, ctrl);
+
+  try {
+    const res = await api.getPlayUrl(epUrl);
+    if (!res.isSuccess) {
+      throw new Error(res.errorMsg || "获取播放地址失败");
+    }
+    const realUrl = res.url;
+    const type = (res.type || "").toLowerCase();
+    const isHls =
+      type.includes("m3u8") ||
+      /\.m3u8(\?|$)/i.test(realUrl) ||
+      /\.m3u(\?|$)/i.test(realUrl);
+    const isIframe = type.includes("iframe");
+
+    if (isIframe) {
+      meta.status = "error";
+      meta.error = "该源为内嵌播放页，不支持离线下载";
+      await putDownload({ ...meta });
+      emit(id, snapshotOf(meta));
+      return;
+    }
+
+    meta.type = isHls ? "hls" : "file";
+    if (isHls) {
+      await downloadHls(id, realUrl, meta, onProgress, ctrl, resume);
+    } else {
+      await downloadFile(id, realUrl, meta, onProgress, ctrl, resume);
+    }
+
+    // A pause/cancel requested mid-run makes the routine return early without
+    // setting status="completed"; honor that mode here (also covers the case
+    // where no fetch was in flight when the abort fired, so no AbortError).
+    const finalized = finalizeByMode(meta, ctrl);
+    if (finalized) {
+      await finalized;
+      return;
+    }
+
+    emit(id, snapshotOf(meta));
+    logInfo("[download] completed id=", id, "size=", meta.sizeBytes);
+  } catch (e) {
+    if (e && e.name === "AbortError") {
+      const finalized = finalizeByMode(meta, ctrl);
+      if (finalized) {
+        await finalized;
+        return;
+      }
+    }
+    logError("[download] failed id=", id, e);
+    meta.status = "error";
+    meta.error = e.message || String(e);
+    try {
+      await putDownload({ ...meta });
+    } catch {}
+    emit(id, snapshotOf(meta));
+  } finally {
+    abortControllers.delete(id);
+  }
 }
 
 export async function downloadEpisode(opts) {
@@ -294,6 +430,7 @@ export async function downloadEpisode(opts) {
     episodeTitle: episodeTitle || "",
     cover: cover || "",
     sourceName: sourceName || "",
+    epUrl: epUrl || "", // persisted so a paused download can resume later
     type: "unknown",
     status: "downloading",
     totalSegments: 0,
@@ -302,51 +439,50 @@ export async function downloadEpisode(opts) {
     createdAt: Date.now(),
   };
 
-  const onProgress = () => emit(id, snapshotOf(baseMeta));
-
-  emit(id, snapshotOf(baseMeta));
-
-  try {
-    const res = await api.getPlayUrl(epUrl);
-    if (!res.isSuccess) {
-      throw new Error(res.errorMsg || "获取播放地址失败");
-    }
-    const realUrl = res.url;
-    const type = (res.type || "").toLowerCase();
-    const isHls =
-      type.includes("m3u8") ||
-      /\.m3u8(\?|$)/i.test(realUrl) ||
-      /\.m3u(\?|$)/i.test(realUrl);
-    const isIframe = type.includes("iframe");
-
-    if (isIframe) {
-      baseMeta.status = "error";
-      baseMeta.error = "该源为内嵌播放页，不支持离线下载";
-      await putDownload({ ...baseMeta });
-      emit(id, snapshotOf(baseMeta));
-      return;
-    }
-
-    baseMeta.type = isHls ? "hls" : "file";
-    await putDownload({ ...baseMeta });
-
-    if (isHls) {
-      await downloadHls(id, realUrl, baseMeta, onProgress);
-    } else {
-      await downloadFile(id, realUrl, baseMeta, onProgress);
-    }
-    emit(id, snapshotOf(baseMeta));
-    logInfo("[download] completed id=", id, "size=", baseMeta.sizeBytes);
-  } catch (e) {
-    logError("[download] failed id=", id, e);
-    baseMeta.status = "error";
-    baseMeta.error = e.message || String(e);
-    try {
-      await putDownload({ ...baseMeta });
-    } catch {}
-    emit(id, snapshotOf(baseMeta));
-  }
+  await runDownload(baseMeta, epUrl, false);
 }
+
+// Pause an in-progress download. The running routine notices the abort, keeps
+// whatever segments were already stored, and flips the record to "paused".
+export function pauseDownload(id) {
+  const ctrl = abortControllers.get(id);
+  if (!ctrl) return;
+  ctrl.mode = "pause";
+  ctrl.controller.abort();
+}
+
+// Cancel an in-progress OR paused download: stop the run (if any) and delete
+// the whole record + its segments.
+export async function cancelDownload(id) {
+  const ctrl = abortControllers.get(id);
+  if (ctrl) {
+    ctrl.mode = "cancel";
+    ctrl.controller.abort();
+    // finalizeByMode (hit via the catch or post-run check) deletes the record.
+    return;
+  }
+  // Not currently running (e.g. paused/queued and no live controller): delete now.
+  await deleteDownload(id);
+  states.delete(id);
+  emit(id, { id, status: "deleted" });
+}
+
+// Resume a previously paused download. Re-resolves the play URL and continues
+// from the last stored segment.
+export async function resumeDownload(id) {
+  const existing = await getDownload(id);
+  if (!existing) return;
+  if (existing.status !== "paused") return;
+  if (!existing.epUrl) {
+    existing.status = "error";
+    existing.error = "缺少播放地址，无法续传，请删除后重新下载";
+    await putDownload({ ...existing });
+    emit(id, snapshotOf(existing));
+    return;
+  }
+  await runDownload(existing, existing.epUrl, true);
+}
+
 
 // Batch download a list of episode option objects.
 // Strategy: first create a `queued` record for every episode (so the UI can
@@ -369,6 +505,7 @@ export async function downloadEpisodes(list) {
       episodeTitle: opts.episodeTitle || "",
       cover: opts.cover || "",
       sourceName: opts.sourceName || "",
+      epUrl: opts.epUrl || "",
       type: "unknown",
       status: "queued",
       totalSegments: 0,

@@ -2718,6 +2718,36 @@ body {
   font-size: 12px;
   color: #f0a020;
 }
+/* action row + buttons shown on downloading / paused rows */
+.dp-ep-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dp-ep-status.paused {
+  color: #f0a020;
+}
+.dp-ep-btn {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dp-ep-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.dp-ep-btn.danger:hover {
+  color: #e74c3c;
+  border-color: #e74c3c;
+}
+.dp-progress-bar.paused {
+  background: #f0a020;
+}
 .dp-player-modal {
   position: fixed;
   inset: 0;

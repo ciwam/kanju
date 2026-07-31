@@ -12,7 +12,7 @@ import {
   getStorageEstimate,
   formatBytes,
 } from "../utils/offlineDb";
-import { subscribe, getState, exportDownload } from "../utils/downloadManager";
+import { subscribe, getState, exportDownload, pauseDownload, cancelDownload, resumeDownload } from "../utils/downloadManager";
 import { logError } from "../utils/logger";
 
 export default function Downloads() {
@@ -117,6 +117,15 @@ export default function Downloads() {
   // downloads page can show pending items immediately.
   useEffect(() => {
     const unsub = subscribe((id, snap) => {
+      if (snap.status === "deleted") {
+        setDownloads((prev) => prev.filter((d) => d.id !== id));
+        setProgressMap((prev) => {
+          const n = { ...prev };
+          delete n[id];
+          return n;
+        });
+        return;
+      }
       setDownloads((prev) => {
         if (!prev.some((d) => d.id === id)) {
           getDownload(id).then((rec) => {
@@ -142,6 +151,18 @@ export default function Downloads() {
     await deleteDownload(id);
     if (playingId === id) setPlayingId(null);
     load();
+  }
+
+  // Pause / resume / cancel for in-progress (and paused) downloads.
+  function handlePause(id) {
+    pauseDownload(id);
+  }
+  async function handleResume(id) {
+    await resumeDownload(id);
+  }
+  async function handleCancel(id) {
+    await cancelDownload(id);
+    refreshStorage();
   }
 
   async function handleClearAll() {
@@ -252,20 +273,42 @@ export default function Downloads() {
                 {g.episodes.map((ep) => {
                   const prog = progressMap[ep.id];
                   const status = prog ? prog.status : ep.status;
-                  if (status === "downloading") {
-                    const pct = prog && prog.totalSegments
-                      ? Math.round((prog.downloadedSegments / prog.totalSegments) * 100)
-                      : 0;
+                  if (status === "downloading" || status === "paused") {
+                    const tot =
+                      (prog && prog.totalSegments) || ep.totalSegments || 0;
+                    const done =
+                      (prog && prog.downloadedSegments) || ep.downloadedSegments || 0;
+                    const pct = tot ? Math.round((done / tot) * 100) : 0;
+                    const isPaused = status === "paused";
                     return (
-                      <div key={ep.id} className="dp-ep downloading">
+                      <div key={ep.id} className={`dp-ep ${isPaused ? "paused" : "downloading"}`}>
                         <div className="dp-ep-meta">
                           <span className="dp-ep-title">{ep.episodeTitle || ep.id}</span>
                           <span className="dp-ep-pct">{pct}%</span>
                         </div>
                         <div className="dp-progress">
-                          <div className="dp-progress-bar" style={{ width: `${pct}%` }} />
+                          <div
+                            className={`dp-progress-bar${isPaused ? " paused" : ""}`}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
-                        <span className="dp-ep-status">下载中…</span>
+                        <div className="dp-ep-actions">
+                          <span className={`dp-ep-status${isPaused ? " paused" : ""}`}>
+                            {isPaused ? "已暂停" : "下载中…"}
+                          </span>
+                          {isPaused ? (
+                            <button className="dp-ep-btn" onClick={() => handleResume(ep.id)}>
+                              继续
+                            </button>
+                          ) : (
+                            <button className="dp-ep-btn" onClick={() => handlePause(ep.id)}>
+                              暂停
+                            </button>
+                          )}
+                          <button className="dp-ep-btn danger" onClick={() => handleCancel(ep.id)}>
+                            取消
+                          </button>
+                        </div>
                       </div>
                     );
                   }
