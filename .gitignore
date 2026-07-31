@@ -15,7 +15,8 @@ kanju.log
 
 # Tooling
 .claude
-.workbuddy/
+.workbuddy
+.agents
 
 # Editor & OS
 .idea/
