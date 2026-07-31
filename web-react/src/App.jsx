@@ -127,7 +127,7 @@ function Header() {
             <span className="logo-icon">
               <SunIcon size={20} strokeWidth={2} />
             </span>
-            <span className="logo-text">看剧吧</span>
+            <span className="logo-text">看剧</span>
           </Link>
           <nav className="nav-links">
             <NavLink
