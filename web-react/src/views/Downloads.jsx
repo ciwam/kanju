@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import OfflinePlayer from "../components/OfflinePlayer";
 import Cover from "../components/Cover";
 import { VideoIcon, PlayIcon, DownloadIcon } from "../components/icons";
+import { api } from "../api";
 import {
   getAllDownloads,
   getDownload,
@@ -30,6 +31,43 @@ export default function Downloads() {
     } catch (e) {
       logError("[Downloads] storage estimate error", e);
     }
+  }, []);
+
+  // Best-effort recovery of a missing cover for already-stored downloads.
+  // The record carries a Douban subject id but no cover (the detail endpoint
+  // previously failed to resolve one). Re-fetch the subject and backfill.
+  // Deduped per subjectId: a title with many episodes (same subjectId) triggers
+  // only ONE network call instead of N, which also avoids Douban rate-limiting.
+  // recoveredRef guards against re-fetching the same subject on every progress
+  // refresh.
+  const downloadsRef = useRef([]);
+  useEffect(() => {
+    downloadsRef.current = downloads;
+  }, [downloads]);
+
+  const recoveredRef = useRef(new Set());
+  const recoverCover = useCallback((d) => {
+    if (!d || d.cover) return;
+    const sid = String(d.subjectId || "");
+    if (!/^\d+$/.test(sid)) return;
+    if (recoveredRef.current.has(sid)) return;
+    recoveredRef.current.add(sid);
+    api
+      .getDoubanSubject(sid)
+      .then((res) => {
+        const c = res && res.isSuccess && res.data && res.data.cover;
+        if (!c) return;
+        // persist every matching record, then reflect in the UI
+        downloadsRef.current
+          .filter((x) => x.subjectId === d.subjectId && !x.cover)
+          .forEach((x) => putDownload({ ...x, cover: c }).catch(() => {}));
+        setDownloads((prev) =>
+          prev.map((x) =>
+            x.subjectId === d.subjectId && !x.cover ? { ...x, cover: c } : x
+          )
+        );
+      })
+      .catch(() => {});
   }, []);
 
   const load = useCallback(async () => {
@@ -60,12 +98,14 @@ export default function Downloads() {
       setDownloads(list);
       setProgressMap(prog);
       await refreshStorage();
+      // best-effort: backfill covers for records stored without one
+      for (const d of list) recoverCover(d);
     } catch (e) {
       logError("[Downloads] load error", e);
     } finally {
       setLoading(false);
     }
-  }, [refreshStorage]);
+  }, [refreshStorage, recoverCover]);
 
   useEffect(() => {
     load();
@@ -84,6 +124,7 @@ export default function Downloads() {
               setDownloads((p) =>
                 p.some((x) => x.id === id) ? p : [...p, rec]
               );
+              recoverCover(rec);
             }
           });
         }
@@ -95,7 +136,7 @@ export default function Downloads() {
       }
     });
     return unsub;
-  }, [load]);
+  }, [load, recoverCover]);
 
   async function handleDelete(id) {
     await deleteDownload(id);

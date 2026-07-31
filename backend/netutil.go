@@ -376,6 +376,72 @@ func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
 }
 
+// doubanCoverViaSuggest resolves a subject's poster by querying Douban's
+// suggest endpoint with the (year-stripped) title and matching the returned
+// subject id. This is far more reliable than scraping og:image from the
+// mobile subject page (which Douban serves inconsistently to non-browser
+// clients) and reuses the same cover data the app shows on the home/search
+// grids. Returns "" if no cover can be resolved.
+func doubanCoverViaSuggest(id, title string) string {
+	if id == "" || title == "" {
+		return ""
+	}
+	u := "https://movie.douban.com/j/subject_suggest?q=" + url.QueryEscape(cleanSuggestTitle(title))
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+	req.Header.Set("Referer", "https://movie.douban.com/")
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var items []map[string]any
+	if err := json.Unmarshal(b, &items); err != nil {
+		return ""
+	}
+	// Prefer the exact id match; fall back to the first result with a cover.
+	for _, it := range items {
+		if getMapStr(it, "id") == id {
+			if c := getMapStr(it, "img"); c != "" {
+				return c
+			}
+		}
+	}
+	for _, it := range items {
+		if c := getMapStr(it, "img"); c != "" {
+			return c
+		}
+	}
+	return ""
+}
+
+// cleanSuggestTitle trims the trailing foreign/English portion of a bilingual
+// title (e.g. "肖申克的救赎 The Shawshank Redemption" -> "肖申克的救赎") so the
+// Douban suggest endpoint matches the original name. Titles that do not start
+// with CJK are returned unchanged.
+func cleanSuggestTitle(title string) string {
+	t := strings.TrimSpace(title)
+	if t == "" {
+		return t
+	}
+	r0 := []rune(t)[0]
+	isCJK := r0 >= 0x4e00 && r0 <= 0x9fff
+	if !isCJK {
+		return t
+	}
+	for i, r := range t {
+		if r == ' ' {
+			return strings.TrimSpace(t[:i])
+		}
+	}
+	return t
+}
+
 func (s *Server) handleDoubanSubject(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	id := q.Get("id")
@@ -416,16 +482,12 @@ func (s *Server) handleDoubanSubject(w http.ResponseWriter, r *http.Request) {
 	data["year"] = yr
 	coverURL := cover
 	if coverURL == "" {
-		subjectType := getMapStr(subject, "subject_type")
-		mobileURL := "https://m.douban.com/movie/subject/" + id + "/"
-		if subjectType != "movie" {
-			mobileURL = "https://m.douban.com/tv/subject/" + id + "/"
-		}
-		if doc, e := fetchDoc(mobileURL); e == nil {
-			if og := doc.Find("meta[property=og:image]"); og.Length() > 0 {
-				coverURL = og.AttrOr("content", "")
-			}
-		}
+		// The subject_abstract response does not carry a usable `cover`, and
+		// scraping og:image from the mobile subject page is unreliable (Douban
+		// serves inconsistent HTML to non-browser clients). Instead resolve the
+		// poster via Douban's suggest endpoint — the same cover data the app
+		// already uses on the home/search grids — matching by subject id.
+		coverURL = doubanCoverViaSuggest(id, getMapStr(data, "title"))
 	}
 	data["cover"] = coverURL
 	data["rating"] = getMapStr(subject, "rate")

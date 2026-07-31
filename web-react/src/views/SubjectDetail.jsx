@@ -570,7 +570,9 @@ export default function SubjectDetail() {
               subjectId: id,
               title: displayTitle,
               episodeTitle: ep.title || "",
-              cover: coverSrc,
+              // 优先用豆瓣封面；豆瓣 OG 抓取失败（服务端被风控/超时）时，
+              // 退回站源自带封面（MacCMS vod_pic），避免下载记录封面为空。
+              cover: coverSrc || detailData?.cover || "",
               sourceName: entry.sourceName,
               epUrl: ep.url,
             });
