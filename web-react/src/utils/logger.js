@@ -1,5 +1,6 @@
-// 调试日志门控：仅 ./build.sh run（VITE_KANJU_DEBUG=1）开启，release 构建被 DCE 抹除、无任何输出。
-const DEBUG = import.meta.env.VITE_KANJU_DEBUG === "1";
+// 调试日志门控：仅 Vite 开发服务器（import.meta.env.DEV 为真）开启，
+// release 构建被 DCE 抹除、无任何输出。
+const DEBUG = import.meta.env.DEV;
 
 export function isDebug() {
   return DEBUG;

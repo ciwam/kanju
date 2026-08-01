@@ -475,7 +475,7 @@ func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[stri
 }
 
 // logEpisodeDiagnostics 打印某站源下各「线路(子源)」的选集诊断信息，便于排查
-// 部分影片在个别站源下「选集」显示异常的问题。仅在 DEBUG 模式（KANJU_DEBUG=1）输出。
+// 部分影片在个别站源下「选集」显示异常的问题。仅在 DEBUG 模式（--debug）输出。
 func logEpisodeDiagnostics(sourceName, playFrom, playURL string, channels []map[string]any, skipped int) {
 	const sampleN = 3
 	for _, c := range channels {

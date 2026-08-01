@@ -6,7 +6,7 @@ set -e
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR"
 
-PORT="${PORT:-28088}"
+PORT="28088"
 BIN="./kanju"
 PID_FILE="./kanju.pid"
 LOG_FILE="./kanju.log"
@@ -52,9 +52,6 @@ do_start() {
 
     local args=()
     args+=("-p" "$PORT")
-    if [ -n "${KANJU_DB:-}" ]; then
-        args+=("--db" "$KANJU_DB")
-    fi
 
     echo ">>> 启动 kanju ${args[*]} ..."
     # nohup 内部 exec 目标进程，$! 即为真实进程 PID

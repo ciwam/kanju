@@ -56,9 +56,9 @@
 # 可用命令行参数：
 #   -p, --port <端口>        监听端口        (默认 28088)
 #   --db <路径>              SQLite 路径     (默认 <可执行文件目录>/data/kanju.db)
+#   --debug                  开启详细调试日志（全链路计时）
+#   --availability-check     站源可用性探测（默认开启；=false 关闭）
 #   -h, --help               显示帮助信息并退出
-#
-# 等价的环境变量兜底：KANJU_DB、KANJU_DEBUG、KANJU_AVAILABILITY_CHECK
 ```
 
 默认管理员账号：**admin / admin**（首次启动后请尽快修改密码）。

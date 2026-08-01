@@ -138,17 +138,15 @@ build_release() {
 run_dev() {
     log_info "======== 启动 Kanju (development) ========"
     # 开发模式：开启全量链路日志。
-    #   KANJU_DEBUG=1       → 后端（Go）打印全链路计时日志
-    #   VITE_KANJU_DEBUG=1  → 前端（React）打印全链路计时日志（构建期内联）
-    # release 构建（release/deploy/kanju.sh）不设置这两个变量，因此不打印任何日志。
-    export KANJU_DEBUG=1
-    export VITE_KANJU_DEBUG=1
+    #   --debug            → 后端（Go）打印全链路计时日志
+    #   前端（React）调试日志由 Vite 开发服务器（import.meta.env.DEV）开启，
+    #   release 构建（release/deploy/kanju.sh）不含调试日志。
     # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
     clean
     build_frontend || return 1
     build_backend dist/kanju || return 1
     log_info "======== 启动应用 → http://localhost:28088 (DEBUG 日志已开启) ========"
-    exec ./dist/kanju -p 28088
+    exec ./dist/kanju -p 28088 --debug
 }
 
 clean() {

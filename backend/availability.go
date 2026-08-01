@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strings"
 	"sync"
@@ -14,15 +13,9 @@ import (
 )
 
 // availabilityCheckEnabled toggles the pre-display source availability gate.
-// It is on by default; set KANJU_AVAILABILITY_CHECK=0 to disable (the search
+// It is on by default; pass --availability-check=false to disable (the search
 // stream then behaves exactly as before, showing every searchable source).
 var availabilityCheckEnabled = true
-
-func init() {
-	if os.Getenv("KANJU_AVAILABILITY_CHECK") == "0" {
-		availabilityCheckEnabled = false
-	}
-}
 
 // mediaProbeResult reports whether a resolved media URL is usable for playback
 // and for offline download. Both are derived from the same underlying URL (the

@@ -16,15 +16,8 @@ import (
 	"unicode/utf8"
 )
 
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
-}
-
 // resolveDBPath returns the database file path.
-// If dbPath is explicitly provided (via KANJU_DB) it is used as-is (absolute or
+// If dbPath is explicitly provided (via --db) it is used as-is (absolute or
 // relative to the current working directory). Otherwise the database lives in a
 // data/ subdirectory next to the executable, so a deployment is self-contained
 // and the database travels with the binary.
@@ -529,8 +522,8 @@ func printVersion(w io.Writer) {
 }
 
 // printUsage writes the command-line help to w. It documents the program's
-// purpose, every flag, the supported environment variables, and concrete usage
-// examples so operators can configure the binary without guessing.
+// purpose, every flag, and concrete usage examples so operators can configure
+// the binary without guessing.
 func printUsage(w io.Writer) {
 	fmt.Fprint(w, `Kanju 影视资源聚合服务
 
@@ -546,19 +539,18 @@ func printUsage(w io.Writer) {
       --db <路径>          SQLite 数据库文件路径
                           (默认 <可执行文件所在目录>/data/kanju.db；
                            相对路径相对于当前工作目录解析)
+      --debug             开启详细调试日志（全链路计时）
+      --availability-check 站源可用性探测（默认开启；=false 关闭）
   -h, --help               显示本帮助信息并退出
   -v, --version            显示版本信息 (构建时间 / Git 提交) 并退出
-
-环境变量 (可选，作为选项的兜底):
-  KANJU_DB                 等同 --db
-  KANJU_DEBUG             设为 1 开启详细调试日志
-  KANJU_AVAILABILITY_CHECK 设为 0 关闭站源可用性探测
 
 示例:
   kanju                           # 使用默认端口 `+DefaultPort+` 启动
   kanju -p 8080                  # 监听 8080 端口
   kanju --port 8080              # 同上 (-p / --port 等价)
   kanju --db /var/data/kanju.db  # 自定义数据库路径
+  kanju --debug                  # 开启详细调试日志
+  kanju --availability-check=false  # 关闭站源可用性探测
   kanju -h                       # 显示帮助信息并退出
   kanju -v                       # 显示版本信息 (构建时间 / Git 提交)
 
@@ -585,8 +577,6 @@ func isValidPort(s string) bool {
 }
 
 func main() {
-	// Enable verbose (full-chain) logging only when KANJU_DEBUG=1.
-	initDebug()
 	// Microsecond timestamps on every log line so slow-path analysis is precise.
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
@@ -595,12 +585,16 @@ func main() {
 	var (
 		portArg     string
 		dbArg       string
+		debugArg    bool
+		availArg    bool
 		showHelp    bool
 		showVersion bool
 	)
 	flagSet.StringVar(&portArg, "port", "", "HTTP 监听端口 (默认 "+DefaultPort+")")
 	flagSet.StringVar(&portArg, "p", "", "HTTP 监听端口 (同 --port)")
 	flagSet.StringVar(&dbArg, "db", "", "SQLite 数据库文件路径")
+	flagSet.BoolVar(&debugArg, "debug", false, "开启详细调试日志（全链路计时）")
+	flagSet.BoolVar(&availArg, "availability-check", true, "站源可用性探测（默认开启；--availability-check=false 关闭）")
 	flagSet.BoolVar(&showHelp, "help", false, "显示帮助信息")
 	flagSet.BoolVar(&showHelp, "h", false, "显示帮助信息 (同 --help)")
 	flagSet.BoolVar(&showVersion, "version", false, "显示版本信息 (构建时间 / Git 提交)")
@@ -625,6 +619,11 @@ func main() {
 		os.Exit(0)
 	}
 
+	// 详细调试日志由 --debug 开关控制；站源可用性探测由 --availability-check 控制
+	// （开发模式开启全链路计时日志；可用性探测默认开启）。
+	debugMode = debugArg
+	availabilityCheckEnabled = availArg
+
 	// 不带任何参数直接执行：先输出帮助信息作为使用提示，再以默认端口启动服务。
 	if len(os.Args) == 1 {
 		printUsage(os.Stdout)
@@ -641,11 +640,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	// 数据库：命令行优先，未指定时回退到环境变量兜底。
+	// 数据库：未指定 --db 时使用默认路径（<可执行文件所在目录>/data/kanju.db）。
 	dbPath := dbArg
-	if dbPath == "" {
-		dbPath = envOr("KANJU_DB", "")
-	}
 
 	// 静态资源：始终使用编译进二进制的内嵌前端。
 	var staticFS fs.FS

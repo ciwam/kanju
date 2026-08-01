@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -25,15 +24,10 @@ type Server struct {
 	port     string
 }
 
-// debugMode gates all verbose logging. When false (release builds / no
-// KANJU_DEBUG env), no application logs are emitted at all. It is enabled by
-// `build.sh run` (development mode) via KANJU_DEBUG=1.
+// debugMode gates all verbose logging. When false (the default for release
+// builds), no application logs are emitted at all. It is enabled by passing the
+// --debug command-line flag (development mode).
 var debugMode = false
-
-// initDebug reads KANJU_DEBUG from the environment to enable verbose logging.
-func initDebug() {
-	debugMode = os.Getenv("KANJU_DEBUG") != ""
-}
 
 // debugEnabled reports whether verbose logging is active.
 func debugEnabled() bool { return debugMode }
@@ -41,7 +35,7 @@ func debugEnabled() bool { return debugMode }
 // logPrint always writes a line to the log. It is NOT gated by debugMode and is
 // used for operational essentials that must appear in production logs: startup
 // banner, configuration summary, and so on. Verbose per-request logs stay in
-// logInfo/logWarn (gated by KANJU_DEBUG) so release builds don't flood.
+// logInfo/logWarn (gated by --debug) so release builds don't flood.
 func logPrint(format string, args ...any) {
 	log.Printf(format, args...)
 }
@@ -62,7 +56,7 @@ func logWarn(format string, args ...any) {
 
 // logError always logs an error-level message. Operational errors must be
 // visible in release, not swallowed by the debug gate — only verbose
-// info/warn are gated behind KANJU_DEBUG.
+// info/warn are gated behind --debug.
 func logError(format string, args ...any) {
 	log.Printf("[ERROR] "+format, args...)
 }
