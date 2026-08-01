@@ -12,12 +12,17 @@ export default function Settings() {
   const [toastMsg, setToastMsg] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResults, setUpdateResults] = useState(null);
+  const [regOpen, setRegOpen] = useState(true);
+  const [regLoading, setRegLoading] = useState(false);
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     loadSources();
+    // GET /settings/registration 为公开接口（登录页也需读取），此处直接拉取；
+    // 是否在「系统设置」中展示开关仍由下方 user.role === "admin" 控制。
+    loadRegSetting();
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -57,6 +62,32 @@ export default function Settings() {
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(""), 3000);
+  }
+
+  async function loadRegSetting() {
+    try {
+      const res = await api.getRegistrationOpen();
+      if (res.isSuccess) setRegOpen(!!res.data.open);
+    } catch (e) {
+      console.error("Failed to load registration setting:", e);
+    }
+  }
+
+  async function toggleRegistration() {
+    setRegLoading(true);
+    try {
+      const res = await api.setRegistrationOpen(!regOpen);
+      if (res.isSuccess) {
+        setRegOpen(res.data.open);
+        showToast(res.data.open ? "已开放新用户注册" : "已关闭新用户注册");
+      } else {
+        showToast(res.errorMsg || "设置失败");
+      }
+    } catch (e) {
+      console.error("Set registration failed:", e);
+      showToast("设置失败");
+    }
+    setRegLoading(false);
   }
 
   async function importSources() {
@@ -182,6 +213,32 @@ export default function Settings() {
           </div>
         )}
       </div>
+
+      {user && user.role === "admin" && (
+        <div className="settings-section">
+          <div className="section-header">
+            <h3>系统设置</h3>
+          </div>
+          <div className="setting-row">
+            <div className="setting-row-info">
+              <div className="setting-row-title">开放新用户注册</div>
+              <div className="setting-row-desc">
+                {regOpen ? "允许任何人注册账号" : "已关闭，注册入口将隐藏且无法注册"}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`switch ${regOpen ? "on" : ""}`}
+              role="switch"
+              aria-checked={regOpen}
+              disabled={regLoading}
+              onClick={toggleRegistration}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="settings-section">
         <div className="section-header">

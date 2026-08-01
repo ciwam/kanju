@@ -222,6 +222,10 @@ func (s *Server) migrate() error {
 			url TEXT NOT NULL,
 			sort_order INTEGER DEFAULT 0
 		)`,
+		`CREATE TABLE IF NOT EXISTS settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		)`,
 	}
 	for _, st := range stmts {
 		if _, err := s.db.Exec(st); err != nil {
@@ -260,6 +264,7 @@ func (s *Server) migrate() error {
 func (s *Server) seed() {
 	s.seedPresetSources()
 	s.seedAdminUser()
+	s.seedSettings()
 }
 
 func (s *Server) seedPresetSources() {
@@ -327,6 +332,21 @@ func (s *Server) seedAdminUser() {
 		return
 	}
 	logPrint("Admin user seeded. Default password: admin - please change it after first login.")
+}
+
+// seedSettings 写入系统级开关的默认值。仅当 key 不存在时插入，不覆盖管理员
+// 在运行时修改的值（upsert 用 INSERT OR IGNORE 语义）。
+func (s *Server) seedSettings() {
+	// registration_open：是否开放新用户注册。默认开启（"true"）。
+	var cnt int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = ?", "registration_open").Scan(&cnt)
+	if cnt == 0 {
+		if _, err := s.db.Exec(
+			`INSERT INTO settings (key, value) VALUES (?, ?)`,
+			"registration_open", "true"); err != nil {
+			logWarn("seed settings: %v", err)
+		}
+	}
 }
 
 func ns(v sql.NullString) string {

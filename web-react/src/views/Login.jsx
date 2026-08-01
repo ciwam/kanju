@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
+import { api } from "../api";
 import { UserIcon } from "../components/icons";
 
 export default function Login() {
@@ -9,8 +10,27 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [regOpen, setRegOpen] = useState(true);
   const { login, register } = useAuth();
   const navigate = useNavigate();
+
+  // 拉取「是否开放注册」，用于决定是否展示注册入口（关闭时隐藏并提示）。
+  useEffect(() => {
+    api
+      .getRegistrationOpen()
+      .then((res) => {
+        if (res.isSuccess) setRegOpen(!!res.data.open);
+      })
+      .catch(() => {});
+  }, []);
+
+  // 注册关闭时，若当前处于注册态则强制回退到登录并提示。
+  useEffect(() => {
+    if (!regOpen && isRegister) {
+      setIsRegister(false);
+      setError("当前已关闭新用户注册");
+    }
+  }, [regOpen, isRegister]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -52,8 +72,8 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="密码"
             required
-            minLength={5}
-            maxLength={50}
+            minLength={isRegister ? 4 : undefined}
+            maxLength={isRegister ? 20 : undefined}
           />
           {error && <div className="auth-error">{error}</div>}
           <button type="submit" className="auth-submit" disabled={loading}>
@@ -62,14 +82,18 @@ export default function Login() {
         </form>
         <div className="auth-switch">
           {isRegister ? "已有账号？" : "没有账号？"}
-          <button
-            onClick={() => {
-              setIsRegister(!isRegister);
-              setError("");
-            }}
-          >
-            {isRegister ? "去登录" : "去注册"}
-          </button>
+          {regOpen ? (
+            <button
+              onClick={() => {
+                setIsRegister(!isRegister);
+                setError("");
+              }}
+            >
+              {isRegister ? "去登录" : "去注册"}
+            </button>
+          ) : (
+            !isRegister && <span className="auth-reg-closed">注册已关闭</span>
+          )}
         </div>
       </div>
     </div>

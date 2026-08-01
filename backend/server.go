@@ -482,6 +482,15 @@ func (s *Server) authGate(next http.Handler) http.Handler {
 			return
 		}
 
+		// 特例：读取「是否开放注册」需对未登录的登录页公开（否则无法判断是否展示
+		// 注册入口），且仅暴露一个布尔值、无敏感信息；但「修改」该设置（POST）必须
+		// 登录且为 admin（交由 handleSetRegistration 的 requireAdmin 强制），故此处的
+		// 公开放行只针对 GET 方法，POST 仍走下方登录 + admin 鉴权。
+		if path == "/api/settings/registration" && r.Method == "GET" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// 其余 API 接口：强制登录鉴权。
 		if s.currentUser(r) == nil {
 			writeJSON(w, 401, map[string]any{"isSuccess": false, "errorMsg": "未登录，请先登录"})
@@ -519,6 +528,9 @@ func (s *Server) routes() *http.ServeMux {
 	reg("POST /api/auth/login", s.handleLogin)
 	reg("POST /api/auth/logout", s.handleLogout)
 	reg("GET /api/auth/me", s.handleMe)
+	// settings (注册开关：读取公开，修改仅 admin)
+	reg("GET /api/settings/registration", s.handleGetRegistration)
+	reg("POST /api/settings/registration", s.handleSetRegistration)
 	// admin
 	reg("GET /api/admin/users", s.handleAdminUsers)
 	reg("GET /api/admin/history", s.handleAdminHistory)

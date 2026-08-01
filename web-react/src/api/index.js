@@ -234,4 +234,18 @@ export const api = {
   adminGetFavorites(userId) {
     return request(`/admin/favorites${userId ? `?userId=${userId}` : ""}`);
   },
+
+  // 系统设置：是否开放新用户注册。
+  // 读取公开（登录页需判断是否展示注册入口）；修改仅限 admin。
+  getRegistrationOpen(signal) {
+    return request("/settings/registration", { signal });
+  },
+
+  setRegistrationOpen(open, signal) {
+    return request("/settings/registration", {
+      method: "POST",
+      body: JSON.stringify({ open }),
+      signal,
+    });
+  },
 };

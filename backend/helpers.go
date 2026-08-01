@@ -242,6 +242,16 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+// boolToSetting serialises a bool into the "true"/"false" string stored in the
+// settings table (distinct from boolToInt, which targets the 0/1 columns used
+// by site_source).
+func boolToSetting(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
 // ---- simple in-memory rate limiter ----
 
 type rateLimiter struct {

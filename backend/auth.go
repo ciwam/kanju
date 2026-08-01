@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"time"
+	"unicode/utf8"
 )
 
 // authBypass 为「调试模式」开关（由 --no-auth 启动参数控制，默认关闭）。
@@ -42,8 +43,12 @@ func (s *Server) registerUser(username, password string) (*User, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("用户名只能包含字母、数字、下划线或中文")
 	}
-	if len(password) < 5 {
-		return nil, fmt.Errorf("密码至少5个字符")
+	pwLen := utf8.RuneCountInString(password)
+	if pwLen < 4 {
+		return nil, fmt.Errorf("密码至少4个字符")
+	}
+	if pwLen > 20 {
+		return nil, fmt.Errorf("密码最多20个字符")
 	}
 	var cnt int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM app_user WHERE username = ?", username).Scan(&cnt)
@@ -209,6 +214,11 @@ func (s *Server) requireAdmin(r *http.Request) (*User, error) {
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	// 注册开关：关闭时拒绝一切新用户注册（服务端强制，前端隐藏入口仅为体验优化）。
+	if !s.isRegistrationOpen() {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "当前已关闭新用户注册"})
+		return
+	}
 	ip := clientIP(r)
 	if s.rl.limited("register:"+ip, 5, 300) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "注册尝试过于频繁，请5分钟后再试"})
@@ -327,4 +337,48 @@ func (s *Server) handleAdminFavorites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": favs})
+}
+
+// ---- 系统设置（settings 表，键值对） ----
+
+func (s *Server) getSetting(key string) string {
+	var v string
+	_ = s.db.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&v)
+	return v
+}
+
+func (s *Server) setSetting(key, value string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO settings (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value)
+	return err
+}
+
+// isRegistrationOpen 返回是否允许新用户注册。设置项不存在或值非 "false" 时
+// 一律视为开启，保证向后兼容（旧库无该设置项时注册保持可用）。
+func (s *Server) isRegistrationOpen() bool {
+	return s.getSetting("registration_open") != "false"
+}
+
+func (s *Server) handleGetRegistration(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"open": s.isRegistrationOpen()}})
+}
+
+func (s *Server) handleSetRegistration(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	open := getBool(m, "open")
+	if err := s.setSetting("registration_open", boolToSetting(open)); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"open": open}})
 }
