@@ -529,14 +529,14 @@ func main() {
 	if staticEnv != "" {
 		if info, err := os.Stat(staticEnv); err == nil && info.IsDir() {
 			staticFS = os.DirFS(staticEnv)
-			logInfo("Static:  %s (filesystem override)", staticEnv)
+			logPrint("Static:  %s (filesystem override)", staticEnv)
 		} else {
-			logWarn("STATIC_DIR=%q 不存在，回退到内嵌前端", staticEnv)
+			logPrint("STATIC_DIR=%q 不存在，回退到内嵌前端", staticEnv)
 			staticFS, _ = embeddedStatic()
 		}
 	} else {
 		staticFS, _ = embeddedStatic()
-		logInfo("Static:  embedded (前端已编译进二进制)")
+		logPrint("Static:  embedded (前端已编译进二进制)")
 	}
 
 	s := &Server{
@@ -551,11 +551,11 @@ func main() {
 	defer s.db.Close()
 
 	addr := ":" + port
-	logInfo("============================================================")
-	logInfo("Kanju API server is running!")
-	logInfo("Local:   http://localhost:%s", port)
-	logInfo("DB:      %s", dbPath)
-	logInfo("============================================================")
+	logPrint("============================================================")
+	logPrint("Kanju API server is running!")
+	logPrint("Local:   http://localhost:%s", port)
+	logPrint("DB:      %s", dbPath)
+	logPrint("============================================================")
 
 	mux := s.cors(s.routes())
 	if err := http.ListenAndServe(addr, mux); err != nil {

@@ -38,6 +38,14 @@ func initDebug() {
 // debugEnabled reports whether verbose logging is active.
 func debugEnabled() bool { return debugMode }
 
+// logPrint always writes a line to the log. It is NOT gated by debugMode and is
+// used for operational essentials that must appear in production logs: startup
+// banner, configuration summary, and so on. Verbose per-request logs stay in
+// logInfo/logWarn (gated by KANJU_DEBUG) so release builds don't flood.
+func logPrint(format string, args ...any) {
+	log.Printf(format, args...)
+}
+
 func logInfo(format string, args ...any) {
 	if !debugMode {
 		return
@@ -52,20 +60,16 @@ func logWarn(format string, args ...any) {
 	log.Printf("[WARN] "+format, args...)
 }
 
-// logError logs an error-level message (gated by debugMode so release stays silent).
+// logError always logs an error-level message. Operational errors must be
+// visible in release, not swallowed by the debug gate — only verbose
+// info/warn are gated behind KANJU_DEBUG.
 func logError(format string, args ...any) {
-	if !debugMode {
-		return
-	}
 	log.Printf("[ERROR] "+format, args...)
 }
 
-// logErrorStack logs an error together with the current goroutine stack trace.
-// Use for unexpected failures where the call path matters for diagnosis.
+// logErrorStack always logs an error together with the current goroutine stack
+// trace. Use for unexpected failures where the call path matters for diagnosis.
 func logErrorStack(format string, args ...any) {
-	if !debugMode {
-		return
-	}
 	log.Printf("[ERROR] "+format+"\n%s", append(args, string(debug.Stack()))...)
 }
 

@@ -326,7 +326,7 @@ func (s *Server) seedAdminUser() {
 		logWarn("seed admin: %v", err)
 		return
 	}
-	logInfo("Admin user seeded. Default password: admin - please change it after first login.")
+	logPrint("Admin user seeded. Default password: admin - please change it after first login.")
 }
 
 func ns(v sql.NullString) string {
