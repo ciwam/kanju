@@ -1,20 +1,42 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { VideoIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
-import { resolveCoverSrc, cacheCover, getCachedCover, coverURL } from "../utils/cover";
+import { resolveCoverSrc, cacheCover, getCachedCover } from "../utils/cover";
 
-// 海报/封面组件：图片加载失败时回退到占位图标，而不是留下灰色空框。
-// phClass 用于在不同布局中指定占位元素的样式类。
+// 海报/封面组件：
+//  - 加载完成前显示骨架屏(shimmer)，加载完成后「淡入 + 轻微缩放」平滑过渡（250ms ease-out）；
+//  - 通过 IntersectionObserver 实现「视口外延迟加载 + 首屏优先」，并对并发请求做上限 + 防抖，
+//    避免快速滚动时瞬间打满连接；
+//  - 已加载的图走内存缓存(coverCache)零网络复用（切 Tab / 重挂载直接命中 dataURL）。
 //
-// 封面选路（按 CDN 主机记忆）：
-//   不同豆瓣图床行为不同——img1/2/3 浏览器直连会被 ETP/OpaqueResponseBlocking
-//   拦截（必须走同源代理）；img9 等服务端代理会被风控拦截（直连反而能成）。
-//   因此默认先走代理（可绕过浏览器跨站拦截），某主机代理失败时回退直连，
-//   并把"该主机用哪种方式能成"记到 hostPref，后续同类封面直接走对的路，
-//   消除每次都先 404 再回退的闪烁与控制台报错。
-//   预置已知主机（实测确认）：img9 走代理必被风控 404，直连必成——首图即直连，零 404。
+// 封面选路（按 CDN 主机记忆，沿用既有逻辑）：
+//   不同豆瓣图床行为不同——img1/2/3 浏览器直连会被 ETP 拦截（必须走同源代理）；
+//   img9 等服务端代理会被风控拦截（直连反而能成）。默认先走代理，某主机代理失败时
+//   回退直连，并把"该主机用哪种方式能成"记到 hostPref，后续同类封面直接走对的路。
+
 const hostPref = new Map(); // host -> 'proxy' | 'direct'
 hostPref.set("img9.doubanio.com", "direct");
+
+// 全局并发加载限额：快速滚动 / 一次性大量卡片时，限制同时在飞的封面请求数，
+// 其余排队，加载完成一个放行一个，避免请求风暴造成主线程/网络卡顿。
+const MAX_CONCURRENT_COVERS = 6;
+let activeCoverLoads = 0;
+const coverLoadWaiters = [];
+function acquireCoverSlot() {
+  if (activeCoverLoads < MAX_CONCURRENT_COVERS) {
+    activeCoverLoads++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => coverLoadWaiters.push(resolve));
+}
+function releaseCoverSlot() {
+  if (activeCoverLoads <= 0) return;
+  activeCoverLoads--;
+  if (coverLoadWaiters.length) {
+    activeCoverLoads++;
+    coverLoadWaiters.shift()();
+  }
+}
 
 function decodeOriginal(src) {
   // src 是 /api/proxy/image?url=<encoded> 时，解出原始地址
@@ -36,22 +58,27 @@ function hostOf(url) {
   }
 }
 
-export default function Cover({ src, title, phClass = "no-cover", className = "" }) {
+export default function Cover({ src, title, phClass = "no-cover", className = "", index = 0 }) {
   const [failed, setFailed] = useState(false);
   const [fellBack, setFellBack] = useState(false); // 已做过一次选路回退，避免双向回退死循环
   const [prevSrc, setPrevSrc] = useState(src);
+  const [shouldLoad, setShouldLoad] = useState(false); // 是否进入加载阶段（视口内 + 防抖通过）
+  const [loaded, setLoaded] = useState(false); // 图片是否已成功加载（用于触发淡入）
+  const rootRef = useRef(null);
+  const debounceRef = useRef(null);
+  const slotHeldRef = useRef(false); // 是否已占用并发名额
+  const mountedRef = useRef(false);
 
-  // src 变化时同步重置回退/失败状态（React 官方“调整状态”写法，
-  // 直接在本轮渲染丢弃并重渲染，避免下一帧用错路径）。
+  // src 变化时同步重置回退/失败/动画状态（React 官方“调整状态”写法）
   if (prevSrc !== src) {
     setPrevSrc(src);
     setFellBack(false);
     setFailed(false);
+    setLoaded(false);
+    setShouldLoad(false);
   }
 
   // 关键：在“渲染阶段”同步解析首图路径，而不是用 useEffect 二次修正。
-  // 否则初始 state 是 src(代理URL)+mode=proxy，<img> 首帧就发出代理请求，
-  // 等 effect 纠正成直连时，代理 404 已经打出去了（img9 预置直连时尤其明显）。
   const original = decodeOriginal(src);
   const host = hostOf(original);
   const pref = host ? hostPref.get(host) : undefined;
@@ -60,9 +87,56 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
   if (fellBack) mode = mode === "proxy" ? "direct" : "proxy"; // 回退时翻转路径
   const realSrc = mode === "proxy" ? resolveCoverSrc(original, true) : original;
 
-  if (!src) {
-    logWarn("[Cover] 收到空封面地址（数据本身无 cover 字段）:", { title });
-  }
+  // 入场错峰延迟：前若干张依次延迟，之后封顶，避免靠后卡片延迟过大造成“慢半拍”
+  const staggerDelay = Math.min(index, 8) * 60;
+
+  // 视口懒加载 + 防抖 + 并发限额
+  useEffect(() => {
+    mountedRef.current = true;
+    const el = rootRef.current;
+    if (!el || !src || failed) return;
+    // 命中内存缓存（dataURL）：首屏即直接加载，零网络、零延迟
+    if (getCachedCover(original)) {
+      setShouldLoad(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        const e0 = entries[0];
+        if (e0.isIntersecting) {
+          // 防抖：在视口内稳定停留 ~120ms 才发起，避免快速滚动“扫过”即触发请求
+          debounceRef.current = setTimeout(() => {
+            if (!mountedRef.current) return;
+            acquireCoverSlot().then(() => {
+              if (!mountedRef.current) {
+                releaseCoverSlot();
+                return;
+              }
+              slotHeldRef.current = true;
+              setShouldLoad(true);
+            });
+          }, 120);
+        } else if (debounceRef.current) {
+          clearTimeout(debounceRef.current);
+          debounceRef.current = null;
+        }
+      },
+      { root: null, rootMargin: "300px 0px", threshold: 0.01 }
+    );
+    io.observe(el);
+    return () => {
+      mountedRef.current = false;
+      io.disconnect();
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      if (slotHeldRef.current) {
+        slotHeldRef.current = false;
+        releaseCoverSlot();
+      }
+    };
+  }, [src, failed, original]);
 
   if (!src || failed) {
     return (
@@ -90,6 +164,11 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
         /* 跨域污染等异常忽略，交由浏览器缓存兜底 */
       }
     }
+    if (slotHeldRef.current) {
+      slotHeldRef.current = false;
+      releaseCoverSlot();
+    }
+    setLoaded(true);
     if (!w || !h) {
       logWarn("[Cover] 图片加载成功但尺寸为 0（疑似空图/占位）:", {
         title,
@@ -110,8 +189,12 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
   };
 
   const handleError = () => {
-    // 只做一次选路回退（代理⇄直连各试一次），避免双向回退死循环；
-    // 记偏好并翻转 mode，下次渲染自动走对路；两次都失败则放弃显示占位图标。
+    // 先释放并发名额，再做选路回退（代理⇄直连各试一次），避免双向回退死循环；
+    // 两次都失败则放弃显示占位图标。
+    if (slotHeldRef.current) {
+      slotHeldRef.current = false;
+      releaseCoverSlot();
+    }
     if (!fellBack) {
       setFellBack(true);
       if (host) hostPref.set(host, mode === "proxy" ? "direct" : "proxy");
@@ -126,13 +209,19 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
   };
 
   return (
-    <img
-      src={realSrc}
-      className={className}
-      loading="lazy"
-      alt={title || ""}
-      onLoad={handleLoad}
-      onError={handleError}
-    />
+    <div className="cover-fit" ref={rootRef}>
+      {!loaded && <div className="cover-sk" aria-hidden="true" />}
+      {shouldLoad && (
+        <img
+          src={realSrc}
+          className={`cover-img ${loaded ? "is-loaded" : ""} ${className}`.trim()}
+          loading="lazy"
+          alt={title || ""}
+          onLoad={handleLoad}
+          onError={handleError}
+          style={{ transitionDelay: `${staggerDelay}ms` }}
+        />
+      )}
+    </div>
   );
 }

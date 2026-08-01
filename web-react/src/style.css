@@ -792,6 +792,47 @@ body {
   }
 }
 
+/* 分类切换过渡：旧内容保持可见，刷新时整体淡出 + 顶部进度条 */
+.grid-5 {
+  transition: opacity 0.3s ease;
+}
+.grid-5.is-refreshing {
+  opacity: 0.45;
+}
+.grid-5.is-ready {
+  opacity: 1;
+  animation: homeFadeIn 0.35s ease;
+}
+@keyframes homeFadeIn {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.home-refresh-bar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 20;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: homeRefreshSlide 1.1s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes homeRefreshSlide {
+  0% {
+    background-position: -40% 0;
+  }
+  100% {
+    background-position: 140% 0;
+  }
+}
+
 /* Video Card */
 .video-card {
   cursor: pointer;
@@ -821,7 +862,9 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.35s;
+  transition:
+    transform 0.25s ease-out,
+    opacity 0.25s ease-out;
 }
 .video-card:hover .cover-wrap img {
   transform: scale(1.05);
@@ -833,6 +876,47 @@ body {
   align-items: center;
   justify-content: center;
   color: var(--text3);
+}
+
+/* 海报骨架屏 + 淡入缩放入场（Cover 组件） */
+.cover-fit {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.cover-sk {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--bg3) 30%, var(--bg2) 50%, var(--bg3) 70%);
+  background-size: 200% 100%;
+  animation: coverShimmer 1.4s ease-in-out infinite;
+  will-change: background-position;
+}
+@keyframes coverShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 0.25s ease-out,
+    transform 0.25s ease-out;
+  will-change: opacity, transform;
+}
+.cover-img.is-loaded {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .rate-badge {

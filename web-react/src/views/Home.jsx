@@ -13,7 +13,7 @@ const tvTabs = [
       { key: "all", label: "综合", tag: "热门" },
       { key: "domestic", label: "国产剧", tag: "国产剧" },
       { key: "western", label: "欧美剧", tag: "美剧" },
-      { key: "japanese", label: "日料", tag: "日剧" },
+      { key: "japanese", label: "日剧", tag: "日剧" },
       { key: "korean", label: "韩剧", tag: "韩剧" },
       { key: "anime", label: "动画", tag: "日本动画" },
       { key: "doc", label: "纪录片", tag: "纪录片" },
@@ -90,17 +90,32 @@ function getSort(topKey, subKey, childKey) {
   return "";
 }
 
+// ---- 分类数据缓存（模块级，跨 Home 挂载保留）----
+// 键：`${type}|${tag}|${sort}`；用于切换/返回时直接复用已加载的分类，避免重复请求与白屏。
+const CATEGORY_CACHE_MAX = 100;
+const categoryCache = new Map();
+function cacheSet(key, value) {
+  if (categoryCache.size >= CATEGORY_CACHE_MAX) {
+    categoryCache.delete(categoryCache.keys().next().value);
+  }
+  categoryCache.set(key, value);
+}
+const HOME_DEFAULT_CACHE_KEY = `tv|${getTag("tv", "hot", "all")}|${getSort("tv", "hot", "all")}`;
+
 export default function Home() {
   const navigate = useNavigate();
   const [topTab, setTopTab] = useState("tv");
   const [subTab, setSubTab] = useState("hot");
   const [childTab, setChildTab] = useState("all");
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(!categoryCache.has(HOME_DEFAULT_CACHE_KEY));
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(true);
   const scrollTimerRef = useRef(null);
   const itemsCountRef = useRef(0);
+  const firstLoadRef = useRef(false);
+  const abortRef = useRef(null);
 
   const tag = getTag(topTab, subTab, childTab);
   const sort = getSort(topTab, subTab, childTab);
@@ -126,22 +141,52 @@ export default function Home() {
   );
 
   const loadData = useCallback(async () => {
-    setInitialLoading(true);
+    const key = `${type}|${tag}|${sort}`;
+    // 1) 缓存命中：瞬时切换，不发起请求、不出现白屏
+    if (categoryCache.has(key)) {
+      const cached = categoryCache.get(key);
+      itemsCountRef.current = cached.length;
+      setHasMore(cached.length >= 20);
+      setItems(cached);
+      setInitialLoading(false);
+      setRefreshing(false);
+      firstLoadRef.current = true; // 标记首屏已完成，之后切到未缓存分类走「旧内容+刷新条」而非整页骨架
+      return;
+    }
+    // 2) 未命中：区分「首屏骨架」与「切换时保留旧内容的轻量刷新」
+    if (!firstLoadRef.current) {
+      setInitialLoading(true); // 仅真正的首次加载显示整页骨架
+    } else {
+      setRefreshing(true); // 切换分类：保留旧内容 + 顶部刷新条，避免白屏
+    }
+    // 取消上一次未完成的请求，防止快速连点导致的竞态/错位
+    if (abortRef.current) abortRef.current.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     try {
-      const data = await api.getDouban(type, tag, 20, 0, sort);
+      const data = await api.getDouban(type, tag, 20, 0, sort, ctrl.signal);
+      if (ctrl.signal.aborted) return;
       if (data.isSuccess && data.data) {
-        itemsCountRef.current = data.data.length;
-        setItems(data.data.map(mapItem));
-        setHasMore(data.data.length >= 20);
+        const mapped = data.data.map(mapItem);
+        cacheSet(key, mapped);
+        itemsCountRef.current = mapped.length;
+        setItems(mapped);
+        setHasMore(mapped.length >= 20);
       } else {
+        cacheSet(key, []);
         itemsCountRef.current = 0;
         setItems([]);
         setHasMore(false);
       }
     } catch (e) {
-      console.error("Failed to load data:", e);
+      if (e.name !== "AbortError") console.error("Failed to load data:", e);
+    } finally {
+      if (!ctrl.signal.aborted) {
+        firstLoadRef.current = true;
+        setInitialLoading(false);
+        setRefreshing(false);
+      }
     }
-    setInitialLoading(false);
   }, [type, tag, sort, mapItem]);
 
   const loadMore = useCallback(async () => {
@@ -161,7 +206,7 @@ export default function Home() {
       console.error("Failed to load more:", e);
     }
     setLoadingMore(false);
-  }, [type, tag, mapItem]);
+  }, [type, tag, sort, mapItem]);
 
   useEffect(() => {
     loadData();
@@ -216,7 +261,8 @@ export default function Home() {
     if (id) navigate(`/subject/${id}`);
   }
 
-  if (initialLoading) {
+  // 仅「真正的首次加载」显示整页骨架；分类切换走下方「旧内容 + 刷新条」分支，不再全白闪屏
+  if (initialLoading && items.length === 0) {
     return (
       <div className="page">
         <div className="cat-skeleton">
@@ -249,6 +295,7 @@ export default function Home() {
 
   return (
     <div className="page">
+      {refreshing && <div className="home-refresh-bar" />}
       <div className="top-tabs">
         <span
           className={`top-tab ${topTab === "tv" ? "active" : ""}`}
@@ -300,11 +347,11 @@ export default function Home() {
       </div>
 
       {items.length > 0 && (
-        <div className="grid-5">
-          {items.map((item) => (
+        <div className={`grid-5 ${refreshing ? "is-refreshing" : "is-ready"}`}>
+          {items.map((item, i) => (
             <div key={item.url} className="video-card" onClick={() => openDouban(item)}>
               <div className="cover-wrap">
-                <Cover src={item.cover} title={item.title} />
+                <Cover src={item.cover} title={item.title} index={i} />
                 {item.rate && parseFloat(item.rate) > 0 && (
                   <span className="rate-badge">
                     <StarIcon size={10} />
