@@ -1137,6 +1137,114 @@ body {
   font-size: 14px;
   gap: 12px;
 }
+
+/* ===== 播放增强遮罩（缓冲进度 / 平滑转圈 / 码率切换） ===== */
+.detail-player-wrap,
+.player-dp-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+}
+
+/* 用自带防抖转圈替代 DPlayer 默认 loading，避免双重/闪烁 */
+.detail-player-wrap .dplayer-loading,
+.player-dp-wrap .dplayer-loading {
+  display: none !important;
+}
+
+.play-enhance {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* 顶部缓冲进度条：展示已向前缓存多少 */
+.play-enhance-bufferbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.play-enhance-bufferfill {
+  height: 100%;
+  width: 0;
+  background: rgba(255, 255, 255, 0.6);
+  transition: width 0.3s ease;
+}
+
+/* 居中平滑转圈（停滞 600ms 才淡入，恢复即淡出） */
+.play-enhance-spinner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.play-enhance.is-buffering .play-enhance-spinner {
+  opacity: 1;
+}
+.spinner-ring {
+  width: 42px;
+  height: 42px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: kj-spin 0.9s linear infinite;
+}
+@keyframes kj-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.play-enhance-text {
+  color: #fff;
+  font-size: 13px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* 顶部信息条：播放进度 / 已缓冲 / 带宽 / 码率切换 */
+.play-enhance-stats {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 4px 10px;
+  color: #fff;
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0));
+}
+.play-enhance-stats .enh-stat {
+  white-space: nowrap;
+}
+.play-enhance-stats .enh-quality {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.play-enhance-stats .enh-quality select {
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 1px 4px;
+}
 .player-loading::before {
   content: "";
   width: 36px;

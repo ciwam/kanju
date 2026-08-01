@@ -5,10 +5,12 @@ import { logInfo, logWarn, logError } from "../utils/logger";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
 import { downloadEpisodes } from "../utils/downloadManager";
+import BufferingOverlay from "../components/BufferingOverlay";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
   setupStallRecovery,
+  attachPlaybackEnhancements,
   optimizeVideoElement,
 } from "../hlsConfig";
 
@@ -85,9 +87,11 @@ export default function SubjectDetail() {
   const pendingEpUrl = searchParams.get("epUrl") || "";
   const detailDpRef = useRef(null);
   const stallCleanupRef = useRef(null);
+  const enhanceCleanupRef = useRef(null);
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
   const esRef = useRef(null);
+  const [playState, setPlayState] = useState(null);
   const detailAbortRef = useRef(null);
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
@@ -555,6 +559,12 @@ export default function SubjectDetail() {
       stallCleanupRef.current();
       stallCleanupRef.current = null;
     }
+    if (enhanceCleanupRef.current) {
+      console.log("[Player] cleaning up previous playback enhancements");
+      enhanceCleanupRef.current();
+      enhanceCleanupRef.current = null;
+      setPlayState(null);
+    }
     container.replaceChildren();
     console.log("[Player] container cleared, importing DPlayer...");
 
@@ -669,6 +679,11 @@ export default function SubjectDetail() {
 
                     setupHlsErrorRecovery(hls, player);
                     stallCleanupRef.current = setupStallRecovery(video, hls);
+                    enhanceCleanupRef.current = attachPlaybackEnhancements({
+                      hls,
+                      video,
+                      onChange: setPlayState,
+                    });
                     console.log("[Player] HLS setup complete");
                   },
                 },
@@ -705,6 +720,10 @@ export default function SubjectDetail() {
       if (stallCleanupRef.current) {
         stallCleanupRef.current();
         stallCleanupRef.current = null;
+      }
+      if (enhanceCleanupRef.current) {
+        enhanceCleanupRef.current();
+        enhanceCleanupRef.current = null;
       }
       if (detailDpRef.current) {
         detailDpRef.current.destroy();
@@ -883,7 +902,10 @@ export default function SubjectDetail() {
           ) : playerLoading ? (
             <div className="player-loading">加载播放源...</div>
           ) : playerUrl && !isIframe ? (
-            <div ref={containerRef} className="detail-dplayer" />
+            <div className="detail-player-wrap">
+              <div ref={containerRef} className="detail-dplayer" />
+              <BufferingOverlay state={playState} />
+            </div>
           ) : playerUrl ? (
             <iframe
               src={`/api/proxy/page?url=${encodeURIComponent(playerUrl)}`}

@@ -2,10 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logError } from "../utils/logger";
+import BufferingOverlay from "../components/BufferingOverlay";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
   setupStallRecovery,
+  attachPlaybackEnhancements,
   optimizeVideoElement,
 } from "../hlsConfig";
 
@@ -16,6 +18,8 @@ export default function Player() {
   const containerRef = useRef(null);
   const saveChainRef = useRef(Promise.resolve());
   const stallCleanupRef = useRef(null);
+  const enhanceCleanupRef = useRef(null);
+  const [playState, setPlayState] = useState(null);
 
   const url = searchParams.get("url") || "";
   const title = searchParams.get("title") || "";
@@ -38,6 +42,7 @@ export default function Player() {
     loadPlayer();
     return () => {
       if (stallCleanupRef.current) stallCleanupRef.current();
+      if (enhanceCleanupRef.current) enhanceCleanupRef.current();
       if (dpRef.current) {
         dpRef.current.destroy();
         dpRef.current = null;
@@ -161,6 +166,11 @@ export default function Player() {
 
                     setupHlsErrorRecovery(hls, player);
                     stallCleanupRef.current = setupStallRecovery(video, hls);
+                    enhanceCleanupRef.current = attachPlaybackEnhancements({
+                      hls,
+                      video,
+                      onChange: setPlayState,
+                    });
                   },
                 },
                 autoplay: true,
@@ -261,7 +271,10 @@ export default function Player() {
             title="视频播放器"
           />
         ) : (
-          <div ref={containerRef} className="dplayer-container" />
+          <div className="player-dp-wrap">
+            <div ref={containerRef} className="dplayer-container" />
+            <BufferingOverlay state={playState} />
+          </div>
         )}
       </div>
     </div>
