@@ -93,6 +93,8 @@ export default function SubjectDetail() {
   const esRef = useRef(null);
   const [playState, setPlayState] = useState(null);
   const detailAbortRef = useRef(null);
+  const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
+  const progressTimerRef = useRef(null); // 内联播放器周期保存进度的定时器
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
   const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
@@ -429,7 +431,43 @@ export default function SubjectDetail() {
     };
   }
 
+  // 保存内联播放器的观看进度到历史（播放/暂停/周期/卸载时调用）。
+  function saveDetailProgress() {
+    const dp = detailDpRef.current;
+    const video = dp?.video;
+    const ep = currentEpRef.current;
+    if (!video || !ep) return;
+    const position = Math.floor(video.currentTime || 0);
+    const duration = Math.floor(video.duration || 0);
+    api
+      .saveHistory({
+        title: data?.title || "",
+        cover: data?.cover || coverSrc || "",
+        sourceName: "",
+        sourceUrl: data?.url || "",
+        episodeTitle: ep.title || "",
+        playUrl: ep.url,
+        position,
+        duration,
+      })
+      .catch((e) => logError("[Player] saveDetailProgress error:", e));
+  }
+
+  // 为内联 DPlayer 挂载进度保存：暂停即存、每 15s 周期存。
+  function setupDetailProgressSave(dp) {
+    if (!dp) return;
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+    dp.on("pause", () => saveDetailProgress());
+    progressTimerRef.current = setInterval(() => {
+      if (detailDpRef.current?.video) saveDetailProgress();
+    }, 15000);
+  }
+
   async function loadPlayer(ep) {
+    currentEpRef.current = ep; // 记录当前选集，供进度保存使用
     console.log("[Player] ========== loadPlayer START ==========");
     console.log("[Player] episode title=", ep.title);
     console.log("[Player] episode url=", ep.url);
@@ -566,6 +604,11 @@ export default function SubjectDetail() {
       setPlayState(null);
     }
     container.replaceChildren();
+    // 切换选集时清掉上一个内联播放器的进度保存定时器
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
     console.log("[Player] container cleared, importing DPlayer...");
 
     import("dplayer")
@@ -690,6 +733,7 @@ export default function SubjectDetail() {
                 autoplay: true,
               });
               setupFullscreenEvents(detailDpRef.current);
+              setupDetailProgressSave(detailDpRef.current);
               console.log("[Player] DPlayer instance created (HLS)");
             })
             .catch((e) => {
@@ -704,6 +748,7 @@ export default function SubjectDetail() {
           autoplay: true,
         });
         setupFullscreenEvents(detailDpRef.current);
+        setupDetailProgressSave(detailDpRef.current);
         console.log("[Player] DPlayer instance created (auto)");
       })
       .catch((e) => {
@@ -726,6 +771,12 @@ export default function SubjectDetail() {
         enhanceCleanupRef.current = null;
       }
       if (detailDpRef.current) {
+        // 卸载前保存一次进度，确保离开详情页时历史记录最新
+        saveDetailProgress();
+        if (progressTimerRef.current) {
+          clearInterval(progressTimerRef.current);
+          progressTimerRef.current = null;
+        }
         detailDpRef.current.destroy();
         detailDpRef.current = null;
       }

@@ -10,7 +10,20 @@ export default function History() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    const reload = () => {
+      if (active) loadHistory();
+    };
     loadHistory();
+    // 路由切换回本页时组件会重新挂载并自动拉取；此处额外在窗口重新聚焦/
+    // 标签页恢复可见时刷新，保证"观看后立刻回看历史"数据实时可见。
+    window.addEventListener("focus", reload);
+    document.addEventListener("visibilitychange", reload);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", reload);
+      document.removeEventListener("visibilitychange", reload);
+    };
   }, []);
 
   async function loadHistory() {
@@ -28,7 +41,7 @@ export default function History() {
     const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1];
     if (id) {
       navigate(
-        `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.playPosition || 0}`
+        `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}`
       );
     } else {
       navigate(
@@ -80,10 +93,10 @@ export default function History() {
                   {h.episodeTitle && <span className="hi-ep">{h.episodeTitle}</span>}
                   {h.duration > 0 && (
                     <span className="hi-progress">
-                      <span className="hi-pos">{formatTimePos(h.playPosition)}</span>
+                      <span className="hi-pos">{formatTimePos(h.position)}</span>
                       <span className="hi-sep">/</span>
                       <span className="hi-dur">{formatTimePos(h.duration)}</span>
-                      <span className="hi-pct">{calcPercent(h.playPosition, h.duration)}</span>
+                      <span className="hi-pct">{calcPercent(h.position, h.duration)}</span>
                     </span>
                   )}
                 </div>
@@ -92,7 +105,7 @@ export default function History() {
                 <div className="hi-bar">
                   <span
                     className="hi-bar-fill"
-                    style={{ width: calcPercent(h.playPosition, h.duration) }}
+                    style={{ width: calcPercent(h.position, h.duration) }}
                   />
                 </div>
               )}
