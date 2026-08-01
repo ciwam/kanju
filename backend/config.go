@@ -19,6 +19,30 @@ const (
 	// Douban / scraping timeouts.
 	fetchConnectTimeout = 10 * time.Second
 	fetchReadTimeout    = 15 * time.Second
+
+	// Source-availability probing (filters dead "searchable but unplayable"
+	// sources before they are shown to the user). See backend/availability.go.
+	//
+	// probeMediaTimeout bounds a single media reachability probe.
+	// availabilityCheckTimeout bounds the whole check for one source
+	// (detail fetch + up to maxProbeTotal play-url resolutions + probes).
+	probeMediaTimeout        = 8 * time.Second
+	availabilityCheckTimeout = 30 * time.Second
+
+	// How many channels (线路) and episodes per channel we sample when proving
+	// a source is alive, and the overall cap on probes per source. We only
+	// need ONE working episode to keep the source, so keep this small to bound
+	// latency; covering the first few channels still satisfies "检查各选集".
+	maxChannelsToCheck           = 3
+	maxEpisodesPerChannelToCheck = 1
+	maxProbeTotal                = 3
+	availabilityMediaProbeBytes  = 64 * 1024
+
+	// Result cache TTLs. A proven-good source is trusted for a while so
+	// repeated searches (different films) don't re-probe; a failed probe is
+	// cached shorter so a transient outage recovers sooner.
+	availabilitySuccessTTL = 15 * time.Minute
+	availabilityFailureTTL = 5 * time.Minute
 )
 
 // tokenEntry is a cached session token.

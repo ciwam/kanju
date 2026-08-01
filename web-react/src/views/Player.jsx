@@ -83,7 +83,7 @@ export default function Player() {
           import("hls.js")
             .then(({ default: Hls }) => {
               const hlsConfig = createHlsConfig();
-              const hls = new Hls(hlsConfig);
+              const useNative = !Hls.isSupported();
 
               dpRef.current = new DPlayer({
                 container,
@@ -91,11 +91,56 @@ export default function Player() {
                 customType: {
                   customHls: function (video, player) {
                     optimizeVideoElement(video);
-                    hls.loadSource(video.src);
+
+                    if (useNative) {
+                      // Safari / iOS can play HLS natively.
+                      video.src = videoUrl;
+                      video.play().catch(() => {});
+                      return;
+                    }
+
+                    // DPlayer pre-sets <video src="...m3u8">; clear it so hls.js
+                    // fully owns the element via MSE (Chrome can't play HLS
+                    // natively and would otherwise error/stall on the native load).
+                    try {
+                      video.removeAttribute("src");
+                    } catch (e) {}
+                    if (video.load) {
+                      try { video.load(); } catch (e) {}
+                    }
+
+                    const hls = new Hls(hlsConfig);
+                    hls.loadSource(videoUrl);
                     hls.attachMedia(video);
 
+                    let manifestResolved = false;
+                    const watchdog = setTimeout(() => {
+                      if (!manifestResolved) {
+                        logError("[HLS] MANIFEST not parsed within 12s — trying native fallback");
+                        try {
+                          hls.destroy();
+                          video.src = videoUrl;
+                          if (video.load) video.load();
+                        } catch (e) {}
+                      }
+                    }, 12000);
+
                     hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                      manifestResolved = true;
+                      clearTimeout(watchdog);
+                      logInfo("[HLS] MANIFEST_PARSED");
                       video.play().catch(() => {});
+                    });
+
+                    hls.on(Hls.Events.ERROR, (event, data) => {
+                      logError("[HLS] ERROR:", data?.type, data?.details, data?.fatal);
+                      if (data?.fatal && data?.type !== Hls.ErrorTypes.NETWORK_ERROR && data?.type !== Hls.ErrorTypes.MEDIA_ERROR) {
+                        try {
+                          hls.destroy();
+                          video.src = videoUrl;
+                          if (video.load) video.load();
+                        } catch (e) {}
+                      }
                     });
 
                     hls.on(Hls.Events.FRAG_BUFFERED, () => {

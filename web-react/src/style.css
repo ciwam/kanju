@@ -1372,6 +1372,18 @@ body {
   font-size: 13px;
   cursor: pointer;
 }
+.ep-filtered-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  margin-top: 6px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--text3);
+  font-size: 12px;
+  line-height: 1.4;
+}
 
 .error-box {
   text-align: center;

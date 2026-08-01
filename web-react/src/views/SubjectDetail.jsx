@@ -27,6 +27,8 @@ export default function SubjectDetail() {
   const [streamStarted, setStreamStarted] = useState(false);
   const [streamDone, setStreamDone] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  // 搜索成功但播放/下载链接失效、已被后端自动过滤的站源计数
+  const [filteredCount, setFilteredCount] = useState(0);
   const [playerUrl, setPlayerUrl] = useState("");
   const [playerLoading, setPlayerLoading] = useState(false);
   const [isIframe, setIsIframe] = useState(false);
@@ -106,6 +108,24 @@ export default function SubjectDetail() {
     }
     setDetailData({ isSuccess: allChannels.length > 0, channels: allChannels, cover, intro });
   }, [sourceEntries]);
+
+  // 可用性检查汇总日志：流结束后统计真正展示的可用站源数与被过滤的失效站源数。
+  useEffect(() => {
+    if (!streamDone) return;
+    const shown = sourceEntries.filter((e) => e.status === "ready").length;
+    const errored = sourceEntries.filter((e) => e.status === "error").length;
+    const empty = sourceEntries.filter((e) => e.status === "empty").length;
+    logInfo(
+      "[Detail][AVAIL] 可用性检查完成: 展示可用站源=",
+      shown,
+      "过滤失效站源=",
+      filteredCount,
+      "源错误=",
+      errored,
+      "无结果=",
+      empty
+    );
+  }, [streamDone, sourceEntries, filteredCount]);
 
   // 卸载 / 切换影片时关闭 SSE 并取消未完成的详情请求
   useEffect(() => {
@@ -200,6 +220,7 @@ export default function SubjectDetail() {
     setStreamStarted(true);
     setStreamDone(false);
     setPendingCount(0);
+    setFilteredCount(0);
 
     const url = `/api/search/stream?keyword=${encodeURIComponent(cjkTitle)}&fallback=${encodeURIComponent(cleanTitle)}`;
     logInfo("[Detail] opening EventSource:", url);
@@ -234,6 +255,23 @@ export default function SubjectDetail() {
         d.error ? "error=" + d.error : ""
       );
       setPendingCount((c) => Math.max(0, c - 1));
+
+      // 后端已校验：该站源能搜索到但播放/下载链接全部失效，已被自动过滤。
+      // 不渲染该站源盒子，仅计入已过滤计数（在流结束后统一提示）。
+      if (d.unavailable) {
+        logWarn(
+          "[Detail][AVAIL] 站源被过滤 source=",
+          d.sourceName,
+          "playable=",
+          d.playable,
+          "downloadable=",
+          d.downloadable,
+          "reason=",
+          d.reason || ""
+        );
+        setFilteredCount((c) => c + 1);
+        return;
+      }
 
       if (d.error || !d.items || d.items.length === 0) {
         setSourceEntries((prev) => [
@@ -448,26 +486,58 @@ export default function SubjectDetail() {
           console.log("[Player] HLS stream detected, importing hls.js...");
           import("hls.js")
             .then(({ default: Hls }) => {
-              console.log("[Player] hls.js loaded, creating HLS instance...");
+              console.log("[Player] hls.js loaded");
               const hlsConfig = createHlsConfig();
               console.log("[Player] HLS config:", JSON.stringify(hlsConfig));
-              const hls = new Hls(hlsConfig);
-              console.log("[Player] HLS instance created, attaching to DPlayer...");
+              const useNative = !Hls.isSupported();
 
               detailDpRef.current = new DPlayer({
                 container,
                 video: { url, type: "customHls" },
                 customType: {
                   customHls: function (video, player) {
-                    console.log("[Player] customHls callback fired, video.src=", video.src);
+                    console.log("[Player] customHls callback fired, url=", url, "native=", useNative);
                     optimizeVideoElement(video);
-                    console.log("[Player] calling hls.loadSource...");
-                    hls.loadSource(video.src);
-                    console.log("[Player] calling hls.attachMedia...");
+
+                    if (useNative) {
+                      // Safari / iOS can play HLS natively — let the browser do it.
+                      console.log("[Player] native HLS fallback (hls.js unsupported)");
+                      video.src = url;
+                      return;
+                    }
+
+                    // DPlayer pre-sets <video src="...m3u8"> before calling this
+                    // callback. Chrome can't play HLS natively, so that native
+                    // load would error / stall before hls.js takes over. Clear it
+                    // so hls.js fully owns the media element via MSE.
+                    try {
+                      video.removeAttribute("src");
+                    } catch (e) {}
+                    if (video.load) {
+                      try { video.load(); } catch (e) {}
+                    }
+
+                    const hls = new Hls(hlsConfig);
+                    console.log("[Player] HLS instance created, loadSource + attachMedia");
+                    hls.loadSource(url);
                     hls.attachMedia(video);
                     console.log("[Player] HLS attached, waiting for events...");
 
+                    let manifestResolved = false;
+                    const watchdog = setTimeout(() => {
+                      if (!manifestResolved) {
+                        console.warn("[Player] MANIFEST not parsed within 12s — trying native fallback");
+                        try {
+                          hls.destroy();
+                          video.src = url;
+                          if (video.load) video.load();
+                        } catch (e) {}
+                      }
+                    }, 12000);
+
                     hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+                      manifestResolved = true;
+                      clearTimeout(watchdog);
                       console.log("[Player] MANIFEST_PARSED, levels=", data.levels?.length);
                       video
                         .play()
@@ -487,6 +557,14 @@ export default function SubjectDetail() {
                         data.fatal,
                         data
                       );
+                      if (data.fatal && data.type !== Hls.ErrorTypes.NETWORK_ERROR && data.type !== Hls.ErrorTypes.MEDIA_ERROR) {
+                        // Unrecoverable (per setupHlsErrorRecovery) — last-ditch native fallback.
+                        try {
+                          hls.destroy();
+                          video.src = url;
+                          if (video.load) video.load();
+                        } catch (e) {}
+                      }
                     });
 
                     hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
@@ -945,6 +1023,14 @@ export default function SubjectDetail() {
                 >
                   手动搜索
                 </button>
+              </div>
+            )}
+            {streamDone && filteredCount > 0 && (
+              <div className="ep-filtered-note">
+                <ErrorIcon size={14} color="var(--text3)" strokeWidth={1.5} />
+                <span>
+                  已自动过滤 {filteredCount} 个失效播放源（可搜索到，但播放 / 下载链接均不可用）
+                </span>
               </div>
             )}
           </>

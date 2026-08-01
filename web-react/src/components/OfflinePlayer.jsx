@@ -115,7 +115,7 @@ export default function OfflinePlayer({ downloadId }) {
               video: { url: manifestUrl, type: "customHls" },
               customType: {
                 customHls: function (video) {
-                  hls.loadSource(video.src);
+                  hls.loadSource(manifestUrl);
                   hls.attachMedia(video);
                   hls.on(Hls.Events.MANIFEST_PARSED, () => {
                     video.play().catch(() => {});

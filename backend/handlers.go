@@ -131,11 +131,15 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 	send("meta", map[string]any{"total": len(sources), "keyword": keyword})
 
 	type sres struct {
-		name    string
-		items   []map[string]any
-		dur     time.Duration
-		matched string
-		err     string
+		name         string
+		items        []map[string]any
+		dur          time.Duration
+		matched      string
+		err          string
+		unavailable  bool
+		playable     bool
+		downloadable bool
+		reason       string
 	}
 	ch := make(chan sres, len(sources))
 	sem := make(chan struct{}, searchConcurrency)
@@ -167,6 +171,23 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 				it["sourceName"] = source.Name
 			}
 			logInfo("search/stream source=%q done dur=%s results=%d matched=%q", source.Name, dur, len(items), matched)
+
+			// Availability gate: a source that is "searchable but dead" (its
+			// episodes can neither play nor download) must be filtered out before
+			// it is shown to the user. We sample one item's detail and prove at
+			// least one episode's play/download link is live; if not, emit an
+			// "unavailable" marker instead of the items so the client hides it.
+			if availabilityCheckEnabled && len(items) > 0 {
+				avail, play, down, reason := s.cachedAvailability(source, items)
+				if !avail {
+					logWarn("search/stream source=%q AVAILABILITY FAILED play=%v down=%v dur=%s reason=%s",
+						source.Name, play, down, dur, reason)
+					ch <- sres{name: source.Name, dur: dur, matched: matched, unavailable: true, playable: play, downloadable: down, reason: reason}
+					return
+				}
+				logInfo("search/stream source=%q AVAILABILITY OK play=%v down=%v", source.Name, play, down)
+			}
+
 			ch <- sres{name: source.Name, items: items, dur: dur, matched: matched}
 		}(source)
 	}
@@ -180,6 +201,16 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 		}
 		if r2.err != "" {
 			payload["error"] = r2.err
+		} else if r2.unavailable {
+			// Dead source: tell the client to filter it out entirely, and
+			// report which link kind failed so the client can log it.
+			payload["unavailable"] = true
+			payload["playable"] = r2.playable
+			payload["downloadable"] = r2.downloadable
+			if r2.reason != "" {
+				payload["reason"] = r2.reason
+			}
+			payload["items"] = []any{}
 		} else {
 			payload["items"] = r2.items
 		}
