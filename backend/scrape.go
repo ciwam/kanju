@@ -436,6 +436,7 @@ func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[stri
 	playFrom := getMapStr(vod, "vod_play_from")
 	playURL := getMapStr(vod, "vod_play_url")
 	channels := []map[string]any{}
+	skippedNoSplit := 0
 	if playFrom != "" && playURL != "" {
 		sourceURLs := strings.Split(playURL, "$$$")
 		var sourceNames []string
@@ -453,6 +454,7 @@ func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[stri
 				}
 				parts := strings.SplitN(epItem, "$", 2)
 				if len(parts) < 2 {
+					skippedNoSplit++
 					continue
 				}
 				epURL := strings.TrimSpace(parts[1])
@@ -465,8 +467,52 @@ func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[stri
 			channels = append(channels, channel)
 		}
 	}
+	if debugEnabled() {
+		logEpisodeDiagnostics(source.Name, playFrom, playURL, channels, skippedNoSplit)
+	}
 	result["channels"] = channels
 	return result, nil
+}
+
+// logEpisodeDiagnostics 打印某站源下各「线路(子源)」的选集诊断信息，便于排查
+// 部分影片在个别站源下「选集」显示异常的问题。仅在 DEBUG 模式（KANJU_DEBUG=1）输出。
+func logEpisodeDiagnostics(sourceName, playFrom, playURL string, channels []map[string]any, skipped int) {
+	const sampleN = 3
+	for _, c := range channels {
+		name := getMapStr(c, "name")
+		eps, _ := c["episodes"].([]map[string]any)
+		titles := make([]string, 0, sampleN)
+		emptyTitle := 0
+		nonHTTP := 0
+		for _, e := range eps {
+			t := getMapStr(e, "title")
+			u := getMapStr(e, "url")
+			if t == "" {
+				emptyTitle++
+			}
+			if u == "" || !strings.HasPrefix(u, "http") {
+				nonHTTP++
+			}
+			if len(titles) < sampleN {
+				tt := t
+				if len(tt) > 40 {
+					tt = tt[:40] + "..."
+				}
+				if tt == "" {
+					tt = "(空标题)"
+				}
+				titles = append(titles, tt)
+			}
+		}
+		logInfo("[EPISODES] source=%q channel=%q episodes=%d emptyTitle=%d nonHttpUrl=%d sample=%v",
+			sourceName, name, len(eps), emptyTitle, nonHTTP, titles)
+	}
+	pf := playFrom
+	if len(pf) > 120 {
+		pf = pf[:120] + "..."
+	}
+	logInfo("[EPISODES] source=%q totalChannels=%d skippedNoSplit=%d playFrom=%q playURLLen=%d",
+		sourceName, len(channels), skipped, pf, len(playURL))
 }
 
 // ---- play URL ----

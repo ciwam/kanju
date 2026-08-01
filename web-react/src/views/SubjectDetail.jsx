@@ -12,6 +12,46 @@ import {
   optimizeVideoElement,
 } from "../hlsConfig";
 
+// 按线路名(渠道名)合并频道：同名渠道合并其选集(按 URL 去重)。
+// 用于消除一次搜索返回多个模糊匹配时，同名线路被重复堆叠进同一站源盒子的问题。
+function mergeEpisodesByUrl(episodes) {
+  const seen = new Set();
+  const out = [];
+  for (const ep of episodes || []) {
+    if (ep && ep.url && !seen.has(ep.url)) {
+      seen.add(ep.url);
+      out.push(ep);
+    }
+  }
+  return out;
+}
+
+function mergeChannelsByName(channels) {
+  const byName = new Map();
+  for (const ch of channels || []) {
+    const key = (ch.name || "").trim() || "__unnamed__";
+    const existing = byName.get(key);
+    if (!existing) {
+      // 复制一份，避免直接改动上游返回的频道对象
+      byName.set(key, {
+        name: ch.name || "",
+        episodes: mergeEpisodesByUrl(ch.episodes || []),
+        _sourceName: ch._sourceName,
+      });
+    } else {
+      // 同名渠道：按 URL 合并选集，保留原有顺序与首个 _sourceName
+      const seen = new Set(existing.episodes.map((e) => e.url));
+      for (const ep of ch.episodes || []) {
+        if (ep && ep.url && !seen.has(ep.url)) {
+          existing.episodes.push(ep);
+          seen.add(ep.url);
+        }
+      }
+    }
+  }
+  return Array.from(byName.values());
+}
+
 export default function SubjectDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
@@ -105,6 +145,14 @@ export default function SubjectDetail() {
       for (const ch of e.channels) allChannels.push(ch);
       if (!cover && e.cover) cover = e.cover;
       if (!intro && e.intro) intro = e.intro;
+    }
+    if (allChannels.length) {
+      logInfo(
+        "[Detail][EPISODES-AGG] totalChannels=",
+        allChannels.length,
+        "byChannel=",
+        allChannels.map((c) => `${c.name || "?"}:${(c.episodes || []).length}`).join(", ")
+      );
     }
     setDetailData({ isSuccess: allChannels.length > 0, channels: allChannels, cover, intro });
   }, [sourceEntries]);
@@ -288,8 +336,11 @@ export default function SubjectDetail() {
         { id: entryId, sourceName: d.sourceName, status: "loading-detail", dur: d.dur, channels: [], cover: "", intro: "" },
       ]);
 
+      // 方案 B2：每源只取最相关（第 1 个）匹配的详情，不再对全部模糊匹配并集。
+      // 避免把其余匹配（电影版/解说版/全集版，常仅 1 集且标题如 HD中字/电影解说）的选集混进来。
+      const topItem = d.items[0];
       Promise.allSettled(
-        d.items.map(async (item) => {
+        [topItem].map(async (item) => {
           logInfo("[Detail] api.getDetail url=", item.url, "sourceName=", item.sourceName || d.sourceName);
           const detailRes = await api.getDetail(item.url, item.sourceName || d.sourceName, cleanTitle, ac.signal);
           return { item, detailRes };
@@ -322,9 +373,37 @@ export default function SubjectDetail() {
             if (!intro && detailRes.intro) intro = detailRes.intro;
           }
         }
-        logInfo("[Detail] source", d.sourceName, "total channels=", allChannels.length);
+        // 方案 B：按线路名聚合，消除模糊匹配导致的同名线路重复堆叠
+        const rawChannels = allChannels.length;
+        const mergedChannels = mergeChannelsByName(allChannels);
+        logInfo(
+          "[Detail][EPISODES] source=",
+          d.sourceName,
+          "rawChannels=",
+          rawChannels,
+          "mergedChannels=",
+          mergedChannels.length
+        );
+        for (const ch of mergedChannels) {
+          const eps = ch.episodes || [];
+          const sample = eps.slice(0, 3).map((e) => (e.title || "(空标题)").slice(0, 40));
+          const emptyTitle = eps.filter((e) => !e.title).length;
+          const nonHttp = eps.filter((e) => !e.url || !String(e.url).startsWith("http")).length;
+          logInfo(
+            "[Detail][EPISODES]   channel=",
+            JSON.stringify(ch.name),
+            "episodes=",
+            eps.length,
+            "emptyTitle=",
+            emptyTitle,
+            "nonHttpUrl=",
+            nonHttp,
+            "sample=",
+            JSON.stringify(sample)
+          );
+        }
         setSourceEntries((prev) =>
-          prev.map((e) => (e.id === entryId ? { ...e, status: "ready", channels: allChannels, cover, intro } : e))
+          prev.map((e) => (e.id === entryId ? { ...e, status: "ready", channels: mergedChannels, cover, intro } : e))
         );
       });
     });
