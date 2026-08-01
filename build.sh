@@ -85,6 +85,17 @@ build_backend() {
         return 1
     fi
 
+    # 将前端构建产物拷贝进 backend/ui/dist，供 //go:embed 打包进二进制
+    # （embed 不支持 ".." 路径，故必须先拷贝到 backend/ 内）
+    log_info "打包前端产物到 backend/ui/dist (供 embed) ..."
+    rm -rf backend/ui/dist
+    mkdir -p backend/ui/dist
+    if [ -d "web-react/dist" ]; then
+        cp -R web-react/dist/. backend/ui/dist/
+    else
+        log_warn "web-react/dist 不存在，二进制将不含前端（开发/生产需先构建前端）"
+    fi
+
     # 代码规范检查：gofmt 自动格式化，go vet 静态检查
     log_info "代码规范检查 (gofmt / go vet)..."
     local unformatted
@@ -108,13 +119,13 @@ build_backend() {
     log_info "后端构建完成 → ${out}"
 }
 
-build_all() {
-    log_info "======== 开始构建 Kanju (Go + React) ========"
+build_release() {
+    log_info "======== 开始构建 Kanju 发布包 (Go + React) ========"
     check_prereqs || return 1
     build_frontend || return 1
     build_backend dist/kanju || return 1
     log_info "======== 构建成功 ========"
-    log_info "启动: ./start.sh   或   PORT=28088 ./dist/kanju"
+    log_info "启动: ./kanju.sh start   或   PORT=28088 ./dist/kanju"
 }
 
 run_dev() {
@@ -122,7 +133,7 @@ run_dev() {
     # 开发模式：开启全量链路日志。
     #   KANJU_DEBUG=1       → 后端（Go）打印全链路计时日志
     #   VITE_KANJU_DEBUG=1  → 前端（React）打印全链路计时日志（构建期内联）
-    # release 构建（build/deploy/start.sh）不设置这两个变量，因此不打印任何日志。
+    # release 构建（release/deploy/kanju.sh）不设置这两个变量，因此不打印任何日志。
     export KANJU_DEBUG=1
     export VITE_KANJU_DEBUG=1
     # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
@@ -152,28 +163,19 @@ clean() {
 }
 
 show_help() {
-    echo "用法: $0 {build|run|frontend|backend|clean}"
+    echo "用法: $0 {release|run|clean}"
     echo ""
-    echo "  build      构建全部（前端 React + 后端 Go）"
+    echo "  release    构建发布包（前端 React + 后端 Go）→ dist/kanju"
     echo "  run        构建并直接启动（开发模式，服务 web-react/dist）"
-    echo "  frontend   仅构建前端 → web-react/dist/"
-    echo "  backend    仅构建后端 → dist/kanju"
     echo "  clean      清理构建缓存（node_modules、dist 等）"
 }
 
 case "${1}" in
-    build)
-        build_all
+    release)
+        build_release
         ;;
     run)
         run_dev
-        ;;
-    frontend)
-        check_prereqs || exit 1
-        build_frontend
-        ;;
-    backend)
-        build_backend dist/kanju
         ;;
     clean)
         clean

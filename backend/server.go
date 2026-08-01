@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -445,28 +446,18 @@ func (s *Server) cors(next http.Handler) http.Handler {
 
 // ---- static (SPA) ----
 
+// handleStatic 从静态文件系统（内嵌或磁盘覆盖）提供 SPA。
+// 请求的静态文件不存在时回退到 index.html，以支持前端 history 路由。
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Path
-	if p == "/" {
-		p = "/index.html"
+	p := strings.TrimPrefix(filepath.Clean(r.URL.Path), "/")
+	if p == "" {
+		p = "index.html"
 	}
-	clean := filepath.Clean(p)
-	file := filepath.Join(s.staticDir, clean)
-	if !strings.HasPrefix(file, filepath.Clean(s.staticDir)) {
-		http.NotFound(w, r)
-		return
+	// 文件不存在 → SPA 回退到 index.html（前端路由用）
+	if _, err := fs.Stat(s.staticFS, p); err != nil {
+		p = "index.html"
 	}
-	if info, err := os.Stat(file); err == nil && !info.IsDir() {
-		http.ServeFile(w, r, file)
-		return
-	}
-	// SPA fallback
-	index := filepath.Join(s.staticDir, "index.html")
-	if _, err := os.Stat(index); err == nil {
-		http.ServeFile(w, r, index)
-		return
-	}
-	http.NotFound(w, r)
+	http.ServeFileFS(w, r, s.staticFS, p)
 }
 
 // ---- routes ----
@@ -530,13 +521,29 @@ func main() {
 
 	port := envOr("PORT", DefaultPort)
 	dbPath := resolveDBPath(envOr("KANJU_DB", ""))
-	staticDir := envOr("STATIC_DIR", DefaultStatic)
+	staticEnv := envOr("STATIC_DIR", "")
+
+	// 静态资源：默认使用编译进二进制的内嵌前端；若显式设置了 STATIC_DIR
+	// 且该目录存在，则从磁盘加载（开发热更新时可不重新编译 Go）。
+	var staticFS fs.FS
+	if staticEnv != "" {
+		if info, err := os.Stat(staticEnv); err == nil && info.IsDir() {
+			staticFS = os.DirFS(staticEnv)
+			logInfo("Static:  %s (filesystem override)", staticEnv)
+		} else {
+			logWarn("STATIC_DIR=%q 不存在，回退到内嵌前端", staticEnv)
+			staticFS, _ = embeddedStatic()
+		}
+	} else {
+		staticFS, _ = embeddedStatic()
+		logInfo("Static:  embedded (前端已编译进二进制)")
+	}
 
 	s := &Server{
-		tokens:    newTokenCache(),
-		rl:        newRateLimiter(),
-		staticDir: staticDir,
-		port:      port,
+		tokens:   newTokenCache(),
+		rl:       newRateLimiter(),
+		staticFS: staticFS,
+		port:     port,
 	}
 	if err := s.openDB(dbPath); err != nil {
 		log.Fatalf("open database: %v", err)
@@ -547,7 +554,6 @@ func main() {
 	logInfo("============================================================")
 	logInfo("Kanju API server is running!")
 	logInfo("Local:   http://localhost:%s", port)
-	logInfo("Static:  %s", staticDir)
 	logInfo("DB:      %s", dbPath)
 	logInfo("============================================================")
 

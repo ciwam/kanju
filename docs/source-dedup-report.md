@@ -149,10 +149,10 @@ source.BaseURL = newBase
 3. **前端：无需改动**
    - 经核查，前端 `SubjectDetail.jsx` 早已将详情返回的每个 `from`（如 `liangzi`、`lzm3u8`、`dbm3u8`）按 `ch.name` 渲染为「线路」，用户可逐集选择线路播放/离线下载（`downloadEpisodes` 使用所选 `ep.url`）。运行时子源选择能力已具备，移除独立 M3U8 行后体验不退化，且搜索结果不再因同站双行而重复。
 4. **验证**
-   - `CGO_ENABLED=0 go build` 通过；`./build.sh build`（含 gofmt/go vet）成功。
+   - `CGO_ENABLED=0 go build` 通过；`./build.sh release`（含 gofmt/go vet）成功。
    - 运行时冒烟测试（`/api/sources`）返回 8 个源，确认 `量子资源`、`豆瓣资源` 保留，`量子M3U8资源`/`豆瓣M3U8资源` 已消失。
 
-> 注意：若此前有运行中的旧二进制，请重启（`./start.sh`）以加载新 `dist/kanju`，否则旧二进制重启时会因 seed 逻辑把已删除的 M3U8 行重新加回。
+> 注意：若此前有运行中的旧二进制，请重启（`./kanju.sh restart`）以加载新 `dist/kanju`，否则旧二进制重启时会因 seed 逻辑把已删除的 M3U8 行重新加回。
 
 ---
 

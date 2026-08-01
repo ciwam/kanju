@@ -2,6 +2,7 @@
 /dist/
 web-react/node_modules/
 web-react/dist/
+backend/ui/
 .vite
 
 # Runtime data & logs

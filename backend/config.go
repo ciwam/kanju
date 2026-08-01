@@ -11,7 +11,6 @@ import (
 const (
 	DefaultPort   = "28088"
 	DefaultDBPath = "data/kanju.db"
-	DefaultStatic = "web-react/dist"
 
 	// TokenExpiry is how long a login token stays valid (720h = 30 days).
 	TokenExpiry = 720 * time.Hour

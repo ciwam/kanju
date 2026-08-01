@@ -1,13 +1,15 @@
-.PHONY: build build-backend build-frontend run dev clean fmt vet lint
+.PHONY: release release-backend release-frontend run dev clean fmt vet lint
 
 BINARY := dist/kanju
 
-build: build-frontend build-backend
+release: release-frontend release-backend
 
-build-backend:
+release-backend:
+	rm -rf backend/ui/dist && mkdir -p backend/ui/dist
+	if [ -d web-react/dist ]; then cp -R web-react/dist/. backend/ui/dist/; fi
 	CGO_ENABLED=0 go build -o $(BINARY) ./backend
 
-build-frontend:
+release-frontend:
 	cd web-react && npm run build
 
 run:

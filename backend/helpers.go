@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -17,11 +18,11 @@ import (
 
 // Server holds shared runtime state.
 type Server struct {
-	db        *sql.DB
-	tokens    *TokenCache
-	rl        *rateLimiter
-	staticDir string
-	port      string
+	db       *sql.DB
+	tokens   *TokenCache
+	rl       *rateLimiter
+	staticFS fs.FS // 静态资源（内嵌或磁盘覆盖）
+	port     string
 }
 
 // debugMode gates all verbose logging. When false (release builds / no

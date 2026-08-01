@@ -26,7 +26,7 @@
 ├── go.mod / go.sum      # Go 模块 (module 根)
 ├── build.sh / Makefile  # 本地构建 (前端 + 后端) / Make 快捷指令
 ├── deploy.sh            # 远程部署 (SSH/SCP)
-├── start.sh / stop.sh / status.sh  # 进程管理
+├── kanju.sh              # 进程管理 (start|stop|status|restart)
 ├── .editorconfig / .golangci.yml   # 编辑器与 Go lint 规范
 └── dist/kanju     # 编译产物 (Go 单文件二进制)
 ```
@@ -36,8 +36,8 @@
 ### 1. 一键构建并启动
 
 ```bash
-./build.sh build     # 构建前端 + 后端
-./start.sh           # 启动服务 → http://localhost:28088
+./build.sh release   # 构建前端 + 后端发布包 → dist/kanju
+./kanju.sh start     # 启动服务 → http://localhost:28088
 ```
 
 或开发模式（自动构建前端并在改动后启动）：
@@ -75,7 +75,7 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
   make fmt      # gofmt -w backend/
   make vet      # go vet ./backend/...
   make lint     # fmt + vet + (若已装) golangci-lint
-  make build    # 构建前端 + 后端
+  make release  # 构建前端 + 后端（等价 ./build.sh release）
   ```
 - **前端**：`web-react` 下提供 ESLint + Prettier 配置，格式化不改动业务逻辑。
   ```bash
@@ -118,8 +118,19 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 ## 部署
 
 ```bash
-export SSHPASS=<服务器密码>
-./deploy.sh deploy     # 本地构建并上传到 $SSH_HOST:$REMOTE_DIR
+export SSHPASS=<服务器密码>   # 也可用兼容别名 SSH_PASS
+./deploy.sh deploy            # 自动构建 release → 上传 → 校验 kanju.sh → 重启 → 健康检查
 ```
 
-部署内容：`dist/kanju`（无 cgo 单文件二进制）、`web-react/dist`、`start.sh/stop.sh/status.sh`。服务默认监听 `28088`，健康检查位于 `/actuator/health`。
+`deploy.sh` 部署流程：SSH 密码检查 → 服务器连通性 → **自动 `./build.sh release` 构建（交叉编译 linux/amd64，前端已 embed 进二进制）** → 上传二进制 `kanju` + `kanju.sh` 到远程 → 校验并（按需）替换远程 `kanju.sh`（sha256 比对，不一致才覆盖）→ `kanju.sh restart` 重启 → 轮询 `/actuator/health` 健康检查。服务默认监听 `28088`。
+
+远程目录布局（极简，前端已编译进二进制，无需静态目录）：
+```
+/opt/kanju/
+├── kanju          # 单文件二进制（含内嵌前端 SPA + 后端 API）
+├── data/          # SQLite 库（<exeDir>/data/kanju.db）
+├── kanju.sh       # 服务管理（start|stop|status|restart）
+├── kanju.pid / kanju.log
+└── tmp/
+```
+前端静态资源在编译期由 `//go:embed` 打包进 `kanju` 二进制；运行时直接由二进制托管，远程无需 `static/` 目录。开发热更新时可显式设置 `STATIC_DIR=web-react/dist` 让二进制从磁盘加载前端（免重编 Go）。
