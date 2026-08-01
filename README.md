@@ -49,11 +49,16 @@
 ### 2. 仅启动已构建的服务
 
 ```bash
-PORT=28088 ./dist/kanju
-# 可选环境变量：
-#   PORT        监听端口        (默认 28088)
-#   KANJU_DB     SQLite 路径     (默认 data/kanju.db)
-#   STATIC_DIR  前端静态目录     (默认 web-react/dist)
+./dist/kanju                 # 使用默认端口 28088 启动
+./dist/kanju -p 8080         # 自定义监听端口
+./dist/kanju -h              # 查看完整帮助（用途 / 参数 / 示例）
+
+# 可用命令行参数：
+#   -p, --port <端口>        监听端口        (默认 28088)
+#   --db <路径>              SQLite 路径     (默认 <可执行文件目录>/data/kanju.db)
+#   -h, --help               显示帮助信息并退出
+#
+# 等价的环境变量兜底：KANJU_DB、KANJU_DEBUG、KANJU_AVAILABILITY_CHECK
 ```
 
 默认管理员账号：**admin / admin**（首次启动后请尽快修改密码）。
@@ -133,4 +138,4 @@ export SSHPASS=<服务器密码>   # 也可用兼容别名 SSH_PASS
 ├── kanju.pid / kanju.log
 └── tmp/
 ```
-前端静态资源在编译期由 `//go:embed` 打包进 `kanju` 二进制；运行时直接由二进制托管，远程无需 `static/` 目录。开发热更新时可显式设置 `STATIC_DIR=web-react/dist` 让二进制从磁盘加载前端（免重编 Go）。
+前端静态资源在编译期由 `//go:embed` 打包进 `kanju` 二进制；运行时直接由二进制托管，远程无需 `static/` 目录。前端改动后需重新构建（`make release` / `./build.sh release`）才会生效。

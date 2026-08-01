@@ -110,13 +110,20 @@ build_backend() {
         return 1
     fi
 
-    CGO_ENABLED=0 go build -o "${out}" ./backend 2>&1
+    # 注入构建期版本信息：构建时间(ISO8601 年月日时分秒，不含空格以免破坏
+    # -ldflags 解析) 与 Git 提交哈希。
+    local build_time git_commit ldflags
+    build_time="$(date '+%Y-%m-%dT%H:%M:%S')"
+    git_commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+    ldflags="-X main.buildTime=${build_time} -X main.gitCommit=${git_commit}"
+
+    CGO_ENABLED=0 go build -ldflags "${ldflags}" -o "${out}" ./backend 2>&1
     if [ ${PIPESTATUS[0]} -ne 0 ]; then
         log_error "go build 失败"
         return 1
     fi
 
-    log_info "后端构建完成 → ${out}"
+    log_info "后端构建完成 → ${out} (build: ${build_time}, commit: ${git_commit})"
 }
 
 build_release() {
@@ -125,7 +132,7 @@ build_release() {
     build_frontend || return 1
     build_backend dist/kanju || return 1
     log_info "======== 构建成功 ========"
-    log_info "启动: ./kanju.sh start   或   PORT=28088 ./dist/kanju"
+    log_info "启动: ./kanju.sh start   或   ./dist/kanju -p 28088"
 }
 
 run_dev() {
@@ -140,9 +147,8 @@ run_dev() {
     clean
     build_frontend || return 1
     build_backend dist/kanju || return 1
-    export STATIC_DIR="web-react/dist"
     log_info "======== 启动应用 → http://localhost:28088 (DEBUG 日志已开启) ========"
-    exec ./dist/kanju
+    exec ./dist/kanju -p 28088
 }
 
 clean() {

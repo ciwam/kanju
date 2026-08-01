@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -513,31 +514,147 @@ func (s *Server) routes() *http.ServeMux {
 	return mux
 }
 
+// 构建期注入的版本信息（通过 -ldflags -X 注入；未注入时回退占位）。
+// 这样无需重新编译即可在二进制中携带构建时间与 Git 提交，便于问题溯源。
+var (
+	buildTime = "unknown"
+	gitCommit = "unknown"
+)
+
+// printVersion writes the build/version information to w.
+func printVersion(w io.Writer) {
+	fmt.Fprintf(w, "kanju (影视资源聚合服务)\n")
+	fmt.Fprintf(w, "构建时间: %s\n", buildTime)
+	fmt.Fprintf(w, "Git 提交: %s\n", gitCommit)
+}
+
+// printUsage writes the command-line help to w. It documents the program's
+// purpose, every flag, the supported environment variables, and concrete usage
+// examples so operators can configure the binary without guessing.
+func printUsage(w io.Writer) {
+	fmt.Fprint(w, `Kanju 影视资源聚合服务
+
+用途:
+  Kanju 是一个影视资源搜索与聚合服务，内置可播放的影视站点源，
+  提供搜索、详情、播放与离线下载能力。本程序同时托管 HTTP API 与前端页面。
+
+用法:
+  kanju [选项]
+
+选项:
+  -p, --port <端口>        HTTP 监听端口 (默认 `+DefaultPort+`)
+      --db <路径>          SQLite 数据库文件路径
+                          (默认 <可执行文件所在目录>/data/kanju.db；
+                           相对路径相对于当前工作目录解析)
+  -h, --help               显示本帮助信息并退出
+  -v, --version            显示版本信息 (构建时间 / Git 提交) 并退出
+
+环境变量 (可选，作为选项的兜底):
+  KANJU_DB                 等同 --db
+  KANJU_DEBUG             设为 1 开启详细调试日志
+  KANJU_AVAILABILITY_CHECK 设为 0 关闭站源可用性探测
+
+示例:
+  kanju                           # 使用默认端口 `+DefaultPort+` 启动
+  kanju -p 8080                  # 监听 8080 端口
+  kanju --port 8080              # 同上 (-p / --port 等价)
+  kanju --db /var/data/kanju.db  # 自定义数据库路径
+  kanju -h                       # 显示帮助信息并退出
+  kanju -v                       # 显示版本信息 (构建时间 / Git 提交)
+
+默认管理员账号: admin / admin
+`)
+}
+
+// isValidPort reports whether s is a valid TCP port number (1-65535).
+func isValidPort(s string) bool {
+	if s == "" {
+		return false
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+		if n > 65535 {
+			return false
+		}
+	}
+	return n >= 1 && n <= 65535
+}
+
 func main() {
 	// Enable verbose (full-chain) logging only when KANJU_DEBUG=1.
 	initDebug()
 	// Microsecond timestamps on every log line so slow-path analysis is precise.
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
-	port := envOr("PORT", DefaultPort)
-	dbPath := resolveDBPath(envOr("KANJU_DB", ""))
-	staticEnv := envOr("STATIC_DIR", "")
+	// ---- 命令行参数解析 ----
+	flagSet := flag.NewFlagSet("kanju", flag.ContinueOnError)
+	var (
+		portArg     string
+		dbArg       string
+		showHelp    bool
+		showVersion bool
+	)
+	flagSet.StringVar(&portArg, "port", "", "HTTP 监听端口 (默认 "+DefaultPort+")")
+	flagSet.StringVar(&portArg, "p", "", "HTTP 监听端口 (同 --port)")
+	flagSet.StringVar(&dbArg, "db", "", "SQLite 数据库文件路径")
+	flagSet.BoolVar(&showHelp, "help", false, "显示帮助信息")
+	flagSet.BoolVar(&showHelp, "h", false, "显示帮助信息 (同 --help)")
+	flagSet.BoolVar(&showVersion, "version", false, "显示版本信息 (构建时间 / Git 提交)")
+	flagSet.BoolVar(&showVersion, "v", false, "显示版本信息 (同 --version)")
+	flagSet.SetOutput(os.Stderr)
+	flagSet.Usage = func() { printUsage(os.Stderr) }
 
-	// 静态资源：默认使用编译进二进制的内嵌前端；若显式设置了 STATIC_DIR
-	// 且该目录存在，则从磁盘加载（开发热更新时可不重新编译 Go）。
-	var staticFS fs.FS
-	if staticEnv != "" {
-		if info, err := os.Stat(staticEnv); err == nil && info.IsDir() {
-			staticFS = os.DirFS(staticEnv)
-			logPrint("Static:  %s (filesystem override)", staticEnv)
-		} else {
-			logPrint("STATIC_DIR=%q 不存在，回退到内嵌前端", staticEnv)
-			staticFS, _ = embeddedStatic()
-		}
-	} else {
-		staticFS, _ = embeddedStatic()
-		logPrint("Static:  embedded (前端已编译进二进制)")
+	if err := flagSet.Parse(os.Args[1:]); err != nil {
+		// flagSet.Parse 已通过 flagSet.Usage 打印帮助，此处以非零码退出。
+		os.Exit(2)
 	}
+
+	// -h / --help：打印帮助后退出，不启动服务。
+	if showHelp {
+		printUsage(os.Stdout)
+		os.Exit(0)
+	}
+
+	// -v / --version：打印版本信息后退出，不启动服务。
+	if showVersion {
+		printVersion(os.Stdout)
+		os.Exit(0)
+	}
+
+	// 不带任何参数直接执行：先输出帮助信息作为使用提示，再以默认端口启动服务。
+	if len(os.Args) == 1 {
+		printUsage(os.Stdout)
+	}
+
+	// 端口：优先使用 -p/--port；未指定则使用默认端口，并在启动时提示。
+	usedDefaultPort := false
+	port := portArg
+	if port == "" {
+		port = DefaultPort
+		usedDefaultPort = true
+	} else if !isValidPort(port) {
+		logPrint("错误: 非法端口 %q，端口需为 1-65535 之间的整数", port)
+		os.Exit(2)
+	}
+
+	// 数据库：命令行优先，未指定时回退到环境变量兜底。
+	dbPath := dbArg
+	if dbPath == "" {
+		dbPath = envOr("KANJU_DB", "")
+	}
+
+	// 静态资源：始终使用编译进二进制的内嵌前端。
+	var staticFS fs.FS
+	var e error
+	staticFS, e = embeddedStatic()
+	if e != nil {
+		logPrint("警告: 读取内嵌前端失败: %v", e)
+	}
+	logPrint("Static:  embedded (前端已编译进二进制)")
 
 	s := &Server{
 		tokens:   newTokenCache(),
@@ -545,7 +662,8 @@ func main() {
 		staticFS: staticFS,
 		port:     port,
 	}
-	if err := s.openDB(dbPath); err != nil {
+	resolvedDB := resolveDBPath(dbPath)
+	if err := s.openDB(resolvedDB); err != nil {
 		log.Fatalf("open database: %v", err)
 	}
 	defer s.db.Close()
@@ -554,7 +672,10 @@ func main() {
 	logPrint("============================================================")
 	logPrint("Kanju API server is running!")
 	logPrint("Local:   http://localhost:%s", port)
-	logPrint("DB:      %s", dbPath)
+	if usedDefaultPort {
+		logPrint("提示:    未指定监听端口，已使用默认端口 %s（可用 -p / --port 自定义）", port)
+	}
+	logPrint("DB:      %s", resolvedDB)
 	logPrint("============================================================")
 
 	mux := s.cors(s.routes())

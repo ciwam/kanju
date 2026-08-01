@@ -7,13 +7,13 @@ release: release-frontend release-backend
 release-backend:
 	rm -rf backend/ui/dist && mkdir -p backend/ui/dist
 	if [ -d web-react/dist ]; then cp -R web-react/dist/. backend/ui/dist/; fi
-	CGO_ENABLED=0 go build -o $(BINARY) ./backend
+	CGO_ENABLED=0 go build -ldflags "-X main.buildTime=$(shell date '+%Y-%m-%dT%H:%M:%S') -X main.gitCommit=$(shell git rev-parse HEAD 2>/dev/null || echo unknown)" -o $(BINARY) ./backend
 
 release-frontend:
 	cd web-react && npm run build
 
-run:
-	PORT=28088 STATIC_DIR=web-react/dist ./$(BINARY)
+run: release-backend
+	./$(BINARY) -p 28088
 
 dev:
 	./build.sh run

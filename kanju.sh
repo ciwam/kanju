@@ -50,20 +50,15 @@ do_start() {
         exit 0
     fi
 
-    # 静态资源已编译进二进制，生产环境无需 STATIC_DIR。
-    # 仅在显式设置 STATIC_DIR 且该目录存在时，才从磁盘加载（开发热更新用）。
-    export PORT="$PORT"
-    if [ -n "${STATIC_DIR:-}" ] && [ -d "${STATIC_DIR}" ]; then
-        export STATIC_DIR
-        log_info "使用磁盘静态目录覆盖: $STATIC_DIR"
-    else
-        unset STATIC_DIR 2>/dev/null || true
+    local args=()
+    args+=("-p" "$PORT")
+    if [ -n "${KANJU_DB:-}" ]; then
+        args+=("--db" "$KANJU_DB")
     fi
-    export KANJU_DB="${KANJU_DB:-data/kanju.db}"
 
-    echo ">>> 启动 kanju (PORT=$PORT, STATIC_DIR=$STATIC_DIR) ..."
+    echo ">>> 启动 kanju ${args[*]} ..."
     # nohup 内部 exec 目标进程，$! 即为真实进程 PID
-    nohup "$BIN" > "$LOG_FILE" 2>&1 &
+    nohup "$BIN" "${args[@]}" > "$LOG_FILE" 2>&1 &
     echo "$!" > "$PID_FILE"
     sleep 1
 
