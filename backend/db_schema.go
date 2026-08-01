@@ -244,9 +244,14 @@ func (s *Server) migrate() error {
 	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_user_token ON app_user(token)")
 
 	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com")
+	// 方案 C（2026-08-01）：移除「量子M3U8资源」「豆瓣M3U8资源」两个冗余 from 过滤行。
+	// 它们与「量子资源」「豆瓣资源」同 host，仅多 from 过滤；子源(线路)选择已由前端运行时完成
+	// （详情返回的 vod_play_from 即按 liangzi/lzm3u8/dbm3u8 等线路分组），合并还可减少搜索结果重复。
+	// 清理旧库中已 seed 的这两行（seed 仅 insert-if-not-exists，不会自动删除）。
+	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/")
+	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/")
 	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'http://cj.ffzyapi.com' WHERE base_url = 'http://api.ffzyapi.com' AND (backup_base_url IS NULL OR backup_base_url = '')")
 	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'https://dbzy.tv' WHERE base_url = 'https://caiji.dbzy5.com' AND (backup_base_url IS NULL OR backup_base_url = '')")
-	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'https://dbzy.tv/api.php/provide/vod/from/dbm3u8/at/josn/' WHERE base_url = 'https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/' AND (backup_base_url IS NULL OR backup_base_url = '')")
 
 	s.seed()
 	return nil
@@ -262,9 +267,8 @@ func (s *Server) seedPresetSources() {
 		"/api.php/provide/vod/at/josn/?ac=list&wd={search}",
 		"/api.php/provide/vod/at/josn/?ac=detail&ids={id}",
 		"https://cj.lzcaiji.com")
-	s.seedSource("https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/", "量子M3U8资源",
-		"?ac=list&wd={search}", "?ac=detail&ids={id}",
-		"https://cj.lzcaiji.com/api.php/provide/vod/from/lzm3u8/at/josn/")
+	// 方案 C：原「量子M3U8资源」(from=lzm3u8 过滤) 已移除。量子资源的详情会返回
+	// vod_play_from（含 liangzi、lzm3u8 等线路），子源由前端运行时在「线路」中选择，无需独立行。
 	s.seedSource("https://jyzyapi.com", "金鹰资源网",
 		"/provide/vod/at/json/?ac=list&wd={search}",
 		"/provide/vod/at/json/?ac=detail&ids={id}", "")
@@ -276,9 +280,7 @@ func (s *Server) seedPresetSources() {
 		"/api.php/provide/vod/at/josn/?ac=list&wd={search}",
 		"/api.php/provide/vod/at/josn/?ac=detail&ids={id}",
 		"https://dbzy.tv")
-	s.seedSource("https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/", "豆瓣M3U8资源",
-		"?ac=list&wd={search}", "?ac=detail&ids={id}",
-		"https://dbzy.tv/api.php/provide/vod/from/dbm3u8/at/josn/")
+	// 方案 C：原「豆瓣M3U8资源」(from=dbm3u8 过滤) 已移除，同上（子源由前端运行时选择）。
 	// 资源站（MacCMS json_api）
 	s.seedSource("https://bfzyapi.com", "暴风资源站",
 		"/api.php/provide/vod/?ac=list&wd={search}", "/api.php/provide/vod/?ac=detail&ids={id}", "")
