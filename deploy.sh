@@ -3,7 +3,13 @@
 # Kanju 远程部署脚本
 #
 # 流程：SSH 密码检查 → 服务器连通性检查 → 自动构建 release 包 →
-#       上传产物 → 校验并替换服务管理脚本(kanju.sh) → 重启服务 → 健康检查
+#       停止远程服务 → 备份旧二进制 → 上传产物 →
+#       校验并替换服务管理脚本(kanju.sh) → 重启服务 → 健康检查
+#
+# 注意：
+#  - 上传新二进制前必须先停止远程正在运行的服务，否则 Linux 会因
+#    "Text file busy"(ETXTBSY) 拒绝覆盖正在执行的可执行文件。
+#  - 上传前会自动把旧二进制备份到临时目录（/opt/kanju/tmp/kanju.年月日时分秒），便于回滚。
 #
 # 用法：export SSHPASS=<远程密码> && ./deploy.sh deploy
 #
@@ -57,6 +63,32 @@ check_sshpass() {
 # SSH / SCP 命令（关闭主机密钥严格检查，便于自动化部署）
 SSH_CMD="sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${SSH_HOST} -p${SSH_PORT}"
 SCP_CMD="sshpass -e scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P${SSH_PORT}"
+
+# 可靠传输本地文件到远程目录：先 scp（重试 3 次），连续失败则回退 ssh+cat 流式写入，
+# 彻底绕开远端 scp/SFTP 子系统异常。失败时输出真实错误而非吞掉。
+# 用法: transfer <本地路径> <远程目录>
+transfer() {
+    local local_path="$1" remote_dir="$2"
+    local base remote_path err_file="/tmp/kanju_scp_err"
+    base="$(basename "$local_path")"
+    remote_path="${remote_dir%/}/${base}"
+    local attempt
+    for attempt in 1 2 3; do
+        if $SCP_CMD "$local_path" "${SSH_HOST}:${remote_dir}/" 2>"$err_file"; then
+            return 0
+        fi
+        log_info "传输 ${base} 失败（第 ${attempt} 次），2s 后重试 ..."
+        sleep 2
+    done
+    # 回退：通过 ssh 把本地文件流式写进远程（不依赖远端 scp/SFTP 子系统）
+    log_info "scp 连续失败，回退 ssh+cat 传输 ${base} ..."
+    if sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p${SSH_PORT} \
+        "${SSH_HOST}" "cat > '${remote_path}'" < "$local_path" 2>"$err_file"; then
+        return 0
+    fi
+    log_error "传输 ${base} 失败: $(cat "$err_file" 2>/dev/null | tail -3)"
+    return 1
+}
 
 # ============================================================
 # 2. 服务器连通性检查
@@ -114,7 +146,43 @@ check_artifacts() {
 }
 
 # ============================================================
-# 4. 上传 release 包
+# 4. 停止远程服务（上传前，避免 ETXTBSY "Text file busy"）
+# ============================================================
+# 远程 kanju 若正在运行，Linux 不允许覆盖其可执行文件（ETXTBSY）。
+# 必须在上传新二进制之前先停止进程。停止失败（如原本未运行、首次部署无脚本）
+# 不阻断部署，故整体不 exit。
+stop_remote_service() {
+    log_info "停止远程运行中的 kanju 服务（避免覆盖运行中的二进制）..."
+    # 优先用远程 kanju.sh stop；脚本不存在（首次部署）则 pkill 兜底。
+    # pkill 正则 [./]kanju$ 匹配 ./kanju 与 /opt/kanju/kanju，且不误伤 kanju.sh 自身。
+    $SSH_CMD "cd ${REMOTE_DIR} && { [ -x ./${SERVICE_SCRIPT} ] && ./${SERVICE_SCRIPT} stop || pkill -f '[./]kanju\$' || true; }" 2>/dev/null || true
+    # 留时间让进程退出并释放可执行文件锁
+    sleep 2
+    log_ok "远程服务已停止（或原本未运行）"
+}
+
+# ============================================================
+# 5. 备份远程旧二进制（便于回滚）
+# ============================================================
+# 上传新二进制之前，把当前(旧)二进制备份到临时目录，文件名带时间戳
+# （kanju.YYYYMMDDHHMMSS，年月日时分秒），每次部署留一个带时间的快照，
+# 可按时间回滚。首次部署无旧文件则跳过。
+backup_remote() {
+    log_info "备份远程旧二进制 ..."
+    if ! $SSH_CMD "test -f ${REMOTE_DIR}/kanju"; then
+        log_info "远程无旧二进制（首次部署），跳过备份"
+        return 0
+    fi
+    # 备份到 REMOTE_TMP（/opt/kanju/tmp），文件名加时间戳；\$(date...) 转义后由远端 shell 展开
+    if ! $SSH_CMD "mkdir -p ${REMOTE_TMP} && cp -f ${REMOTE_DIR}/kanju ${REMOTE_TMP}/kanju.\$(date +%Y%m%d%H%M%S)"; then
+        log_error "备份旧二进制失败"
+        exit 1
+    fi
+    log_ok "已备份旧二进制 → ${REMOTE_TMP}/kanju.<时间戳>(年月日时分秒)"
+}
+
+# ============================================================
+# 6. 上传 release 包
 # ============================================================
 do_upload() {
     log_info "准备远程目录 ${REMOTE_DIR} ..."
@@ -126,7 +194,7 @@ do_upload() {
     log_info "上传应用文件 ..."
     # Go 二进制（单文件，无 cgo 依赖）直接放到 /opt/kanju/kanju，不再套 dist/ 层。
     # 前端已编译进二进制（embed），无需单独上传静态目录。
-    if ! $SCP_CMD dist/kanju "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null; then
+    if ! transfer dist/kanju "${REMOTE_DIR}"; then
         log_error "上传 dist/kanju 失败"
         exit 1
     fi
@@ -139,7 +207,7 @@ do_upload() {
 }
 
 # ============================================================
-# 5. 服务管理脚本校验与替换
+# 7. 服务管理脚本校验与替换
 # ============================================================
 sync_service_script() {
     log_info "校验远程服务管理脚本 ${SERVICE_SCRIPT} ..."
@@ -152,7 +220,7 @@ sync_service_script() {
     # 远程脚本是否存在
     if ! $SSH_CMD "test -f ${REMOTE_DIR}/${SERVICE_SCRIPT}"; then
         log_info "远程不存在 ${SERVICE_SCRIPT}，直接上传"
-        if ! $SCP_CMD "$SERVICE_SCRIPT" "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null; then
+        if ! transfer "$SERVICE_SCRIPT" "${REMOTE_DIR}"; then
             log_error "上传 ${SERVICE_SCRIPT} 失败"
             exit 1
         fi
@@ -170,7 +238,7 @@ sync_service_script() {
 
     if [ "$local_hash" != "$remote_hash" ]; then
         log_info "远程 ${SERVICE_SCRIPT} 哈希不一致，覆盖更新"
-        if ! $SCP_CMD "$SERVICE_SCRIPT" "${SSH_HOST}:${REMOTE_DIR}/" 2>/dev/null; then
+        if ! transfer "$SERVICE_SCRIPT" "${REMOTE_DIR}"; then
             log_error "覆盖上传 ${SERVICE_SCRIPT} 失败"
             exit 1
         fi
@@ -182,7 +250,7 @@ sync_service_script() {
 }
 
 # ============================================================
-# 6. 自动重启服务
+# 8. 自动重启服务
 # ============================================================
 do_restart() {
     log_info "重启远程服务 (${REMOTE_DIR}/${SERVICE_SCRIPT} restart) ..."
@@ -222,9 +290,11 @@ do_deploy() {
     check_server         # 2. 连通性
     do_build             # 3. 自动构建
     check_artifacts      #    产物检查
-    do_upload            # 4. 上传
-    sync_service_script  # 5. 脚本校验替换
-    do_restart           # 6. 重启
+    stop_remote_service  # 4. 上传前先停止远程服务（避免覆盖运行中的二进制 ETXTBSY）
+    backup_remote        # 5. 备份远程旧二进制（便于回滚）
+    do_upload            # 6. 上传
+    sync_service_script  # 7. 脚本校验替换
+    do_restart           # 8. 重启（已停止则直接启动）
     health_check         #    健康检查
     log_ok "======== 部署完成 ========"
 }
