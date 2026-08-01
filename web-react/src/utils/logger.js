@@ -1,13 +1,20 @@
-// Dev-only logger for the search → click → play chain.
-//
-// Logs are gated by the build-time env var VITE_KANJU_DEBUG, which is set to "1"
-// only by `build.sh run` (development mode). In release builds (`./build.sh build`
-// / `./build.sh deploy`) the variable is absent, so every call here is a no-op and
-// the code is effectively dead — i.e. release prints no logs.
+// 调试日志门控：仅 ./build.sh run（VITE_KANJU_DEBUG=1）开启，release 构建被 DCE 抹除、无任何输出。
 const DEBUG = import.meta.env.VITE_KANJU_DEBUG === "1";
 
 export function isDebug() {
   return DEBUG;
+}
+
+// genTraceID 生成请求级 trace id（部分调试日志用于串联前后端）。仅调试期使用。
+export function genTraceID() {
+  try {
+    if (typeof crypto !== "undefined" && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+  } catch {
+    /* fall through */
+  }
+  return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function ts() {
@@ -25,9 +32,9 @@ export function logWarn(...args) {
   console.warn(`[${ts()}]`, ...args);
 }
 
+// logError 始终输出，用于捕获真实的错误/异常（封面/接口加载失败等）。
 export function logError(...args) {
-  if (!DEBUG) return;
-  console.error(`[${ts()}]`, ...args);
+  console.error(...args);
 }
 
 // High-resolution timestamp in ms for measuring durations in the browser.

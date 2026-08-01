@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,23 @@ func logWarn(format string, args ...any) {
 		return
 	}
 	log.Printf("[WARN] "+format, args...)
+}
+
+// logError logs an error-level message (gated by debugMode so release stays silent).
+func logError(format string, args ...any) {
+	if !debugMode {
+		return
+	}
+	log.Printf("[ERROR] "+format, args...)
+}
+
+// logErrorStack logs an error together with the current goroutine stack trace.
+// Use for unexpected failures where the call path matters for diagnosis.
+func logErrorStack(format string, args ...any) {
+	if !debugMode {
+		return
+	}
+	log.Printf("[ERROR] "+format+"\n%s", append(args, string(debug.Stack()))...)
 }
 
 // newUUID returns an RFC4122 v4 UUID string without external deps.

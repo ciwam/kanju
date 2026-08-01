@@ -877,6 +877,26 @@ body {
   justify-content: center;
   color: var(--text3);
 }
+/* 封面确实加载失败时的优雅占位：图标 + 影片标题，避免空白/破图显得像故障 */
+.no-cover-failed {
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg3);
+  border-radius: var(--radius);
+  box-sizing: border-box;
+}
+.no-cover-title {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text2);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
 
 /* 海报骨架屏 + 淡入缩放入场（Cover 组件） */
 .cover-fit {

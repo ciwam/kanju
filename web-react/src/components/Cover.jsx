@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, memo } from "react";
 import { VideoIcon } from "./icons";
-import { logInfo, logWarn, logError } from "../utils/logger";
+import { logError } from "../utils/logger";
 import { resolveCoverSrc, cacheCover, getCachedCover } from "../utils/cover";
 
 // 海报/封面组件：
@@ -19,7 +19,9 @@ hostPref.set("img9.doubanio.com", "direct");
 
 // 全局并发加载限额：快速滚动 / 一次性大量卡片时，限制同时在飞的封面请求数，
 // 其余排队，加载完成一个放行一个，避免请求风暴造成主线程/网络卡顿。
-const MAX_CONCURRENT_COVERS = 6;
+// 上限不宜过小——快速深滚时一屏可能有数十个封面在视口内，过小会被离屏（已扫过）
+// 卡片占满名额、视口底部卡片反而拿不到名额。10 在「限流」与「深滚不饿死」间折中。
+const MAX_CONCURRENT_COVERS = 10;
 let activeCoverLoads = 0;
 const coverLoadWaiters = [];
 function acquireCoverSlot() {
@@ -58,12 +60,15 @@ function hostOf(url) {
   }
 }
 
-export default function Cover({ src, title, phClass = "no-cover", className = "", index = 0 }) {
+function Cover({ src, title, phClass = "no-cover", className = "", index = 0 }) {
   const [failed, setFailed] = useState(false);
   const [fellBack, setFellBack] = useState(false); // 已做过一次选路回退，避免双向回退死循环
+  const [attempt, setAttempt] = useState(0); // 重试计数：最多 2 次回退（共 3 次尝试）后放弃
+  const [fallbackSrc, setFallbackSrc] = useState(""); // 豆瓣源彻底失败时，回退到的备用站源海报（原始地址）
   const [prevSrc, setPrevSrc] = useState(src);
   const [shouldLoad, setShouldLoad] = useState(false); // 是否进入加载阶段（视口内 + 防抖通过）
   const [loaded, setLoaded] = useState(false); // 图片是否已成功加载（用于触发淡入）
+  const loadedRef = useRef(false); // loaded 的 ref 镜像，供 IntersectionObserver 回调（不进依赖）读取最新值
   const rootRef = useRef(null);
   const debounceRef = useRef(null);
   const slotHeldRef = useRef(false); // 是否已占用并发名额
@@ -74,12 +79,18 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
     setPrevSrc(src);
     setFellBack(false);
     setFailed(false);
+    setAttempt(0);
+    setFallbackSrc("");
     setLoaded(false);
+    loadedRef.current = false;
     setShouldLoad(false);
   }
 
   // 关键：在“渲染阶段”同步解析首图路径，而不是用 useEffect 二次修正。
-  const original = decodeOriginal(src);
+  // 若已回退到备用站源海报，则用 fallbackSrc 作为实际地址（复用既有代理/缓存/淡入逻辑）。
+  const effectiveSrc = fallbackSrc || src;
+  const original = decodeOriginal(effectiveSrc);
+  const isFallback = !!fallbackSrc;
   const host = hostOf(original);
   const pref = host ? hostPref.get(host) : undefined;
   const baseProxy = pref !== "direct"; // 预置 img9→direct：首帧即直连，零 404 闪烁
@@ -95,20 +106,23 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
     mountedRef.current = true;
     const el = rootRef.current;
     if (!el || !src || failed) return;
-    // 命中内存缓存（dataURL）：首屏即直接加载，零网络、零延迟
+    // 命中内存缓存（dataURL）：首屏即直接加载，零网络、零延迟（不走并发限额）
     if (getCachedCover(original)) {
       setShouldLoad(true);
       return;
     }
+    // 与 Home 哨兵保持一致：若 .main 自身是真正的滚动容器则以其为 root，否则回退视口。
+    // 否则 Cover 用 window、Home 用 .main 会造成「进入 .main 视口却未触发加载」的错位。
+    const rootEl = document.querySelector(".main");
     const io = new IntersectionObserver(
       (entries) => {
         const e0 = entries[0];
         if (e0.isIntersecting) {
-          // 防抖：在视口内稳定停留 ~120ms 才发起，避免快速滚动“扫过”即触发请求
+          // 进入预加载区：短防抖后发起加载，避免快速滚动“扫过”即触发
           debounceRef.current = setTimeout(() => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || loadedRef.current) return;
             acquireCoverSlot().then(() => {
-              if (!mountedRef.current) {
+              if (!mountedRef.current || loadedRef.current) {
                 releaseCoverSlot();
                 return;
               }
@@ -116,12 +130,26 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
               setShouldLoad(true);
             });
           }, 120);
-        } else if (debounceRef.current) {
-          clearTimeout(debounceRef.current);
-          debounceRef.current = null;
+        } else {
+          // 离开预加载区且尚未加载完成：立刻释放并发名额并取消待加载，
+          // 把名额让给真正在视口内的卡片。否则快速滚动时名额会被“扫过”的离屏卡片占住
+          // （原生 lazy 会一直挂起其加载），导致底部卡片永远拿不到名额而空白。
+          if (debounceRef.current) {
+            clearTimeout(debounceRef.current);
+            debounceRef.current = null;
+          }
+          if (slotHeldRef.current && !loadedRef.current) {
+            slotHeldRef.current = false;
+            releaseCoverSlot();
+            setShouldLoad(false);
+          }
         }
       },
-      { root: null, rootMargin: "300px 0px", threshold: 0.01 }
+      {
+        root: rootEl && rootEl.scrollHeight > rootEl.clientHeight ? rootEl : null,
+        rootMargin: "600px 0px", // 提前预加载，快速滚动到底部时无需等待
+        threshold: 0,
+      }
     );
     io.observe(el);
     return () => {
@@ -131,17 +159,45 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
         clearTimeout(debounceRef.current);
         debounceRef.current = null;
       }
-      if (slotHeldRef.current) {
+      if (slotHeldRef.current && !loadedRef.current) {
         slotHeldRef.current = false;
         releaseCoverSlot();
       }
     };
   }, [src, failed, original]);
 
+  // 豆瓣海报被全主机风控（img1..img9 全部挑战页/418）无法救回时，回退到已配置的
+  // MacCMS 资源站按片名检索替代海报。后端 /api/poster 返回原始海报地址，这里复用既有
+  // 代理/缓存/淡入逻辑（fallbackSrc → 经 /api/proxy/image 同源代理）。
+  const fetchFallbackPoster = useCallback(async (t) => {
+    try {
+      const r = await fetch(`/api/poster?title=${encodeURIComponent(t)}`);
+      if (!r.ok) {
+        setFailed(true);
+        return;
+      }
+      const data = await r.json();
+      const poster = data && data.poster;
+      if (!poster) {
+        setFailed(true);
+        return;
+      }
+      setFallbackSrc(poster);
+      setAttempt(0);
+      setFellBack(false);
+      setLoaded(false);
+      setFailed(false);
+    } catch (e) {
+      logError("[Cover] 备用站源海报检索失败:", t, e);
+      setFailed(true);
+    }
+  }, []);
+
   if (!src || failed) {
     return (
-      <div className={`${phClass} ${className}`.trim()}>
-        <VideoIcon size={28} color="var(--text3)" strokeWidth={1.5} />
+      <div className={`${phClass} no-cover-failed ${className}`.trim()}>
+        <VideoIcon size={26} color="var(--text3)" strokeWidth={1.5} />
+        {title && <span className="no-cover-title">{title}</span>}
       </div>
     );
   }
@@ -168,54 +224,48 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
       slotHeldRef.current = false;
       releaseCoverSlot();
     }
+    loadedRef.current = true;
     setLoaded(true);
+    // 0 宽高说明拿到了空图/占位图，属异常，记录以便排查。
     if (!w || !h) {
-      logWarn("[Cover] 图片加载成功但尺寸为 0（疑似空图/占位）:", {
-        title,
-        src: realSrc,
-        viaProxy: mode === "proxy",
-        w,
-        h,
-      });
-    } else {
-      logInfo("[Cover][OK] 图片加载成功:", {
-        title,
-        src: realSrc,
-        viaProxy: mode === "proxy",
-        w,
-        h,
-      });
+      logError("[Cover] 图片加载成功但尺寸为 0（疑似空图）:", title, realSrc);
     }
   };
 
   const handleError = () => {
-    // 先释放并发名额，再做选路回退（代理⇄直连各试一次），避免双向回退死循环；
-    // 两次都失败则放弃显示占位图标。
+    // 先释放并发名额，再做选路回退（代理⇄直连轮换尝试）。
+    // 豆瓣图床偶发风控（200+HTML 挑战页 / 418），同一个 URL 在多次尝试间可能恢复，
+    // 故最多做 2 次回退（共 3 次尝试）后再放弃，避免无限循环也尽量挽回可加载的封面。
     if (slotHeldRef.current) {
       slotHeldRef.current = false;
       releaseCoverSlot();
     }
-    if (!fellBack) {
-      setFellBack(true);
+    // 豆瓣源未穷尽（含代理⇄直连轮换的 3 次尝试）且当前并非备用源 → 继续轮换尝试
+    if (attempt < 2 && !isFallback) {
+      setAttempt(attempt + 1);
+      setFellBack(!fellBack);
       if (host) hostPref.set(host, mode === "proxy" ? "direct" : "proxy");
       return;
     }
-    logError("[Cover][FAIL] 图片最终加载失败（无封面）:", {
-      title,
-      src: realSrc,
-      viaProxy: mode === "proxy",
-    });
+    // 豆瓣源彻底失败、尚未尝试备用站源、且能拿到片名 → 回退到 MacCMS 资源站按片名检索海报
+    if (!isFallback && title) {
+      fetchFallbackPoster(title);
+      return;
+    }
+    // 两者都失败（或没有片名可检索）→ 放弃，渲染占位标题
+    logError("[Cover] 图片最终加载失败（无封面）:", title, isFallback ? "(备用源)" : "(豆瓣源)", realSrc);
     setFailed(true);
   };
 
   return (
     <div className="cover-fit" ref={rootRef}>
-      {!loaded && <div className="cover-sk" aria-hidden="true" />}
+      {/* 骨架屏仅在「进入视口附近、已开始加载」后显示；未进入视口的卡片不渲染骨架，
+          避免几百张卡片同时跑无限 shimmer 动画造成滚动时持续合成开销 */}
+      {shouldLoad && !loaded && <div className="cover-sk" aria-hidden="true" />}
       {shouldLoad && (
         <img
           src={realSrc}
           className={`cover-img ${loaded ? "is-loaded" : ""} ${className}`.trim()}
-          loading="lazy"
           alt={title || ""}
           onLoad={handleLoad}
           onError={handleError}
@@ -225,3 +275,5 @@ export default function Cover({ src, title, phClass = "no-cover", className = ""
     </div>
   );
 }
+
+export default memo(Cover);

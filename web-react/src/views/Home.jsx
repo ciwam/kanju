@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { VideoIcon, StarIcon } from "../components/icons";
@@ -103,6 +103,29 @@ function cacheSet(key, items, hasMore) {
   categoryCache.set(key, { items, hasMore });
 }
 const HOME_DEFAULT_CACHE_KEY = `tv|${getTag("tv", "hot", "all")}|${getSort("tv", "hot", "all")}`;
+
+// 单卡片组件：用 React.memo 包裹，确保父组件（Home）因分页/刷新等状态变化重渲染时，
+// 已存在的卡片（item 引用稳定、index/onOpen 稳定）不会跟着一起重渲染——几百部影片时
+// 这是滚动流畅的关键。仅真实新增的卡片会渲染。
+const VideoCard = memo(function VideoCard({ item, index, onOpen }) {
+  return (
+    <div className="video-card" onClick={() => onOpen(item)}>
+      <div className="cover-wrap">
+        <Cover src={item.cover} title={item.title} index={index} />
+        {item.rate && parseFloat(item.rate) > 0 && (
+          <span className="rate-badge">
+            <StarIcon size={10} />
+            {item.rate}
+          </span>
+        )}
+      </div>
+      <div className="card-info">
+        <div className="card-title">{item.title}</div>
+        {item.episodesInfo && <div className="card-sub">{item.episodesInfo}</div>}
+      </div>
+    </div>
+  );
+});
 
 export default function Home() {
   const navigate = useNavigate();
@@ -274,10 +297,13 @@ export default function Home() {
     setHasMore(true);
   }
 
-  function openDouban(item) {
-    const id = item.url.match(/subject\/(\d+)/)?.[1];
-    if (id) navigate(`/subject/${id}`);
-  }
+  const openDouban = useCallback(
+    (item) => {
+      const id = item.url.match(/subject\/(\d+)/)?.[1];
+      if (id) navigate(`/subject/${id}`);
+    },
+    [navigate]
+  );
 
   // 仅「真正的首次加载」显示整页骨架；分类切换走下方「旧内容 + 刷新条」分支，不再全白闪屏
   if (initialLoading && items.length === 0) {
@@ -367,21 +393,7 @@ export default function Home() {
       {items.length > 0 && (
         <div className={`grid-5 ${refreshing ? "is-refreshing" : "is-ready"}`}>
           {items.map((item, i) => (
-            <div key={item.url} className="video-card" onClick={() => openDouban(item)}>
-              <div className="cover-wrap">
-                <Cover src={item.cover} title={item.title} index={i} />
-                {item.rate && parseFloat(item.rate) > 0 && (
-                  <span className="rate-badge">
-                    <StarIcon size={10} />
-                    {item.rate}
-                  </span>
-                )}
-              </div>
-              <div className="card-info">
-                <div className="card-title">{item.title}</div>
-                {item.episodesInfo && <div className="card-sub">{item.episodesInfo}</div>}
-              </div>
-            </div>
+            <VideoCard key={item.url} item={item} index={i} onOpen={openDouban} />
           ))}
         </div>
       )}

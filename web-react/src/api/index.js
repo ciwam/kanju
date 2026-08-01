@@ -1,4 +1,4 @@
-import { logInfo, logWarn, logError, now, fmtDur } from "../utils/logger";
+import { logError } from "../utils/logger";
 
 const API_BASE = "/api";
 
@@ -24,12 +24,6 @@ async function request(url, options = {}) {
   const token = localStorage.getItem("token");
   const headers = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const t0 = now();
-  const method = fetchOptions.method || "GET";
-  logInfo(
-    `[API] → ${method} ${url}`,
-    fetchOptions.body ? JSON.parse(fetchOptions.body) : undefined
-  );
   let resp;
   try {
     resp = await fetch(`${API_BASE}${url}`, {
@@ -39,28 +33,21 @@ async function request(url, options = {}) {
     });
   } catch (e) {
     if (e.name === "AbortError") throw e;
-    logError(`[API] ← ${url} FAILED dur=${fmtDur(now() - t0)}`, e);
+    logError(`[API] ← ${url} 请求失败:`, e);
     notifyError();
     throw new ServerError("无法连接到服务器，请检查后端服务是否启动");
   }
 
   if (!resp.ok) {
-    logWarn(`[API] ← ${url} HTTP ${resp.status} dur=${fmtDur(now() - t0)}`);
+    logError(`[API] ← ${url} HTTP ${resp.status}`);
     notifyError();
     throw new ServerError(`服务器错误: ${resp.status}`);
   }
 
   try {
-    const json = await resp.json();
-    const dur = fmtDur(now() - t0);
-    logInfo(
-      `[API] ← ${url} dur=${dur}`,
-      json && json.isSuccess,
-      Array.isArray(json?.data) ? `data[${json.data.length}]` : ""
-    );
-    return json;
+    return await resp.json();
   } catch {
-    logError(`[API] ← ${url} response parse failed dur=${fmtDur(now() - t0)}`);
+    logError(`[API] ← ${url} 响应解析失败`);
     notifyError();
     throw new ServerError("服务器响应格式错误");
   }
