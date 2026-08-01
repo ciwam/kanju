@@ -94,11 +94,13 @@ function getSort(topKey, subKey, childKey) {
 // 键：`${type}|${tag}|${sort}`；用于切换/返回时直接复用已加载的分类，避免重复请求与白屏。
 const CATEGORY_CACHE_MAX = 100;
 const categoryCache = new Map();
-function cacheSet(key, value) {
+// 缓存条目同时保存 hasMore，避免命中缓存后 hasMore 被错误重置
+// （否则已滚动到底的分类切换回来会被重新允许加载，造成重复追加）
+function cacheSet(key, items, hasMore) {
   if (categoryCache.size >= CATEGORY_CACHE_MAX) {
     categoryCache.delete(categoryCache.keys().next().value);
   }
-  categoryCache.set(key, value);
+  categoryCache.set(key, { items, hasMore });
 }
 const HOME_DEFAULT_CACHE_KEY = `tv|${getTag("tv", "hot", "all")}|${getSort("tv", "hot", "all")}`;
 
@@ -112,10 +114,12 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(true);
-  const scrollTimerRef = useRef(null);
+  const [sentinelVisible, setSentinelVisible] = useState(false);
+  const sentinelRef = useRef(null);
   const itemsCountRef = useRef(0);
   const firstLoadRef = useRef(false);
   const abortRef = useRef(null);
+  const categoryKeyRef = useRef("");
 
   const tag = getTag(topTab, subTab, childTab);
   const sort = getSort(topTab, subTab, childTab);
@@ -142,12 +146,13 @@ export default function Home() {
 
   const loadData = useCallback(async () => {
     const key = `${type}|${tag}|${sort}`;
+    categoryKeyRef.current = key; // 标记当前分类，防止切换后残留的 loadMore 错位追加
     // 1) 缓存命中：瞬时切换，不发起请求、不出现白屏
     if (categoryCache.has(key)) {
       const cached = categoryCache.get(key);
-      itemsCountRef.current = cached.length;
-      setHasMore(cached.length >= 20);
-      setItems(cached);
+      itemsCountRef.current = cached.items.length;
+      setHasMore(cached.hasMore);
+      setItems(cached.items);
       setInitialLoading(false);
       setRefreshing(false);
       firstLoadRef.current = true; // 标记首屏已完成，之后切到未缓存分类走「旧内容+刷新条」而非整页骨架
@@ -166,14 +171,14 @@ export default function Home() {
     try {
       const data = await api.getDouban(type, tag, 20, 0, sort, ctrl.signal);
       if (ctrl.signal.aborted) return;
-      if (data.isSuccess && data.data) {
+      if (data.isSuccess && data.data && data.data.length) {
         const mapped = data.data.map(mapItem);
-        cacheSet(key, mapped);
+        cacheSet(key, mapped, mapped.length >= 20);
         itemsCountRef.current = mapped.length;
         setItems(mapped);
         setHasMore(mapped.length >= 20);
       } else {
-        cacheSet(key, []);
+        cacheSet(key, [], false);
         itemsCountRef.current = 0;
         setItems([]);
         setHasMore(false);
@@ -190,9 +195,13 @@ export default function Home() {
   }, [type, tag, sort, mapItem]);
 
   const loadMore = useCallback(async () => {
+    const key = `${type}|${tag}|${sort}`;
+    // 切换分类后若仍有旧分页请求在途，丢弃其结果，避免错位追加
+    if (categoryKeyRef.current !== key) return;
     setLoadingMore(true);
     try {
       const data = await api.getDouban(type, tag, 20, itemsCountRef.current, sort);
+      if (categoryKeyRef.current !== key) return; // 请求期间发生切换，放弃本次结果
       if (data.isSuccess && data.data && data.data.length) {
         setItems((prev) => {
           itemsCountRef.current = prev.length + data.data.length;
@@ -212,25 +221,34 @@ export default function Home() {
     loadData();
   }, [loadData]);
 
+  // 用 IntersectionObserver 监听底部哨兵元素触发「加载更多」，
+  // 不再依赖 window 滚动事件，避免滚动容器歧义导致的失效（.main 设了 overflow-y:auto 时 window 可能不滚动）。
   useEffect(() => {
-    function onScroll() {
-      if (scrollTimerRef.current) return;
-      scrollTimerRef.current = setTimeout(() => {
-        scrollTimerRef.current = null;
-        if (loadingMore || !hasMore) return;
-        const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
-        if (scrollHeight - scrollTop - clientHeight < 400) {
-          loadMore();
-        }
-      }, 200);
-    }
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return; // 骨架/空态时哨兵不存在，等列表出现后再挂载
+    const rootEl = document.querySelector(".main");
+    const io = new IntersectionObserver(
+      (entries) => {
+        setSentinelVisible(entries[0].isIntersecting);
+      },
+      {
+        // 若 .main 自身是真正的滚动容器则以其为 root，否则回退到视口
+        root: rootEl && rootEl.scrollHeight > rootEl.clientHeight ? rootEl : null,
+        rootMargin: "400px 0px",
+        threshold: 0,
+      }
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [initialLoading, allEmpty]);
 
-    window.addEventListener("scroll", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
-    };
-  }, [loadingMore, hasMore, loadMore]);
+  // 哨兵进入视口（距底 400px 内）且满足「还有更多 + 未在加载」时触发分页；
+  // 依赖 loadingMore 可在上一批加载完成后自动续拉（内容不足一屏时连续加载到填满）。
+  useEffect(() => {
+    if (sentinelVisible && hasMore && !loadingMore && !initialLoading) {
+      loadMore();
+    }
+  }, [sentinelVisible, hasMore, loadingMore, initialLoading, loadMore]);
 
   function switchTop(key) {
     setTopTab(key);
@@ -369,6 +387,7 @@ export default function Home() {
       )}
 
       <div className="load-more-area">
+        <div ref={sentinelRef} className="load-more-sentinel" />
         {loadingMore ? (
           <div className="load-more-status">
             <span className="load-spinner" />
