@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// authBypass 为「调试模式」开关（由 --no-auth 启动参数控制，默认关闭）。
+// 开启时所有 API 接口跳过鉴权校验，无需登录即可直接访问，仅用于本地接口调试。
+var authBypass = false
+
 var usernameRE = regexp.MustCompile(`^[a-zA-Z0-9_\x{4e00}-\x{9fff}]+$`)
 
 func hashPassword(password, salt string) string {
@@ -176,6 +180,11 @@ func (s *Server) logoutUser(token string) error {
 }
 
 func (s *Server) currentUser(r *http.Request) *User {
+	if authBypass {
+		// 调试模式（--no-auth）：绕过鉴权，返回一个具备管理员权限的虚拟用户，
+		// 使包括管理接口在内的全部 API 均可直接访问，方便接口调试。
+		return &User{ID: 0, Username: "debug", Role: "admin"}
+	}
 	u, _ := s.getUserByToken(bearerToken(r))
 	return u
 }

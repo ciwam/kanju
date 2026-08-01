@@ -4,6 +4,7 @@ import {
   Route,
   Link,
   NavLink,
+  Navigate,
   useLocation,
   useNavigate,
 } from "react-router-dom";
@@ -245,6 +246,19 @@ function BottomNav() {
   );
 }
 
+function AuthGate({ children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) {
+    return <div className="loading">加载中...</div>;
+  }
+  // 游客模式已移除：未登录用户除登录页外一律跳转到 /login
+  if (!user && location.pathname !== "/login") {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
 export default function App() {
   return (
     <ErrorProvider>
@@ -255,7 +269,8 @@ export default function App() {
             <main className="main">
               <ErrorBoundary>
                 <Suspense fallback={<div className="loading">加载中...</div>}>
-                  <Routes>
+                  <AuthGate>
+                    <Routes>
                     <Route path="/" element={<Home />} />
                     <Route path="/search" element={<Search />} />
                     <Route path="/subject/:id" element={<SubjectDetail />} />
@@ -279,6 +294,7 @@ export default function App() {
                       }
                     />
                   </Routes>
+                  </AuthGate>
                 </Suspense>
               </ErrorBoundary>
             </main>

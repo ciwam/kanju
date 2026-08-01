@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { UserIcon } from "../components/icons";
 
@@ -71,9 +71,6 @@ export default function Login() {
             {isRegister ? "去登录" : "去注册"}
           </button>
         </div>
-        <Link to="/" className="auth-guest">
-          跳过，以游客身份浏览
-        </Link>
       </div>
     </div>
   );

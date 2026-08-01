@@ -2276,14 +2276,6 @@ body {
   cursor: pointer;
   margin-left: 4px;
 }
-.auth-guest {
-  display: block;
-  margin-top: 16px;
-  font-size: 13px;
-  color: var(--text3);
-  text-decoration: none;
-}
-
 /* ===== User card ===== */
 .user-card {
   display: flex;
@@ -2294,11 +2286,6 @@ body {
   border-radius: 12px;
   text-decoration: none;
   color: var(--text1);
-}
-.user-card-guest {
-  justify-content: center;
-  gap: 12px;
-  color: var(--text3);
 }
 .user-card-info {
   display: flex;

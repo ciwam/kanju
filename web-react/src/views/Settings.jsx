@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../components/AuthContext";
-import { UserIcon } from "../components/icons";
 
 export default function Settings() {
   const [sources, setSources] = useState([]);
@@ -160,7 +159,7 @@ export default function Settings() {
         <div className="section-header">
           <h3>用户</h3>
         </div>
-        {user ? (
+        {user && (
           <div className="user-card">
             <div className="user-card-info">
               <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
@@ -181,11 +180,6 @@ export default function Settings() {
               退出登录
             </button>
           </div>
-        ) : (
-          <Link to="/login" className="user-card user-card-guest">
-            <UserIcon size={32} color="var(--text3)" strokeWidth={1.5} />
-            <span>点击登录</span>
-          </Link>
         )}
       </div>
 

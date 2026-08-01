@@ -19,6 +19,16 @@ function notifyError() {
   if (onErrorCallback) onErrorCallback();
 }
 
+let onUnauthorizedCallback = null;
+
+export function setOnUnauthorizedCallback(callback) {
+  onUnauthorizedCallback = callback;
+}
+
+function notifyUnauthorized() {
+  if (onUnauthorizedCallback) onUnauthorizedCallback();
+}
+
 async function request(url, options = {}) {
   const { signal, ...fetchOptions } = options;
   const token = localStorage.getItem("token");
@@ -40,7 +50,12 @@ async function request(url, options = {}) {
 
   if (!resp.ok) {
     logError(`[API] ← ${url} HTTP ${resp.status}`);
-    notifyError();
+    if (resp.status === 401) {
+      // 鉴权失效（未登录或登录过期）：交由全局处理（清除登录态 + 跳登录页）
+      notifyUnauthorized();
+    } else {
+      notifyError();
+    }
     throw new ServerError(`服务器错误: ${resp.status}`);
   }
 

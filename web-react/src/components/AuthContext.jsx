@@ -1,11 +1,20 @@
 import { createContext, useContext, useState, useEffect } from "react";
-import { api } from "../api";
+import { api, setOnUnauthorizedCallback } from "../api";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    // 401（未登录/登录过期）：清除本地登录态，AuthGate 会自动跳转到登录页
+    setOnUnauthorizedCallback(() => {
+      localStorage.removeItem("token");
+      setUser(null);
+    });
+    return () => setOnUnauthorizedCallback(null);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem("token");

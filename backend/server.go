@@ -438,6 +438,59 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
+// ---- auth gate ----
+
+// isPublicAPI 返回无需登录即可访问的公开接口。
+// 包括：注册 / 登录 / 登出，以及三个代理端点（page/image/media）。
+// 代理端点由浏览器 <img>/<video>/iframe 等资源请求直接拉取，无法携带
+// Authorization 头，故必须公开；其安全性由 isURLSafeForFetch 的 SSRF 加固保证。
+// 其余 /api/ 接口在非调试模式下均强制要求登录。
+func isPublicAPI(path string) bool {
+	switch path {
+	case "/api/auth/register", "/api/auth/login", "/api/auth/logout":
+		return true
+	case "/api/proxy/page", "/api/proxy/image", "/api/proxy/media":
+		return true
+	}
+	return false
+}
+
+// authGate 是统一鉴权中间件：
+//   - 调试模式（authBypass 为真，由 --no-auth 开启）：跳过全部 API 鉴权；
+//   - 非 API 路径（SPA 静态资源、健康检查）不拦截；
+//   - 公开接口（注册/登录/登出）始终放行；
+//   - 其余 API 接口强制登录，未携带有效 token 时返回 401。
+func (s *Server) authGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+
+		// 调试模式：跳过所有 API 鉴权，方便接口调试。
+		if authBypass {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 非 API 路径（前端静态资源等）不要求登录。
+		if !strings.HasPrefix(path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 公开接口始终允许访问。
+		if isPublicAPI(path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 其余 API 接口：强制登录鉴权。
+		if s.currentUser(r) == nil {
+			writeJSON(w, 401, map[string]any{"isSuccess": false, "errorMsg": "未登录，请先登录"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // ---- static (SPA) ----
 
 // handleStatic 从静态文件系统（内嵌或磁盘覆盖）提供 SPA。
@@ -541,6 +594,7 @@ func printUsage(w io.Writer) {
                            相对路径相对于当前工作目录解析)
       --debug             开启详细调试日志（全链路计时）
       --availability-check 站源可用性探测（默认开启；=false 关闭）
+      --no-auth           调试模式：跳过所有 API 接口鉴权（默认关闭，仅本地调试用）
   -h, --help               显示本帮助信息并退出
   -v, --version            显示版本信息 (构建时间 / Git 提交) 并退出
 
@@ -551,6 +605,7 @@ func printUsage(w io.Writer) {
   kanju --db /var/data/kanju.db  # 自定义数据库路径
   kanju --debug                  # 开启详细调试日志
   kanju --availability-check=false  # 关闭站源可用性探测
+  kanju --no-auth                # 调试模式：跳过所有 API 鉴权（无需登录即可访问）
   kanju -h                       # 显示帮助信息并退出
   kanju -v                       # 显示版本信息 (构建时间 / Git 提交)
 
@@ -587,6 +642,7 @@ func main() {
 		dbArg       string
 		debugArg    bool
 		availArg    bool
+		noAuthArg   bool
 		showHelp    bool
 		showVersion bool
 	)
@@ -595,6 +651,7 @@ func main() {
 	flagSet.StringVar(&dbArg, "db", "", "SQLite 数据库文件路径")
 	flagSet.BoolVar(&debugArg, "debug", false, "开启详细调试日志（全链路计时）")
 	flagSet.BoolVar(&availArg, "availability-check", true, "站源可用性探测（默认开启；--availability-check=false 关闭）")
+	flagSet.BoolVar(&noAuthArg, "no-auth", false, "调试模式：跳过所有 API 接口鉴权校验（默认关闭，仅本地接口调试用）")
 	flagSet.BoolVar(&showHelp, "help", false, "显示帮助信息")
 	flagSet.BoolVar(&showHelp, "h", false, "显示帮助信息 (同 --help)")
 	flagSet.BoolVar(&showVersion, "version", false, "显示版本信息 (构建时间 / Git 提交)")
@@ -623,6 +680,8 @@ func main() {
 	// （开发模式开启全链路计时日志；可用性探测默认开启）。
 	debugMode = debugArg
 	availabilityCheckEnabled = availArg
+	// 调试模式（--no-auth）跳过所有 API 鉴权，仅用于本地接口调试，默认关闭。
+	authBypass = noAuthArg
 
 	// 不带任何参数直接执行：先输出帮助信息作为使用提示，再以默认端口启动服务。
 	if len(os.Args) == 1 {
@@ -674,7 +733,7 @@ func main() {
 	logPrint("DB:      %s", resolvedDB)
 	logPrint("============================================================")
 
-	mux := s.cors(s.routes())
+	mux := s.cors(s.authGate(s.routes()))
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
