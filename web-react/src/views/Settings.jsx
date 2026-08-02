@@ -268,6 +268,14 @@ export default function Settings() {
               <span className="switch-knob" />
             </button>
           </div>
+        </div>
+      )}
+
+      {user && (
+        <div className="settings-section">
+          <div className="section-header">
+            <h3>播放偏好</h3>
+          </div>
           <div className="setting-row">
             <div className="setting-row-info">
               <div className="setting-row-title">默认播放方式</div>

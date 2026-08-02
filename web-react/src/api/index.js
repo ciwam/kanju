@@ -249,8 +249,8 @@ export const api = {
     });
   },
 
-  // 系统设置：默认播放方式（online 在线 / progressive 边下边播）。
-  // 读取需登录（播放器/设置页均在登录态）；修改仅限 admin。
+  // 默认播放方式（online 在线 / progressive 边下边播）。按登录用户独立存储，
+  // 每个用户可设置自己的偏好；未设置时回退系统级默认。读写均需登录。
   getDefaultPlayMode(signal) {
     return request("/settings/defaultPlayMode", { signal });
   },

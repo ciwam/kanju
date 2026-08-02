@@ -100,6 +100,14 @@ export default function SubjectDetail() {
   // 播放模式：online（默认，实时拉上游）/ progressive（边下边播，播放本地缓存）
   const [playMode, setPlayMode] = useState("online");
   const [defaultMode, setDefaultMode] = useState("online"); // 后台配置的默认播放方式
+  const [defaultModeLoaded, setDefaultModeLoaded] = useState(false); // defaultMode 是否已从后端取回
+  const defaultModeRef = useRef("online"); // 始终反映最新 defaultMode，避免 playEpisode 读到初始值
+  const defaultModeLoadedRef = useRef(false); // 同步标记，供 playEpisode 等待取回
+  useEffect(() => { defaultModeRef.current = defaultMode; }, [defaultMode]);
+  // [调试] 跟踪 playMode 状态变化，确认最终落在 online 还是 progressive
+  useEffect(() => {
+    console.log("[PlayMode] playMode 状态变为", playMode, "（showPlayer=", showPlayer, "isIframe=", isIframe, "）");
+  }, [playMode]);
   const currentLocRef = useRef(null); // { ep, sourceName, channelName, did }
   const currentStartPosRef = useRef(0); // 切换模式时续播位置
 
@@ -138,24 +146,45 @@ export default function SubjectDetail() {
 
   // 拉取后台配置的默认播放方式（online / progressive）。
   useEffect(() => {
+    let cancelled = false;
+    console.log("[PlayMode] 开始拉取默认播放方式 GET /api/settings/defaultPlayMode");
     api
       .getDefaultPlayMode()
       .then((res) => {
+        console.log("[PlayMode] GET 响应:", JSON.stringify(res));
+        if (cancelled) return;
         if (res.isSuccess && (res.data.mode === "progressive" || res.data.mode === "online")) {
+          defaultModeRef.current = res.data.mode; // 同步写 ref，确保 playEpisode 立即可用最新值
           setDefaultMode(res.data.mode);
+          console.log("[PlayMode] 已写入 defaultModeRef.current=", res.data.mode);
+        } else {
+          console.warn("[PlayMode] GET 未返回有效 mode（isSuccess/非法值），ref 保持原值=", defaultModeRef.current);
         }
       })
-      .catch(() => {});
+      .catch((e) => {
+        console.error("[PlayMode] GET 异常:", e && e.message, e);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        defaultModeLoadedRef.current = true;
+        setDefaultModeLoaded(true);
+        console.log("[PlayMode] defaultModeLoadedRef=true（无论成功失败都已置位）");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
+    // 必须等 defaultMode 取回后再自动起播，否则会误用初始值 "online"
+    if (!defaultModeLoaded) return;
     if (!detailData?.channels?.length || !pendingEpUrl) return;
     const loc = findEpLocation(pendingEpUrl);
     if (loc) {
       setShowPlayer(true);
       playEpisode(loc.ep, loc.sourceName, loc.channelName);
     }
-  }, [detailData, pendingEpUrl]);
+  }, [detailData, pendingEpUrl, defaultModeLoaded]);
 
   // 由已就绪的站源盒子派生统一的 detailData，供海报首集 / 简介 / 待播集复用
   useEffect(() => {
@@ -490,6 +519,7 @@ export default function SubjectDetail() {
       channelName: channelName || "",
       did: dlId(sourceName || "", channelName || "", ep.title || ""),
     };
+    console.log("[PlayMode] loadPlayer: setPlayMode(online)（切换选集回到在线）");
     setPlayMode("online"); // 切换选集时回到默认在线模式
     console.log("[Player] ========== loadPlayer START ==========");
     console.log("[Player] episode title=", ep.title);
@@ -576,12 +606,25 @@ export default function SubjectDetail() {
   }
 
   async function switchToProgressive() {
+    console.log("[PlayMode] switchToProgressive 入口, loc=", currentLocRef.current?.did);
     const loc = currentLocRef.current;
-    if (!loc) return;
+    if (!loc) {
+      console.warn("[PlayMode] switchToProgressive: loc 为空，直接 return（未设置 playMode）");
+      return;
+    }
     const did = loc.did;
+    // 先立即切到 progressive：UI 马上显示「边下边播」，OfflinePlayer 挂载后会自行轮询等待
+    // 下载记录就绪（waitReady 对尚未建立的记录会持续轮询）。这避免先停在 online 造成
+    // “默认还是在线”的错觉，也防止用户误以为没生效而重复手动点击。
+    currentStartPosRef.current = detailDpRef.current?.video?.currentTime || 0;
+    destroyInlinePlayer();
+    console.log("[PlayMode] switchToProgressive: 立即 setPlayMode(progressive)");
+    setPlayMode("progressive");
+    // 后台启动 / 续传下载，不阻塞 UI 切换
     try {
       const existing = await getDownload(did);
       const s = existing?.status;
+      console.log("[PlayMode] switchToProgressive: getDownload status=", s);
       if (!existing || s === "queued" || s === "error") {
         await downloadEpisode({
           id: did,
@@ -598,20 +641,38 @@ export default function SubjectDetail() {
     } catch (e) {
       logError("[progressive] 启动下载失败", e);
     }
-    // 续播：记录当前在线播放位置，切到本地后从同一位置起播
-    currentStartPosRef.current = detailDpRef.current?.video?.currentTime || 0;
-    destroyInlinePlayer();
-    setPlayMode("progressive");
   }
 
   function switchToOnline() {
+    console.log("[PlayMode] switchToOnline: 即将 setPlayMode(online)");
     setPlayMode("online");
     const loc = currentLocRef.current;
     if (loc) loadPlayer(loc.ep, loc.sourceName, loc.channelName);
   }
 
+  // 等待默认播放方式取回（若已取回立即 resolve），避免 playEpisode 误用初始值 "online"。
+  function whenDefaultModeReady() {
+    if (defaultModeLoadedRef.current) {
+      console.log("[PlayMode] whenDefaultModeReady: 已就绪，立即 resolve（defaultModeRef=", defaultModeRef.current, "）");
+      return Promise.resolve();
+    }
+    console.log("[PlayMode] whenDefaultModeReady: 未就绪，开始轮询（当前 defaultModeRef=", defaultModeRef.current, "）");
+    return new Promise((resolve) => {
+      const iv = setInterval(() => {
+        if (defaultModeLoadedRef.current) {
+          clearInterval(iv);
+          console.log("[PlayMode] whenDefaultModeReady: 轮询到就绪，resolve（defaultModeRef=", defaultModeRef.current, "）");
+          resolve();
+        }
+      }, 20);
+    });
+  }
+
   // 选集入口：按后台配置的默认播放方式起播（online 直连 / progressive 边下边播）。
-  function playEpisode(ep, sourceName, channelName) {
+  async function playEpisode(ep, sourceName, channelName) {
+    console.log("[PlayMode] playEpisode 入口: ep=", ep?.title, "loadedRef=", defaultModeLoadedRef.current, "defaultModeRef=", defaultModeRef.current);
+    await whenDefaultModeReady(); // 确保已读取用户设置，彻底消除竞态
+    console.log("[PlayMode] playEpisode 取回后: defaultModeRef=", defaultModeRef.current, "=> 走", defaultModeRef.current === "progressive" ? "progressive" : "online", "分支");
     const did = dlId(sourceName || "", channelName || "", ep.title || "");
     currentLocRef.current = {
       ep,
@@ -619,7 +680,7 @@ export default function SubjectDetail() {
       channelName: channelName || "",
       did,
     };
-    if (defaultMode === "progressive") {
+    if (defaultModeRef.current === "progressive") {
       switchToProgressive();
     } else {
       setPlayMode("online");
@@ -1027,7 +1088,9 @@ export default function SubjectDetail() {
     "playerUrl=",
     playerUrl,
     "isIframe=",
-    isIframe
+    isIframe,
+    "playMode=",
+    playMode
   );
 
   return (

@@ -383,8 +383,8 @@ func (s *Server) handleSetRegistration(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"open": open}})
 }
 
-// getDefaultPlayMode 返回默认播放方式：online（在线）或 progressive（边下边播）。
-// 设置项缺失或值非法时一律回退为 online，保证向后兼容。
+// getDefaultPlayMode 返回系统级默认播放方式（online/progressive），设置项缺失或非法时回退 online。
+// 作为用户未单独配置时的兜底默认值（由 seedSettings 写入）。
 func (s *Server) getDefaultPlayMode() string {
 	if s.getSetting("default_play_mode") == "progressive" {
 		return "progressive"
@@ -392,12 +392,50 @@ func (s *Server) getDefaultPlayMode() string {
 	return "online"
 }
 
+// ---- 用户级偏好（user_prefs 表，每个用户独立配置） ----
+
+// getUserPref 读取某用户的偏好项；不存在时返回 def。
+func (s *Server) getUserPref(userID int64, key, def string) string {
+	var v string
+	_ = s.db.QueryRow("SELECT value FROM user_prefs WHERE user_id = ? AND key = ?", userID, key).Scan(&v)
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+// setUserPref 写入（upsert）某用户的偏好项。
+func (s *Server) setUserPref(userID int64, key, value string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?)
+		 ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`,
+		userID, key, value)
+	return err
+}
+
+// getUserDefaultPlayMode 返回指定用户的默认播放方式：优先用户级偏好，未设置则回退系统级默认。
+func (s *Server) getUserDefaultPlayMode(userID int64) string {
+	if v := s.getUserPref(userID, "default_play_mode", ""); v == "progressive" || v == "online" {
+		return v
+	}
+	return s.getDefaultPlayMode()
+}
+
 func (s *Server) handleGetDefaultPlayMode(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": s.getDefaultPlayMode()}})
+	u, err := s.requireUser(r) // 任意登录用户均可读取自己的偏好
+	if err != nil {
+		fmt.Printf("[PlayMode][BACKEND] GET 未登录拒绝: %v\n", err)
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	mode := s.getUserDefaultPlayMode(u.ID)
+	fmt.Printf("[PlayMode][BACKEND] GET userID=%d 返回 mode=%s\n", u.ID, mode)
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": mode}})
 }
 
 func (s *Server) handleSetDefaultPlayMode(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.requireAdmin(r); err != nil {
+	u, err := s.requireUser(r) // 任意登录用户均可设置自己的偏好（不再限 admin）
+	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
@@ -410,7 +448,7 @@ func (s *Server) handleSetDefaultPlayMode(w http.ResponseWriter, r *http.Request
 	if raw, ok := m["mode"].(string); ok && raw == "progressive" {
 		mode = "progressive"
 	}
-	if err := s.setSetting("default_play_mode", mode); err != nil {
+	if err := s.setUserPref(u.ID, "default_play_mode", mode); err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
