@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -248,6 +249,12 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" {
 		w.Header().Set("Content-Type", ct)
+	}
+	// Forward the upstream Content-Length when known so the client can report
+	// the full file size (used by progressive playback for the "downloaded /
+	// total" badge and a definite Range total from the streaming proxy).
+	if resp.ContentLength > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
 	}
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	// 媒体可能很大（整段 mp4），仅做上限保护，默认流式透传。
@@ -535,6 +542,9 @@ func (s *Server) routes() *http.ServeMux {
 	// settings (注册开关：读取公开，修改仅 admin)
 	reg("GET /api/settings/registration", s.handleGetRegistration)
 	reg("POST /api/settings/registration", s.handleSetRegistration)
+	// settings (默认播放方式：读取需登录，修改仅 admin)
+	reg("GET /api/settings/defaultPlayMode", s.handleGetDefaultPlayMode)
+	reg("POST /api/settings/defaultPlayMode", s.handleSetDefaultPlayMode)
 	// admin
 	reg("GET /api/admin/users", s.handleAdminUsers)
 	reg("GET /api/admin/history", s.handleAdminHistory)

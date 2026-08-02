@@ -4,7 +4,9 @@ import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
-import { downloadEpisodes } from "../utils/downloadManager";
+import { downloadEpisodes, downloadEpisode, resumeDownload } from "../utils/downloadManager";
+import { getDownload } from "../utils/offlineDb";
+import OfflinePlayer from "../components/OfflinePlayer";
 import BufferingOverlay from "../components/BufferingOverlay";
 import {
   createHlsConfig,
@@ -95,6 +97,11 @@ export default function SubjectDetail() {
   const detailAbortRef = useRef(null);
   const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
   const progressTimerRef = useRef(null); // 内联播放器周期保存进度的定时器
+  // 播放模式：online（默认，实时拉上游）/ progressive（边下边播，播放本地缓存）
+  const [playMode, setPlayMode] = useState("online");
+  const [defaultMode, setDefaultMode] = useState("online"); // 后台配置的默认播放方式
+  const currentLocRef = useRef(null); // { ep, sourceName, channelName, did }
+  const currentStartPosRef = useRef(0); // 切换模式时续播位置
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
   const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
@@ -129,15 +136,24 @@ export default function SubjectDetail() {
     loadSubject();
   }, [id]);
 
+  // 拉取后台配置的默认播放方式（online / progressive）。
+  useEffect(() => {
+    api
+      .getDefaultPlayMode()
+      .then((res) => {
+        if (res.isSuccess && (res.data.mode === "progressive" || res.data.mode === "online")) {
+          setDefaultMode(res.data.mode);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!detailData?.channels?.length || !pendingEpUrl) return;
-    for (const ch of detailData.channels) {
-      const ep = ch.episodes?.find((e) => e.url === pendingEpUrl);
-      if (ep) {
-        setShowPlayer(true);
-        loadPlayer(ep);
-        return;
-      }
+    const loc = findEpLocation(pendingEpUrl);
+    if (loc) {
+      setShowPlayer(true);
+      playEpisode(loc.ep, loc.sourceName, loc.channelName);
     }
   }, [detailData, pendingEpUrl]);
 
@@ -466,8 +482,15 @@ export default function SubjectDetail() {
     }, 15000);
   }
 
-  async function loadPlayer(ep) {
+  async function loadPlayer(ep, sourceName, channelName) {
     currentEpRef.current = ep; // 记录当前选集，供进度保存使用
+    currentLocRef.current = {
+      ep,
+      sourceName: sourceName || "",
+      channelName: channelName || "",
+      did: dlId(sourceName || "", channelName || "", ep.title || ""),
+    };
+    setPlayMode("online"); // 切换选集时回到默认在线模式
     console.log("[Player] ========== loadPlayer START ==========");
     console.log("[Player] episode title=", ep.title);
     console.log("[Player] episode url=", ep.url);
@@ -532,6 +555,76 @@ export default function SubjectDetail() {
       })
       .then(() => console.log("[Player] saveHistory success"))
       .catch((e) => console.error("[Player] saveHistory error:", e));
+  }
+
+  // ---- 边下边播：模式切换与下载联动 ----
+
+  function destroyInlinePlayer() {
+    try {
+      if (stallCleanupRef.current) stallCleanupRef.current();
+    } catch (e) {}
+    try {
+      if (enhanceCleanupRef.current) enhanceCleanupRef.current();
+    } catch (e) {}
+    try {
+      if (fsCleanupRef.current) fsCleanupRef.current();
+    } catch (e) {}
+    try {
+      if (detailDpRef.current) detailDpRef.current.destroy();
+    } catch (e) {}
+    detailDpRef.current = null;
+  }
+
+  async function switchToProgressive() {
+    const loc = currentLocRef.current;
+    if (!loc) return;
+    const did = loc.did;
+    try {
+      const existing = await getDownload(did);
+      const s = existing?.status;
+      if (!existing || s === "queued" || s === "error") {
+        await downloadEpisode({
+          id: did,
+          subjectId: id,
+          title: displayTitle,
+          episodeTitle: loc.ep.title || "",
+          cover: coverSrc || detailData?.cover || "",
+          sourceName: loc.sourceName,
+          epUrl: loc.ep.url,
+        });
+      } else if (s === "paused") {
+        await resumeDownload(did);
+      }
+    } catch (e) {
+      logError("[progressive] 启动下载失败", e);
+    }
+    // 续播：记录当前在线播放位置，切到本地后从同一位置起播
+    currentStartPosRef.current = detailDpRef.current?.video?.currentTime || 0;
+    destroyInlinePlayer();
+    setPlayMode("progressive");
+  }
+
+  function switchToOnline() {
+    setPlayMode("online");
+    const loc = currentLocRef.current;
+    if (loc) loadPlayer(loc.ep, loc.sourceName, loc.channelName);
+  }
+
+  // 选集入口：按后台配置的默认播放方式起播（online 直连 / progressive 边下边播）。
+  function playEpisode(ep, sourceName, channelName) {
+    const did = dlId(sourceName || "", channelName || "", ep.title || "");
+    currentLocRef.current = {
+      ep,
+      sourceName: sourceName || "",
+      channelName: channelName || "",
+      did,
+    };
+    if (defaultMode === "progressive") {
+      switchToProgressive();
+    } else {
+      setPlayMode("online");
+      loadPlayer(ep, sourceName, channelName);
+    }
   }
 
   function setupFullscreenEvents(dp) {
@@ -816,6 +909,19 @@ export default function SubjectDetail() {
     return `${id}::${sourceName}::${channelName || ""}::${epTitle || ""}`;
   }
 
+  // 在已就绪的站源/线路里按播放地址反查选集及其所属站源、线路名，
+  // 供海报首集 / 待播链接等非显式携带 sourceName 的入口补齐下载 id 所需信息。
+  function findEpLocation(epUrl) {
+    for (const entry of sourceEntries) {
+      if (entry.status !== "ready") continue;
+      for (const ch of entry.channels) {
+        const ep = (ch.episodes || []).find((e) => e.url === epUrl);
+        if (ep) return { ep, sourceName: entry.sourceName, channelName: ch.name };
+      }
+    }
+    return null;
+  }
+
   function collectSelectedEpisodes() {
     const list = [];
     for (const entry of sourceEntries) {
@@ -877,10 +983,10 @@ export default function SubjectDetail() {
       <button
         key={ei}
         className={`ep-btn ${activeEp && ep.url === activeEp.url ? "active" : ""}`}
-        onClick={() => {
-          setShowPlayer(true);
-          loadPlayer(ep);
-        }}
+      onClick={() => {
+        setShowPlayer(true);
+        playEpisode(ep, sourceName, channelName);
+      }}
       >
         {ep.title || `第${ei + 1}集`}
       </button>
@@ -927,13 +1033,21 @@ export default function SubjectDetail() {
   return (
     <div className="page new-detail">
       <div className="detail-top">
-        <div className="detail-player">
-          {!showPlayer && firstEpisode ? (
+        <div className="detail-player" style={{ position: "relative" }}>
+          {playMode === "progressive" && currentLocRef.current?.did ? (
+            <div className="detail-player-wrap">
+              <OfflinePlayer
+                downloadId={currentLocRef.current.did}
+                startPos={currentStartPosRef.current}
+              />
+            </div>
+          ) : !showPlayer && firstEpisode ? (
             <div
               className="player-poster"
               onClick={() => {
+                const loc = findEpLocation(firstEpisode.url);
                 setShowPlayer(true);
-                loadPlayer(firstEpisode);
+                playEpisode(firstEpisode, loc?.sourceName, loc?.channelName);
               }}
             >
               {coverSrc ? (
@@ -971,6 +1085,54 @@ export default function SubjectDetail() {
             <div className="player-empty">
               <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
               <p>暂无播放源</p>
+            </div>
+          )}
+
+          {showPlayer && !isIframe && (
+            <div
+              className="player-mode-switch"
+              style={{
+                position: "absolute",
+                top: 8,
+                right: 8,
+                zIndex: 6,
+                display: "flex",
+                gap: 6,
+                background: "rgba(0,0,0,0.5)",
+                borderRadius: 6,
+                padding: 4,
+              }}
+            >
+              <button
+                type="button"
+                onClick={switchToOnline}
+                style={{
+                  border: "none",
+                  borderRadius: 4,
+                  padding: "4px 10px",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  color: playMode === "online" ? "#fff" : "rgba(255,255,255,0.7)",
+                  background: playMode === "online" ? "#378ADD" : "transparent",
+                }}
+              >
+                在线
+              </button>
+              <button
+                type="button"
+                onClick={switchToProgressive}
+                style={{
+                  border: "none",
+                  borderRadius: 4,
+                  padding: "4px 10px",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  color: playMode === "progressive" ? "#fff" : "rgba(255,255,255,0.7)",
+                  background: playMode === "progressive" ? "#378ADD" : "transparent",
+                }}
+              >
+                边下边播
+              </button>
             </div>
           )}
         </div>

@@ -347,6 +347,16 @@ func (s *Server) seedSettings() {
 			logWarn("seed settings: %v", err)
 		}
 	}
+	// default_play_mode：默认播放方式。online=在线播放（默认），progressive=边下边播。
+	var cnt2 int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = ?", "default_play_mode").Scan(&cnt2)
+	if cnt2 == 0 {
+		if _, err := s.db.Exec(
+			`INSERT INTO settings (key, value) VALUES (?, ?)`,
+			"default_play_mode", "online"); err != nil {
+			logWarn("seed settings: %v", err)
+		}
+	}
 }
 
 func ns(v sql.NullString) string {

@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logError } from "../utils/logger";
+import OfflinePlayer from "../components/OfflinePlayer";
+import { downloadEpisode, resumeDownload } from "../utils/downloadManager";
+import { getDownload } from "../utils/offlineDb";
 import BufferingOverlay from "../components/BufferingOverlay";
 import {
   createHlsConfig,
@@ -33,13 +36,38 @@ export default function Player() {
   const [isIframe, setIsIframe] = useState(false);
   const [error, setError] = useState("");
 
+  // 边下边播：仅当跳转携带 sid/sn/cn/et（详情页进入）时可用，历史/直播不触发。
+  const sid = searchParams.get("sid") || "";
+  const sn = searchParams.get("sn") || "";
+  const cn = searchParams.get("cn") || "";
+  const et = searchParams.get("et") || "";
+  const progressiveDid =
+    sid && sn && cn && et ? `${sid}::${sn}::${cn}::${et}` : null;
+  const [playMode, setPlayMode] = useState("online");
+  const progressiveStartPosRef = useRef(startPos);
+
   useEffect(() => {
     if (!url) {
       setError("缺少播放地址");
       setPlayerLoading(false);
       return;
     }
-    loadPlayer();
+    // 先读后台默认播放方式：progressive 且携带 sid/sn/cn/et 时直接边下边播，
+    // 否则走默认在线播放。读取失败回退在线。
+    (async () => {
+      let mode = "online";
+      try {
+        const r = await api.getDefaultPlayMode();
+        if (r && r.isSuccess && (r.data.mode === "progressive" || r.data.mode === "online")) {
+          mode = r.data.mode;
+        }
+      } catch (e) {}
+      if (progressiveDid && mode === "progressive") {
+        switchToProgressive();
+      } else {
+        loadPlayer();
+      }
+    })();
     return () => {
       if (stallCleanupRef.current) stallCleanupRef.current();
       if (enhanceCleanupRef.current) enhanceCleanupRef.current();
@@ -71,6 +99,46 @@ export default function Player() {
       setIsIframe(true);
     }
     setPlayerLoading(false);
+  }
+
+  function destroyOnlinePlayer() {
+    if (dpRef.current) {
+      try {
+        dpRef.current.destroy();
+      } catch (e) {}
+      dpRef.current = null;
+    }
+  }
+
+  async function switchToProgressive() {
+    if (!progressiveDid) return;
+    try {
+      const existing = await getDownload(progressiveDid);
+      const s = existing?.status;
+      if (!existing || s === "queued" || s === "error") {
+        await downloadEpisode({
+          id: progressiveDid,
+          subjectId: sid,
+          title: videoTitle || title,
+          episodeTitle: videoTitle || "",
+          cover,
+          sourceName: sn,
+          epUrl: url,
+        });
+      } else if (s === "paused") {
+        await resumeDownload(progressiveDid);
+      }
+    } catch (e) {
+      logError("[progressive] 启动下载失败", e);
+    }
+    progressiveStartPosRef.current = dpRef.current?.video?.currentTime || startPos;
+    destroyOnlinePlayer();
+    setPlayMode("progressive");
+  }
+
+  function switchToOnline() {
+    setPlayMode("online");
+    loadPlayer();
   }
 
   function initPlayer(videoUrl, type) {
@@ -259,8 +327,15 @@ export default function Player() {
         </button>
         <span className="player-title">{videoTitle || title}</span>
       </div>
-      <div className="player-container">
-        {playerLoading ? (
+      <div className="player-container" style={{ position: "relative" }}>
+        {playMode === "progressive" && progressiveDid ? (
+          <div className="player-dp-wrap">
+            <OfflinePlayer
+              downloadId={progressiveDid}
+              startPos={progressiveStartPosRef.current}
+            />
+          </div>
+        ) : playerLoading ? (
           <div className="player-loading">加载中...</div>
         ) : isIframe ? (
           <iframe
@@ -274,6 +349,54 @@ export default function Player() {
           <div className="player-dp-wrap">
             <div ref={containerRef} className="dplayer-container" />
             <BufferingOverlay state={playState} />
+          </div>
+        )}
+
+        {!playerLoading && !isIframe && progressiveDid && (
+          <div
+            className="player-mode-switch"
+            style={{
+              position: "absolute",
+              top: 8,
+              right: 8,
+              zIndex: 6,
+              display: "flex",
+              gap: 6,
+              background: "rgba(0,0,0,0.5)",
+              borderRadius: 6,
+              padding: 4,
+            }}
+          >
+            <button
+              type="button"
+              onClick={switchToOnline}
+              style={{
+                border: "none",
+                borderRadius: 4,
+                padding: "4px 10px",
+                fontSize: 12,
+                cursor: "pointer",
+                color: playMode === "online" ? "#fff" : "rgba(255,255,255,0.7)",
+                background: playMode === "online" ? "#378ADD" : "transparent",
+              }}
+            >
+              在线
+            </button>
+            <button
+              type="button"
+              onClick={switchToProgressive}
+              style={{
+                border: "none",
+                borderRadius: 4,
+                padding: "4px 10px",
+                fontSize: 12,
+                cursor: "pointer",
+                color: playMode === "progressive" ? "#fff" : "rgba(255,255,255,0.7)",
+                background: playMode === "progressive" ? "#378ADD" : "transparent",
+              }}
+            >
+              边下边播
+            </button>
           </div>
         )}
       </div>

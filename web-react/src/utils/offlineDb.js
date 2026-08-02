@@ -94,6 +94,28 @@ export async function getSegment(downloadId, key) {
   return reqToPromise(tx(db, STORE_SEGMENTS, "readonly").get(`${downloadId}:${key}`));
 }
 
+// Re-assemble a direct (non-HLS) file from its stored chunks (or the legacy
+// whole-blob `file` entry) into a single Blob. Used for export and for the
+// non-Service-Worker fallback path where the video is played only once the
+// full file has been downloaded.
+export async function assembleFileBlob(downloadId) {
+  const meta = await getDownload(downloadId);
+  if (!meta) return null;
+  const fileBlob = await getSegment(downloadId, "file");
+  if (fileBlob) return fileBlob;
+  const CHUNK = 1024 * 1024;
+  const totalBytes = meta.totalBytes || meta.sizeBytes || 0;
+  const totalChunks = totalBytes ? Math.ceil(totalBytes / CHUNK) : meta.totalSegments || 0;
+  const parts = [];
+  for (let i = 0; i < totalChunks; i++) {
+    const b = await getSegment(downloadId, "chunk/" + i);
+    if (!b) break;
+    parts.push(b);
+  }
+  if (parts.length === 0) return null;
+  return new Blob(parts, { type: meta.mimeType || "video/mp4" });
+}
+
 // ---- stats ----
 
 export async function getStorageEstimate() {

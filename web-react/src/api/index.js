@@ -248,4 +248,18 @@ export const api = {
       signal,
     });
   },
+
+  // 系统设置：默认播放方式（online 在线 / progressive 边下边播）。
+  // 读取需登录（播放器/设置页均在登录态）；修改仅限 admin。
+  getDefaultPlayMode(signal) {
+    return request("/settings/defaultPlayMode", { signal });
+  },
+
+  setDefaultPlayMode(mode, signal) {
+    return request("/settings/defaultPlayMode", {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+      signal,
+    });
+  },
 };

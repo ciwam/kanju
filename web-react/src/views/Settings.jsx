@@ -14,6 +14,8 @@ export default function Settings() {
   const [updateResults, setUpdateResults] = useState(null);
   const [regOpen, setRegOpen] = useState(true);
   const [regLoading, setRegLoading] = useState(false);
+  const [defaultMode, setDefaultMode] = useState("online");
+  const [defaultModeLoading, setDefaultModeLoading] = useState(false);
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -23,6 +25,7 @@ export default function Settings() {
     // GET /settings/registration 为公开接口（登录页也需读取），此处直接拉取；
     // 是否在「系统设置」中展示开关仍由下方 user.role === "admin" 控制。
     loadRegSetting();
+    loadDefaultMode();
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -88,6 +91,34 @@ export default function Settings() {
       showToast("设置失败");
     }
     setRegLoading(false);
+  }
+
+  async function loadDefaultMode() {
+    try {
+      const res = await api.getDefaultPlayMode();
+      if (res.isSuccess && (res.data.mode === "progressive" || res.data.mode === "online")) {
+        setDefaultMode(res.data.mode);
+      }
+    } catch (e) {
+      console.error("Failed to load default play mode:", e);
+    }
+  }
+
+  async function setDefaultPlayModeSetting(mode) {
+    setDefaultModeLoading(true);
+    try {
+      const res = await api.setDefaultPlayMode(mode);
+      if (res.isSuccess) {
+        setDefaultMode(res.data.mode);
+        showToast(res.data.mode === "progressive" ? "默认播放方式：边下边播" : "默认播放方式：在线播放");
+      } else {
+        showToast(res.errorMsg || "设置失败");
+      }
+    } catch (e) {
+      console.error("Set default play mode failed:", e);
+      showToast("设置失败");
+    }
+    setDefaultModeLoading(false);
   }
 
   async function importSources() {
@@ -236,6 +267,41 @@ export default function Settings() {
             >
               <span className="switch-knob" />
             </button>
+          </div>
+          <div className="setting-row">
+            <div className="setting-row-info">
+              <div className="setting-row-title">默认播放方式</div>
+              <div className="setting-row-desc">
+                {defaultMode === "progressive"
+                  ? "新打开的选集默认边下边播（先缓存后播，最平滑）"
+                  : "新打开的选集默认在线播放（即点即看，不占空间）"}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {[
+                { v: "online", label: "在线播放" },
+                { v: "progressive", label: "边下边播" },
+              ].map((opt) => (
+                <button
+                  key={opt.v}
+                  type="button"
+                  disabled={defaultModeLoading}
+                  onClick={() => setDefaultPlayModeSetting(opt.v)}
+                  style={{
+                    border:
+                      "1px solid " + (defaultMode === opt.v ? "#378ADD" : "#ccc"),
+                    borderRadius: 6,
+                    padding: "6px 12px",
+                    fontSize: 13,
+                    cursor: "pointer",
+                    color: defaultMode === opt.v ? "#fff" : "var(--text2, #444)",
+                    background: defaultMode === opt.v ? "#378ADD" : "transparent",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

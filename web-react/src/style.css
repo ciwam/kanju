@@ -2788,11 +2788,20 @@ body {
   border-radius: 8px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
+  position: relative;
 }
 .offline-player .detail-dplayer,
 .offline-player .dplayer {
   width: 100%;
   height: 100%;
+}
+/* loading / error 作为绝对定位遮罩覆盖在常驻容器之上 */
+.offline-player .player-loading,
+.offline-player .player-empty {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  z-index: 3;
 }
 
 /* ---- 我的下载页 ---- */

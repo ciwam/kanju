@@ -382,3 +382,37 @@ func (s *Server) handleSetRegistration(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"open": open}})
 }
+
+// getDefaultPlayMode 返回默认播放方式：online（在线）或 progressive（边下边播）。
+// 设置项缺失或值非法时一律回退为 online，保证向后兼容。
+func (s *Server) getDefaultPlayMode() string {
+	if s.getSetting("default_play_mode") == "progressive" {
+		return "progressive"
+	}
+	return "online"
+}
+
+func (s *Server) handleGetDefaultPlayMode(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": s.getDefaultPlayMode()}})
+}
+
+func (s *Server) handleSetDefaultPlayMode(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	mode := "online"
+	if raw, ok := m["mode"].(string); ok && raw == "progressive" {
+		mode = "progressive"
+	}
+	if err := s.setSetting("default_play_mode", mode); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": mode}})
+}

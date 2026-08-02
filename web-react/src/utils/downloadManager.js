@@ -3,12 +3,15 @@
 //   - HLS (m3u8): fetch master/variant playlist, pick the lowest-bandwidth
 //     rendition, download every .ts segment (+ AES key / init map if present),
 //     rewrite the playlist to a `kanju://` virtual scheme and store it.
-//   - direct file (mp4/...): download the whole blob.
+//   - direct file (mp4/...): stream the response and store it as 1 MiB chunks
+//     (`chunk/i`) in IndexedDB, updating progress live. The Service Worker
+//     (kanju-sw.js) then serves those chunks via HTTP Range so the file can be
+//     played progressively (边下边播) while it is still downloading.
 //   - iframe: unsupported.
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, deleteDownload, putSegment, getSegment } from "./offlineDb";
+import { putDownload, getDownload, deleteDownload, putSegment, getSegment, assembleFileBlob } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -92,9 +95,11 @@ function snapshotOf(meta) {
   return {
     id: meta.id,
     status: meta.status,
+    type: meta.type || null,
     totalSegments: meta.totalSegments,
     downloadedSegments: meta.downloadedSegments,
     sizeBytes: meta.sizeBytes,
+    totalBytes: meta.totalBytes || 0,
     error: meta.error || null,
   };
 }
@@ -237,6 +242,12 @@ async function downloadHls(downloadId, realUrl, meta, onProgress, ctrl, resume) 
     }
   }
 
+  // Build the local (kanju://) playlist up-front. Progressive playback reads
+  // this manifest and simply waits for any not-yet-downloaded segment, so the
+  // player can start as soon as the first segments land — no need to block on
+  // the whole episode finishing (see OfflinePlayer / OfflineLoader).
+  meta.localPlaylist = buildLocalPlaylist(mediaText, segments, key, map, downloadId);
+
   // On a fresh download we reset counters; on resume we keep the persisted
   // progress (already-downloaded segments are counted in meta).
   if (!resume) {
@@ -288,43 +299,118 @@ async function downloadHls(downloadId, realUrl, meta, onProgress, ctrl, resume) 
   });
   if (ctrl.mode === "cancel" || ctrl.mode === "pause") return;
 
-  const localPlaylist = buildLocalPlaylist(mediaText, segments, key, map, downloadId);
-  meta.localPlaylist = localPlaylist;
+  // localPlaylist was built up-front (see above); just mark the run complete.
   meta.status = "completed";
   await putDownload({ ...meta });
 }
 
 async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume) {
   logInfo("[download] FILE start id=", downloadId, "resume=", !!resume, "url=", realUrl);
-  // A direct file is downloaded as one blob; resuming re-uses the stored blob
-  // if present, otherwise re-fetches the whole file.
+  const CHUNK = 1024 * 1024; // 1 MiB，须与 kanju-sw.js 保持一致
+  meta.type = "file";
+  meta.chunked = true;
+  meta.localPlaylist = null;
+
+  // Resume: a completed legacy whole-blob download can be reused directly.
+  // Otherwise (no HTTP Range resume support from the upstream proxy) we restart
+  // from the beginning, overwriting any half-written chunks.
   if (resume) {
     const existing = await getSegment(downloadId, "file");
     if (existing) {
       meta.downloadedSegments = 1;
       meta.sizeBytes = existing.size;
+      meta.totalBytes = existing.size;
+      meta.mimeType = existing.type || "video/mp4";
       meta.status = "completed";
-      meta.localPlaylist = null;
       await putDownload({ ...meta });
       emit(downloadId, snapshotOf(meta));
       return;
     }
   }
+
   if (!resume) {
-    meta.totalSegments = 1;
+    meta.totalSegments = 0;
     meta.downloadedSegments = 0;
     meta.sizeBytes = 0;
+    meta.totalBytes = 0;
   }
   await putDownload({ ...meta });
-  const blob = await fetchBlobAbort(realUrl, ctrl.controller.signal);
+
+  const res = await fetch(proxyURL(realUrl), ctrl.controller.signal ? { signal: ctrl.controller.signal } : undefined);
   if (ctrl.mode === "cancel") return; // discard partial
-  await putSegment(downloadId, "file", blob);
-  meta.downloadedSegments = 1;
-  meta.sizeBytes = blob.size;
-  onProgress();
-  meta.status = "completed";
-  meta.localPlaylist = null;
+  if (!res.ok) throw new Error(`拉取失败 HTTP ${res.status}`);
+  if (!res.body || !res.body.getReader) throw new Error("上游不支持流式下载");
+
+  // Know the full size up-front when the proxy reports Content-Length; this lets
+  // the Service Worker emit a definite Content-Range total and the UI show a
+  // precise "downloaded / total" figure.
+  const totalBytes = parseInt(res.headers.get("Content-Length") || "0", 10) || 0;
+  const mimeType = res.headers.get("Content-Type") || "video/mp4";
+  meta.totalBytes = totalBytes;
+  meta.mimeType = mimeType;
+  meta.totalSegments = totalBytes ? Math.ceil(totalBytes / CHUNK) : 0;
   await putDownload({ ...meta });
+  emit(downloadId, snapshotOf(meta));
+
+  const reader = res.body.getReader();
+  let buffer = new Uint8Array(CHUNK);
+  let bufLen = 0;
+  let chunkIndex = 0;
+  let received = 0;
+
+  // Persist one 1 MiB chunk and advance progress so the Service Worker can
+  // start serving the downloaded prefix immediately (边下边播).
+  const flush = async (bytes) => {
+    const blob = new Blob([bytes], { type: "application/octet-stream" });
+    await putSegment(downloadId, "chunk/" + chunkIndex, blob);
+    chunkIndex++;
+    meta.sizeBytes = received;
+    meta.downloadedSegments = chunkIndex;
+    await putDownload({ ...meta });
+    onProgress();
+  };
+
+  try {
+    let streamDone = false;
+    while (!streamDone) {
+      if (ctrl.mode === "cancel" || ctrl.controller.signal.aborted) return;
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      received += value.length;
+      // Fill the buffer; whenever it reaches a full chunk, flush and continue
+      // with any remainder (handles reads larger than CHUNK too).
+      let off = 0;
+      while (off < value.length) {
+        const space = CHUNK - bufLen;
+        const take = Math.min(space, value.length - off);
+        buffer.set(value.subarray(off, off + take), bufLen);
+        bufLen += take;
+        off += take;
+        if (bufLen === CHUNK) {
+          if (ctrl.mode === "cancel") return;
+          await flush(buffer);
+          buffer = new Uint8Array(CHUNK);
+          bufLen = 0;
+        }
+      }
+    }
+    if (bufLen > 0 && ctrl.mode !== "cancel") {
+      await flush(buffer.subarray(0, bufLen));
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return; // pause/cancel
+    throw e;
+  }
+
+  if (ctrl.mode === "cancel" || ctrl.mode === "pause") return;
+
+  meta.status = "completed";
+  meta.sizeBytes = received;
+  meta.downloadedSegments = chunkIndex;
+  meta.totalSegments = totalBytes ? Math.ceil(totalBytes / CHUNK) : chunkIndex;
+  await putDownload({ ...meta });
+  emit(downloadId, snapshotOf(meta));
 }
 
 // ---- public API ----
@@ -574,7 +660,7 @@ export async function exportDownload(id) {
   let blob;
   let ext;
   if (meta.type === "file") {
-    const b = await getSegment(id, "file");
+    const b = await assembleFileBlob(id);
     if (!b) throw new Error("文件数据缺失");
     blob = b;
     ext = "mp4";

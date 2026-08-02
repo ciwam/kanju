@@ -1,175 +1,483 @@
 import { useState, useEffect, useRef } from "react";
-import { getDownload, getSegment } from "../utils/offlineDb";
+import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils/offlineDb";
 import { createHlsConfig } from "../hlsConfig";
+import { subscribe } from "../utils/downloadManager";
 import { VideoIcon } from "./icons";
 
-// Custom hls.js loader that serves playlist/segment/key/map from IndexedDB
-// using the `kanju://<id>/<kind>` virtual scheme written during download.
-// This is what makes offline playback possible with no network.
-class OfflineLoader {
-  constructor() {
-    this._aborted = false;
-  }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  async _resolve(url) {
-    const m = url.match(/^kanju:\/\/([^/]+)\/(manifest|key|map|seg\/(.+))$/);
-    if (!m) throw new Error("非法离线地址: " + url);
-    const id = decodeURIComponent(m[1]);
-    const kind = m[2];
-    if (kind === "manifest") {
-      const rec = await getDownload(id);
-      if (!rec || !rec.localPlaylist) throw new Error("离线清单缺失");
-      return { data: rec.localPlaylist, text: true };
+// ===== 全链路调试日志（release 也打印，便于排查播放卡死） =====
+const OP_TAG = "[OfflinePlayer]";
+const opLog = (...a) => console.log(OP_TAG, ...a);
+const opWarn = (...a) => console.warn(OP_TAG, ...a);
+const opErr = (...a) => console.error(OP_TAG, ...a);
+
+// Returns true once the progressive-playback Service Worker is active and
+// controlling this page. Without it (non-secure contexts such as http on a LAN
+// IP) we fall back to "download the whole file, then play".
+async function swReady() {
+  if (!("serviceWorker" in navigator)) {
+    opLog("swReady: 浏览器不支持 SW → useStream=false（直链走下完再播降级）");
+    return false;
+  }
+  try {
+    await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((res) => setTimeout(res, 3000)),
+    ]);
+    if (navigator.serviceWorker.controller) {
+      opLog("swReady: SW 已接管页面 → useStream=true（可边下边播）");
+      return true;
     }
-    const segKey = kind === "key" ? "key" : kind === "map" ? "map" : m[3];
-    const blob = await getSegment(id, segKey);
-    if (!blob) throw new Error("离线分片缺失: " + segKey);
-    const buf = await blob.arrayBuffer();
-    return { data: buf, text: false };
-  }
-
-  load(context, _config, callbacks) {
-    const url = context.url;
-    this._aborted = false;
-    this._resolve(url)
-      .then(({ data, text }) => {
-        if (this._aborted) return;
-        const now = performance.now();
-        callbacks.onSuccess(
-          { url, data },
-          { trequest: now, tload: now, tparsed: now, loaded: text ? data.length : data.byteLength, total: text ? data.length : data.byteLength }
-        );
-      })
-      .catch((err) => {
-        if (this._aborted) return;
-        callbacks.onError({ code: 0, text: err.message || String(err) }, { trequest: performance.now(), tload: performance.now() });
-      });
-  }
-
-  abort() {
-    this._aborted = true;
-  }
-
-  destroy() {
-    this._aborted = true;
+    // SW installed but this page not yet controlled — wait for it to claim us.
+    opLog("swReady: SW 已注册但未接管本页，等待 controllerchange…");
+    return await new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), 4000);
+      const onC = () => {
+        clearTimeout(t);
+        navigator.serviceWorker.removeEventListener("controllerchange", onC);
+        resolve(true);
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onC);
+    });
+  } catch {
+    opLog("swReady: 异常 → useStream=false");
+    return false;
   }
 }
 
-export default function OfflinePlayer({ downloadId }) {
+// Custom hls.js loader that serves playlist/segment/key/map from IndexedDB via
+// the `kanju://<id>/<kind>` virtual scheme written during download, and polls
+// for not-yet-downloaded segments (progressive playback). Its class body is
+// defined inline inside `start()` (closing over `downloadId`) because hls.js
+// instantiates the loader with `new config.loader(config)` — it expects a
+// CLASS, not an instance, so we cannot pass `new OfflineLoader(downloadId)`.
+
+export default function OfflinePlayer({ downloadId, startPos = 0 }) {
   const containerRef = useRef(null);
-  const dpRef = useRef(null);
   const objectUrlRef = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
+  const [cache, setCache] = useState(null); // { status, downloaded, total }
 
   useEffect(() => {
     let cancelled = false;
-    async function init() {
-      const rec = await getDownload(downloadId);
+    let dp = null;
+    let hls = null;
+    let objectUrl = null;
+
+    function cleanup() {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      if (dp) {
+        try {
+          dp.destroy();
+        } catch (e) {}
+        dp = null;
+      }
+      if (hls) {
+        try {
+          hls.destroy();
+        } catch (e) {}
+        hls = null;
+      }
+    }
+
+    function applyStartPos(video) {
+      if (startPos > 0 && isFinite(startPos)) {
+        try {
+          video.currentTime = startPos;
+        } catch (e) {}
+      }
+    }
+
+    // Wait until the download record is in a playable state (or give up).
+    // `useStream` = the progressive-playback Service Worker is controlling the
+    // page, so a direct file can start as soon as the first chunks land.
+    async function waitReady(useStream) {
+      opLog("waitReady: 开始 downloadId=", downloadId, "useStream=", useStream);
+      for (let i = 0; i < 80; i++) {
+        if (cancelled) return null;
+        const rec = await getDownload(downloadId);
+        if (!rec) {
+          if (i === 0) opLog("waitReady: getDownload 返回 null（记录不存在），继续轮询…");
+          await sleep(300);
+          continue;
+        }
+        opLog(
+          "waitReady: 命中记录 i=",
+          i,
+          "status=",
+          rec.status,
+          "type=",
+          rec.type,
+          "sizeBytes=",
+          rec.sizeBytes,
+          "totalBytes=",
+          rec.totalBytes,
+          "hasLocalPlaylist=",
+          !!rec.localPlaylist,
+          "totalSegments=",
+          rec.totalSegments
+        );
+        if (rec.status === "error") return rec;
+        if (rec.type === "file") {
+          // With the SW streaming proxy we can begin as soon as some bytes are
+          // on disk; otherwise a direct file can only play once fully downloaded.
+          if (rec.status === "completed") return rec;
+          if (useStream && rec.sizeBytes > 0) return rec;
+        } else if (rec.localPlaylist) {
+          // HLS: manifest exists → we can start and wait for missing segments.
+          return rec;
+        }
+        await sleep(400);
+      }
+      opLog("waitReady: 80 次轮询后仍未就绪 → 返回 null（将显示超时）");
+      return null;
+    }
+
+    async function start() {
+      opLog("start: downloadId=", downloadId, "startPos=", startPos);
+      const useStream = await swReady();
+      const rec = await waitReady(useStream);
+      opLog("start: waitReady 返回 rec=", rec ? { status: rec.status, type: rec.type } : null);
+      if (cancelled) return;
       if (!rec) {
-        setState({ loading: false, error: "下载记录不存在" });
+        opLog("start: rec 为 null → 显示超时");
+        setState({ loading: false, error: "缓存准备超时，请稍后重试" });
         return;
       }
-      if (rec.status !== "completed") {
-        setState({ loading: false, error: "该集尚未下载完成" });
+      if (rec.status === "error") {
+        setState({ loading: false, error: rec.error || "下载失败" });
         return;
       }
       const container = containerRef.current;
-      if (!container) return;
+      if (!container) {
+        opErr("start: containerRef.current 为 null（不应发生，container 应常驻）");
+        return;
+      }
 
       import("dplayer")
         .then(({ default: DPlayer }) => {
           if (cancelled) return;
-          if (dpRef.current) {
-            dpRef.current.destroy();
-            dpRef.current = null;
+          if (dp) {
+            try {
+              dp.destroy();
+            } catch (e) {}
+            dp = null;
           }
           container.replaceChildren();
+          opLog("start: DPlayer 模块已加载，rec.type=", rec.type, "useStream=", useStream);
 
           if (rec.type === "file") {
-            getSegment(downloadId, "file").then((blob) => {
+            const apply = () => {
+              if (dp && dp.video) applyStartPos(dp.video);
+            };
+            if (useStream) {
+              // Progressive playback: the SW serves the partially-downloaded
+              // file via HTTP Range, so the browser decodes the prefix and
+              // keeps requesting more as the download progresses.
+              opLog("file 分支: 走 SW 流式地址 /__kanju_local__/", encodeURIComponent(downloadId));
+              dp = new DPlayer({
+                container,
+                video: { url: "/__kanju_local__/" + encodeURIComponent(downloadId), type: "auto" },
+                autoplay: true,
+              });
+              apply();
+              setState({ loading: false, error: "" });
+              return;
+            }
+            // Fallback (no SW): play only once the whole file is downloaded.
+            opLog("file 分支: 无 SW，降级 blob 播放（需已下载完成）");
+            assembleFileBlob(downloadId).then((blob) => {
+              opLog("file 分支: assembleFileBlob 结果 size=", blob ? blob.size : null);
               if (cancelled || !blob) {
                 setState({ loading: false, error: "离线文件缺失" });
                 return;
               }
               const url = URL.createObjectURL(blob);
+              objectUrl = url;
               objectUrlRef.current = url;
-              dpRef.current = new DPlayer({
+              dp = new DPlayer({
                 container,
                 video: { url, type: "auto" },
                 autoplay: true,
               });
+              apply();
               setState({ loading: false, error: "" });
             });
             return;
           }
 
-          // HLS offline
+          // HLS offline (progressive-capable)
           import("hls.js").then(({ default: Hls }) => {
             if (cancelled) return;
             const manifestUrl = `kanju://${encodeURIComponent(downloadId)}/manifest`;
             const hlsConfig = createHlsConfig();
-            hlsConfig.loader = OfflineLoader;
-            const hls = new Hls(hlsConfig);
-            dpRef.current = new DPlayer({
-              container,
-              video: { url: manifestUrl, type: "customHls" },
-              customType: {
-                customHls: function (video) {
-                  hls.loadSource(manifestUrl);
-                  hls.attachMedia(video);
-                  hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                    video.play().catch(() => {});
+            // Offline: the loader manages waiting for not-yet-downloaded
+            // segments, so disable hls.js's own load timeouts.
+            hlsConfig.fragLoadingTimeOut = 0;
+            hlsConfig.manifestLoadingTimeOut = 0;
+            // hls.js 以 `new config.loader(config)` 方式实例化加载器，必须传类而非实例。
+            // 用闭包把 downloadId 捕获进类体，避免依赖构造参数。
+            class HlsOfflineLoader {
+              constructor() {
+                this._aborted = false;
+                // hls.js 分片加载器会做 `frag.stats = loader.stats`（引用，dist/hls.js:6418），
+                // 且 _abandonRulesCheck / 缓冲逻辑会读 frag.stats.loading.parsing.buffering。
+                // 必须提供完整 LoadStats 结构（见 dist/hls.js:1303 LoadStats），否则读 .loading 崩。
+                // onSuccess 的第三参 stats 也用这个对象，保证清单与分片路径一致。
+                this.stats = {
+                  aborted: false,
+                  loaded: 0,
+                  retry: 0,
+                  total: 0,
+                  chunkCount: 0,
+                  bwEstimate: 0,
+                  loading: { start: 0, first: 0, end: 0 },
+                  parsing: { start: 0, end: 0 },
+                  buffering: { start: 0, first: 0, end: 0 },
+                };
+              }
+              async _waitSegment(key) {
+                const deadline = Date.now() + 10 * 60 * 1000; // 10 min ceiling
+                const t0 = Date.now();
+                let iter = 0;
+                opLog("loader._waitSegment 开始 key=", key, "downloadId=", downloadId);
+                while (Date.now() < deadline) {
+                  if (this._aborted) {
+                    opWarn("loader._waitSegment 已 abort key=", key);
+                    throw new Error("aborted");
+                  }
+                  const blob = await getSegment(downloadId, key);
+                  if (blob) {
+                    opLog("loader._waitSegment 命中 key=", key, "bytes=", blob.size, "耗时(s)=", ((Date.now() - t0) / 1000).toFixed(1));
+                    return blob;
+                  }
+                  const r = await getDownload(downloadId);
+                  if (!r || r.status === "error" || r.status === "deleted") {
+                    opErr("loader._waitSegment 终止：下载状态=", r && r.status, "key=", key);
+                    throw new Error("下载已停止或失败");
+                  }
+                  iter++;
+                  if (iter % 20 === 0) {
+                    opLog("loader._waitSegment 轮询中 key=", key, "已等待(s)=", ((Date.now() - t0) / 1000).toFixed(1), "下载状态=", r.status, "sizeBytes=", r.sizeBytes);
+                  }
+                  await sleep(300);
+                }
+                opErr("loader._waitSegment 超时(10min) key=", key);
+                throw new Error("等待分片超时");
+              }
+              async _resolve(url) {
+                const m = url.match(/^kanju:\/\/([^/]+)\/(manifest|key|map|seg\/(.+))$/);
+                if (!m) {
+                  opErr("loader._resolve 非法地址:", url);
+                  throw new Error("非法离线地址: " + url);
+                }
+                const id = decodeURIComponent(m[1]);
+                const kind = m[2];
+                opLog("loader._resolve kind=", kind, "id=", id);
+                if (kind === "manifest") {
+                  const r = await getDownload(id);
+                  opLog("loader._resolve manifest: rec?", !!r, "localPlaylistLen=", r && r.localPlaylist ? r.localPlaylist.length : 0);
+                  if (!r || !r.localPlaylist) {
+                    opErr("loader._resolve 离线清单缺失 id=", id);
+                    throw new Error("离线清单缺失");
+                  }
+                  return { data: r.localPlaylist, text: true };
+                }
+                const segKey = kind === "key" ? "key" : kind === "map" ? "map" : m[3];
+                opLog("loader._resolve segKey=", segKey);
+                const blob = await this._waitSegment(segKey);
+                const buf = await blob.arrayBuffer();
+                return { data: buf, text: false };
+              }
+              load(context, _config, callbacks) {
+                const url = context.url;
+                this._aborted = false;
+                const now = performance.now();
+                this.stats.aborted = false;
+                this.stats.trequest = now;
+                this.stats.loading.start = now;
+                this.stats.loading.first = now;
+                opLog("loader.load 请求 url=", url, "context.type=", context.type);
+                this._resolve(url)
+                  .then(({ data, text }) => {
+                    if (this._aborted) return;
+                    const size = text ? data.length : data.byteLength;
+                    const t = performance.now();
+                    opLog("loader.load 成功 url=", url, "bytes=", size);
+                    // 更新 loader.stats（frag.stats = loader.stats 引用，供 _abandonRulesCheck 等读取）
+                    this.stats.loading.end = t;
+                    this.stats.tfirst = t;
+                    this.stats.tload = t;
+                    this.stats.tparsed = t;
+                    this.stats.loaded = size;
+                    this.stats.total = size;
+                    this.stats.chunkCount = 1;
+                    this.stats.parsing.start = t;
+                    this.stats.parsing.end = t;
+                    this.stats.buffering.start = t;
+                    this.stats.buffering.end = t;
+                    // 关键：必须把 hls.js 传入的 context 原样回传为 onSuccess 第三参，
+                    // 否则 playlist-loader 内 `resetInternalLoader(context.type)` / `getInternalLoader(context)`
+                    // 读到 context=undefined 会抛 "Cannot read properties of undefined (reading 'type')"。
+                    // stats 用 this.stats（含完整 loading/parsing/buffering），hls.js 还会写 stats.parsing.start 等。
+                    callbacks.onSuccess(
+                      { url, data },
+                      this.stats,
+                      context,
+                      null
+                    );
+                  })
+                  .catch((err) => {
+                    if (this._aborted) return;
+                    opErr("loader.load 失败 url=", url, "err=", err.message);
+                    this.stats.aborted = true;
+                    callbacks.onError(
+                      { url, data: null, code: 0, text: err.message || String(err) },
+                      context,
+                      null,
+                      this.stats
+                    );
                   });
-                  hls.on(Hls.Events.ERROR, (e, data) => {
-                    if (data && data.fatal) {
-                      setState({ loading: false, error: "离线播放出错: " + data.details });
-                    }
-                  });
-                },
-              },
-              autoplay: true,
+              }
+              abort() {
+                this._aborted = true;
+              }
+              destroy() {
+                this._aborted = true;
+              }
+            }
+            hlsConfig.loader = HlsOfflineLoader;
+            hls = new Hls(hlsConfig);
+            opLog("hls 实例已创建，loader 已绑定；准备创建 DPlayer 并手动 attachMedia");
+            try {
+              dp = new DPlayer({
+                container,
+                // DPlayer 构造时无条件执行 `video.src = url`；url 留空避免把 kanju:// 当
+                // 真实地址 GET。注意：实测 DPlayer 的 customType 回调未被触发，因此不再
+                // 依赖它，改为下方手动 hls.attachMedia(dp.video) 接管 <video> 播放。
+                video: { url: "", type: "customHls" },
+                autoplay: true,
+              });
+              opLog("DPlayer 已创建，手动 hls.attachMedia(dp.video)…");
+              hls.loadSource(manifestUrl);
+              hls.attachMedia(dp.video);
+              opLog("hls.loadSource + attachMedia(dp.video) 完成");
+            } catch (e) {
+              opErr("DPlayer/hls 设置抛错:", e);
+              setState({ loading: false, error: "播放器初始化失败: " + e.message });
+              return;
+            }
+            hls.on(Hls.Events.MANIFEST_PARSED, (e, data) => {
+              opLog(
+                "hls MANIFEST_PARSED: levels=",
+                data && data.levels ? data.levels.length : 0,
+                "第一档=",
+                data && data.levels && data.levels[0] ? { height: data.levels[0].height, bitrate: data.levels[0].bitrate } : null
+              );
+              if (dp && dp.video) applyStartPos(dp.video);
+              if (dp && dp.video) dp.video.play().catch((p) => opWarn("video.play 被拒绝:", p));
             });
+            hls.on(Hls.Events.LEVEL_LOADED, (e, data) => {
+              opLog("hls LEVEL_LOADED:", data && data.details ? data.details.type : "?", "分片数=", data && data.details ? (data.details.fragments || []).length : 0);
+            });
+            hls.on(Hls.Events.FRAG_LOADED, (e, data) => {
+              opLog("hls FRAG_LOADED sn=", data && data.frag ? data.frag.sn : "?", "url=", data && data.frag ? data.frag.url : "?");
+            });
+            hls.on(Hls.Events.ERROR, (e, data) => {
+              opErr("hls ERROR:", "type=", data && data.type, "details=", data && data.details, "fatal=", data && data.fatal, "response=", data && data.response);
+              if (data && data.fatal) {
+                setState({ loading: false, error: "离线播放出错: " + data.details });
+              }
+            });
+            opLog("setState loading=false（转圈遮罩移除）");
             setState({ loading: false, error: "" });
           });
         })
         .catch((e) => {
+          opErr("播放器/hls 模块加载失败:", e);
           setState({ loading: false, error: "播放器加载失败: " + e.message });
         });
     }
-    init();
+
+    start();
+
+    const unsub = subscribe((id, snap) => {
+      if (id === downloadId) {
+        setCache({
+          status: snap.status,
+          type: snap.type,
+          downloaded: snap.downloadedSegments,
+          total: snap.totalSegments,
+          sizeBytes: snap.sizeBytes,
+          totalBytes: snap.totalBytes,
+        });
+      }
+    });
+
     return () => {
       cancelled = true;
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
-      }
-      if (dpRef.current) {
-        dpRef.current.destroy();
-        dpRef.current = null;
-      }
+      if (unsub) unsub();
+      cleanup();
     };
-  }, [downloadId]);
+  }, [downloadId, startPos]);
 
-  if (state.loading) {
-    return (
-      <div className="offline-player">
-        <div className="player-loading">加载离线视频…</div>
-      </div>
-    );
+  let badge = null;
+  if (cache) {
+    let label = null;
+    if (cache.type === "file") {
+      const got = formatBytes(cache.sizeBytes);
+      const tot = cache.totalBytes ? " / " + formatBytes(cache.totalBytes) : "";
+      label =
+        cache.status === "completed"
+          ? `已缓存 ${got}${tot}`
+          : `边下边播 · ${got}${tot}`;
+    } else if (cache.total > 0) {
+      label =
+        cache.status === "completed"
+          ? `已缓存 ${cache.downloaded}/${cache.total}`
+          : `边下边播 · 已缓存 ${cache.downloaded}/${cache.total}`;
+    }
+    if (label) {
+      badge = (
+        <div
+          className="offline-cache-badge"
+          style={{
+            position: "absolute",
+            top: 8,
+            left: 8,
+            zIndex: 5,
+            background: "rgba(0,0,0,0.55)",
+            color: "#fff",
+            fontSize: 12,
+            padding: "3px 8px",
+            borderRadius: 6,
+            pointerEvents: "none",
+          }}
+        >
+          {label}
+        </div>
+      );
+    }
   }
-  if (state.error) {
-    return (
-      <div className="offline-player">
+
+  // 关键修复：container 必须始终挂载在 DOM 中，否则 start() 内
+  // `containerRef.current` 为 null 会提前 return，导致 loading 永远无法置 false，
+  // 播放框卡死在"加载离线视频…"。loading / error 改为绝对定位遮罩覆盖在容器之上。
+  return (
+    <div className="offline-player" style={{ position: "relative" }}>
+      {badge}
+      <div ref={containerRef} className="detail-dplayer" />
+      {state.loading && <div className="player-loading">加载离线视频…</div>}
+      {!state.loading && state.error && (
         <div className="player-empty">
           <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
           <p>{state.error}</p>
         </div>
-      </div>
-    );
-  }
-  return (
-    <div className="offline-player">
-      <div ref={containerRef} className="detail-dplayer" />
+      )}
     </div>
   );
 }

@@ -1,0 +1,172 @@
+/* kanju-sw.js — 边下边播（渐进式本地播放）Service Worker
+ *
+ * 拦截同源 /__kanju_local__/<id> 请求，从 IndexedDB(kanju-offline) 读取正在下载中
+ * 的直链视频分片（chunk/i），以 HTTP Range 形式返回，使浏览器在文件仅下载了一部分
+ * 时即可立即解码播放，并随下载推进持续请求后续 Range —— 即"先下本地、再播已下部分"
+ * 的无缝渐进播放。下载与解码完全并行、互不阻塞。
+ *
+ * 非本路径的请求一律走默认网络，不做任何缓存。
+ */
+
+const DB_NAME = "kanju-offline";
+const DB_VERSION = 1;
+const STORE_DOWNLOADS = "downloads";
+const STORE_SEGMENTS = "segments";
+const CHUNK = 1024 * 1024; // 1 MiB，须与 downloadManager.downloadFile 保持一致
+const PREFIX = "/__kanju_local__/";
+
+let dbPromise = null;
+function openDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function idbGet(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const r = db.transaction(store, "readonly").objectStore(store).get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+// 解析 Range 头，返回 [start, end] 闭区间；end 夹紧到已下载末尾，start 保留（供等待分支判断）。
+function parseRange(header, received) {
+  if (!header) return [0, Math.max(0, received - 1)];
+  const m = /bytes=(\d*)-(\d*)/.exec(header);
+  if (!m) return [0, Math.max(0, received - 1)];
+  let start = m[1] === "" ? 0 : parseInt(m[1], 10);
+  let end = m[2] === "" ? received - 1 : parseInt(m[2], 10);
+  if (end > received - 1) end = received - 1;
+  if (start < 0) start = 0;
+  if (end < start) end = start;
+  return [start, end];
+}
+
+async function serveLocal(request, id) {
+  const db = await openDB();
+  const meta = await idbGet(db, STORE_DOWNLOADS, id);
+  if (!meta) return new Response("not found", { status: 404 });
+
+  // 旧式整 blob 下载（已完成）直接作为整体源；新分片下载走 chunk/i。
+  const fileBlob = await idbGet(db, STORE_SEGMENTS, `${id}:file`);
+  let source = "chunks";
+  let received = meta.sizeBytes || 0;
+  if (fileBlob) {
+    source = "file";
+    received = fileBlob.size;
+  }
+
+  const mime = meta.mimeType || "video/mp4";
+  const total = meta.totalBytes || 0;
+  const totalStr = total > 0 ? String(total) : "*";
+
+  // 首批字节尚未落盘时，短等一下（OfflinePlayer 已分批落盘后才请求，通常直接命中）。
+  let waited = 0;
+  while (received === 0 && waited < 10000) {
+    await new Promise((r) => setTimeout(r, 300));
+    waited += 300;
+    const m2 = await idbGet(db, STORE_DOWNLOADS, id);
+    if (m2 && m2.sizeBytes > 0) {
+      received = m2.sizeBytes;
+      break;
+    }
+  }
+
+  if (received === 0) {
+    // 还没数据：返回空 206（unsatisfied），浏览器会自行稍后重试。
+    return new Response(null, {
+      status: 206,
+      headers: {
+        "Content-Type": mime,
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes */${totalStr}`,
+        "Content-Length": "0",
+      },
+    });
+  }
+
+  // 请求超出已下载范围时，等待下载追上来（有界，最多 ~60s），避免无限空转。
+  async function ensureAvailable(start) {
+    let w = 0;
+    while (start >= received && w < 60000) {
+      await new Promise((r) => setTimeout(r, 500));
+      w += 500;
+      const m2 = await idbGet(db, STORE_DOWNLOADS, id);
+      if (m2 && m2.sizeBytes > start) {
+        received = m2.sizeBytes;
+        break;
+      }
+    }
+    return received;
+  }
+
+  const rangeHeader = request.headers.get("Range");
+  let [start, end] = parseRange(rangeHeader, received);
+
+  if (start >= received) {
+    const recvNow = await ensureAvailable(start);
+    if (start >= recvNow) {
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": `bytes */${totalStr}` },
+      });
+    }
+    end = Math.min(end, recvNow - 1);
+  }
+
+  let body;
+  if (source === "file") {
+    body = fileBlob.slice(start, end + 1);
+  } else {
+    const firstChunk = Math.floor(start / CHUNK);
+    const lastChunk = Math.floor(end / CHUNK);
+    const parts = [];
+    for (let ci = firstChunk; ci <= lastChunk; ci++) {
+      const blob = await idbGet(db, STORE_SEGMENTS, `${id}:chunk/${ci}`);
+      if (!blob) break; // 顺序下载：此前的分片必已落盘，正常不会缺
+      const arr = new Uint8Array(await blob.arrayBuffer());
+      const chunkStart = ci * CHUNK;
+      const s = Math.max(0, start - chunkStart);
+      const e = Math.min(arr.length, end - chunkStart + 1);
+      if (e > s) parts.push(arr.subarray(s, e));
+    }
+    body = new Blob(parts, { type: mime });
+  }
+
+  const len = body.size || end - start + 1;
+  return new Response(body, {
+    status: 206,
+    headers: {
+      "Content-Type": mime,
+      "Accept-Ranges": "bytes",
+      "Content-Range": `bytes ${start}-${end}/${totalStr}`,
+      "Content-Length": String(len),
+    },
+  });
+}
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+  if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX)) {
+    const id = decodeURIComponent(url.pathname.slice(PREFIX.length));
+    event.respondWith(
+      serveLocal(req, id).catch((e) => new Response("sw error: " + e, { status: 500 }))
+    );
+  }
+  // 其余请求：默认网络行为，本 SW 不拦截、不缓存。
+});
