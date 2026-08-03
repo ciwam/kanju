@@ -2868,11 +2868,13 @@ body {
   width: 48px;
   height: 64px;
   border-radius: 6px;
-  object-fit: cover;
+  overflow: hidden;
   background: var(--bg3);
   flex: 0 0 auto;
 }
-.dp-cover.placeholder {
+.dp-cover-ph {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2881,10 +2883,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 .dp-group-title {
   font-size: 16px;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .dp-group-count {
   font-size: 12px;
@@ -2974,6 +2981,8 @@ body {
 }
 .dp-ep.downloading .dp-ep-title {
   font-size: 14px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3078,6 +3087,7 @@ body {
   position: relative;
   width: 100%;
   max-width: 900px;
+  margin-top: 44px;
 }
 .dp-player-close {
   position: absolute;
@@ -3093,4 +3103,26 @@ body {
 }
 .dp-player-close:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+.dp-sep {
+  color: var(--text3);
+}
+
+/* 窄屏适配：选集行操作按钮换行，统计与清空按钮缩小 */
+@media (max-width: 480px) {
+  .dp-ep {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .dp-ep-play {
+    flex: 1 1 100%;
+  }
+  .dp-stats {
+    font-size: 12px;
+  }
+  .dp-clear {
+    font-size: 12px;
+    padding: 5px 10px;
+  }
 }

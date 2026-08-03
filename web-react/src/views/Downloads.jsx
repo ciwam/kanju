@@ -233,9 +233,13 @@ export default function Downloads() {
         <h1 className="dp-title">我的下载</h1>
         <div className="dp-stats">
           <span>{totalEpisodes} 个离线视频</span>
-          <span>· 已用 {formatBytes(totalSize)}</span>
+          <span className="dp-sep">·</span>
+          <span>已用 {formatBytes(totalSize)}</span>
           {usage.quota > 0 && (
-            <span>· 可用 {formatBytes(Math.max(0, usage.quota - usage.usage))}</span>
+            <>
+              <span className="dp-sep">·</span>
+              <span>可用 {formatBytes(Math.max(0, usage.quota - usage.usage))}</span>
+            </>
           )}
         </div>
         {totalEpisodes > 0 && (
@@ -258,12 +262,9 @@ export default function Downloads() {
           {groups.map((g) => (
             <div key={g.key} className="dp-group">
               <div className="dp-group-head">
-                <Cover
-                  src={g.cover}
-                  title={g.title}
-                  className="dp-cover"
-                  phClass="dp-cover placeholder"
-                />
+                <div className="dp-cover">
+                  <Cover src={g.cover} title={g.title} phClass="dp-cover-ph" />
+                </div>
                 <div className="dp-group-info">
                   <h3 className="dp-group-title">{g.title || "未命名影片"}</h3>
                   <span className="dp-group-count">{g.episodes.length} 集</span>
