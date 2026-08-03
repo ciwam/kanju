@@ -38,7 +38,9 @@ export default function Favorites() {
       {list.length > 0 ? (
         list.map((f) => (
           <div key={f.id} className="history-item" onClick={() => openDetail(f)}>
-            <Cover src={coverURL(f.cover)} title={f.title} phClass="history-placeholder" />
+            <div className="hi-cover">
+              <Cover src={coverURL(f.cover)} title={f.title} phClass="hi-cover-ph" />
+            </div>
             <div className="history-info">
               <div className="history-title">{f.title}</div>
               <div className="history-ep">{f.sourceName}</div>

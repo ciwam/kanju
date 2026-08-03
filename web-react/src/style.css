@@ -1770,31 +1770,28 @@ body {
   color: var(--text2);
 }
 
-/* Favorites Page */
-.history-item img,
-.history-placeholder {
-  width: 60px;
-  height: 80px;
-  object-fit: cover;
-  border-radius: 4px;
-  background: var(--bg3);
-}
-.history-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+/* Favorites Page —— 复用 .hi-cover 定尺寸容器，海报塌陷/风格不统一问题已与历史页对齐 */
 .history-info {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .history-title {
   font-size: 14px;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .history-ep {
   font-size: 12px;
   color: var(--text2);
   margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Settings Page */
@@ -2226,11 +2223,6 @@ body {
   }
   .error-box {
     padding: 60px 20px;
-  }
-  .history-item img,
-  .history-placeholder {
-    width: 50px;
-    height: 68px;
   }
   .hi-cover {
     width: 50px;
