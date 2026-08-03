@@ -19,12 +19,18 @@ import (
 
 // resolveDBPath returns the database file path.
 // If dbPath is explicitly provided (via --db) it is used as-is (absolute or
-// relative to the current working directory). Otherwise the database lives in a
-// data/ subdirectory next to the executable, so a deployment is self-contained
-// and the database travels with the binary.
+// relative to the current working directory), after cleaning to prevent path
+// traversal. Otherwise the database lives in a data/ subdirectory next to the
+// executable, so a deployment is self-contained and the database travels with
+// the binary.
 func resolveDBPath(dbPath string) string {
 	if dbPath != "" {
-		return dbPath
+		// Clean the path to prevent path traversal, then validate.
+		cleaned := filepath.Clean(dbPath)
+		if strings.Contains(cleaned, "..") {
+			log.Fatal("invalid database path (contains ..): " + dbPath)
+		}
+		return cleaned
 	}
 	if exe, err := os.Executable(); err == nil {
 		if dir := filepath.Dir(exe); dir != "" {
@@ -42,13 +48,36 @@ func resolveDBPath(dbPath string) string {
 
 // ---- proxy (SSRF-safe) ----
 
+// allowedMediaTypes 是媒体代理允许透传的 Content-Type 白名单。
+// 拒绝非媒体类型（如 text/html）防止颊存资源站返回风控页被当作媒体流发给浏览器。
+var allowedMediaTypes = map[string]bool{
+	"video/mp4":                     true,
+	"video/x-flv":                   true,
+	"video/webm":                    true,
+	"video/ogg":                     true,
+	"video/mp2t":                    true,
+	"application/x-mpegurl":         true,
+	"application/vnd.apple.mpegurl": true,
+	"application/dash+xml":          true,
+	"application/octet-stream":      true,
+	"audio/mpeg":                    true,
+	"audio/aac":                     true,
+	"audio/ogg":                     true,
+}
+
+func isSafeMediaContentType(ct string) bool {
+	// 去掉参数部分（如 "; charset=utf-8"）再匹配
+	ct = strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+	return allowedMediaTypes[ct]
+}
+
 func (s *Server) handleProxyPage(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	if !isURLSafeForFetch(rawURL) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: ssrfSafeTransport}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		http.Error(w, "bad request", 400)
@@ -63,7 +92,9 @@ func (s *Server) handleProxyPage(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = io.Copy(w, resp.Body)
+	// 限制页面代理响应体大小，防止上游返回超大内容耗尽内存
+	const maxProxyPageBytes int64 = 10 * 1024 * 1024 // 10 MiB
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxProxyPageBytes))
 }
 
 // doubanImageHosts 是豆瓣图床的所有镜像主机；同一张海报在各主机上的路径完全一致，
@@ -175,7 +206,7 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 	good := lastGoodImageHost
 	imageHostMu.Unlock()
 	attempts = prioritizeGoodHost(attempts, good)
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: ssrfSafeTransport}
 	var lastErr error
 	for i, u := range attempts {
 		if i > 0 {
@@ -233,7 +264,7 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	client := &http.Client{Timeout: 120 * time.Second}
+	client := &http.Client{Timeout: 120 * time.Second, Transport: ssrfSafeTransport}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		http.Error(w, "bad request", 400)
@@ -254,6 +285,12 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" {
+		// 白名单验证：拒绝非媒体类型（如风控页 text/html）防止 XSS 潜在风险
+		if !isSafeMediaContentType(ct) {
+			logWarn("[proxy-media] 上游返回不允许的 Content-Type，已拒绝: ct=%q url=%s", ct, rawURL)
+			http.Error(w, "unsupported media type", 415)
+			return
+		}
 		w.Header().Set("Content-Type", ct)
 	}
 	// Forward the upstream Content-Length when known so the client can report
@@ -288,6 +325,9 @@ type posterCacheEntry struct {
 
 const posterCacheTTL = 24 * time.Hour
 
+// maxPosterCacheEntries 限制内存中缓存的最大条目数，防止无界增长。
+const maxPosterCacheEntries = 500
+
 func getCachedPoster(title string) (string, bool) {
 	posterCacheMu.Lock()
 	defer posterCacheMu.Unlock()
@@ -304,6 +344,13 @@ func getCachedPoster(title string) (string, bool) {
 func setCachedPoster(title, poster string) {
 	posterCacheMu.Lock()
 	defer posterCacheMu.Unlock()
+	// 达到上限时逐出一条旧缓存（map 迭代顺序随机，效果等同 LRU 近似）
+	if _, exists := posterCache[title]; !exists && len(posterCache) >= maxPosterCacheEntries {
+		for k := range posterCache {
+			delete(posterCache, k)
+			break
+		}
+	}
 	posterCache[title] = posterCacheEntry{poster: poster, exp: time.Now().Add(posterCacheTTL)}
 }
 
@@ -434,19 +481,46 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // ---- CORS ----
 
+// isDevOrigin 返回 origin 是否是已知的本地开发源。
+// 生产常景（前后端同源部署）请求没有 Origin 头，不会进入此函数。
+// 开发模式（Vite dev server）需要允许跨源读写。
+func isDevOrigin(origin string) bool {
+	switch origin {
+	case "http://localhost:5173",
+		"http://localhost:3000",
+		"http://127.0.0.1:5173",
+		"http://127.0.0.1:3000":
+		return true
+	}
+	return false
+}
+
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" {
+		// 只对已知开发源开放 CORS，拒绝反射任意 Origin（否则与 Allow-Credentials 合用会允许任意站点携凭证认请求）。
+		if isDevOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Vary", "Origin")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityHeaders 添加必要的 HTTP 安全响应头。
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("X-XSS-Protection", "1; mode=block")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -590,8 +664,8 @@ func (s *Server) routes() *http.ServeMux {
 	reg("GET /api/proxy/media", s.handleProxyMedia)
 	// health
 	reg("GET /actuator/health", s.handleHealth)
-	// static SPA catch-all
-	mux.Handle("/", s.cors(http.HandlerFunc(s.handleStatic)))
+	// 静态 SPA catch-all：不再内嵌一层 cors，外层已经覆盖所有路由
+	mux.HandleFunc("/", s.handleStatic)
 	return mux
 }
 
@@ -768,7 +842,7 @@ func main() {
 	logPrint("DB:      %s", resolvedDB)
 	logPrint("============================================================")
 
-	mux := s.cors(s.authGate(s.routes()))
+	mux := securityHeaders(s.cors(s.authGate(s.routes())))
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}

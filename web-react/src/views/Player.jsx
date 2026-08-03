@@ -372,6 +372,7 @@ export default function Player() {
             className="player-iframe"
             allowFullScreen
             allow="autoplay; fullscreen; picture-in-picture"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             title="视频播放器"
           />
         ) : (

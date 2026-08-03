@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,6 +33,94 @@ func uaOrDefault(ua string) string {
 	return ua
 }
 
+// cgnatBlock 是 IANA 共享地址空间 (RFC 6598, 100.64.0.0/10)，用于运营商级 NAT，
+// 不属于 net.IP.IsPrivate() 覆盖范围，但同样不应被代理请求访问。
+var cgnatBlock = func() *net.IPNet {
+	_, n, _ := net.ParseCIDR("100.64.0.0/10")
+	return n
+}()
+
+// ssrfSafeDial 是自定义 Dialer，在建立 TCP 连接时再次验证解析到的 IP。
+// 这封闭了 isURLSafeForFetch 的 DNS 检查和实际连接之间的窗口，防止 DNS 重绑定攻击。
+func ssrfSafeDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("ssrf: 解析地址失败: %w", err)
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return nil, fmt.Errorf("ssrf: DNS 解析失败: %q", host)
+	}
+	for _, a := range ips {
+		ip := a.IP
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() ||
+			ip.IsLinkLocalUnicast() || ip.IsMulticast() || cgnatBlock.Contains(ip) {
+			return nil, fmt.Errorf("ssrf: 拦截私网/保留 IP %s (%q)", ip, host)
+		}
+	}
+	// 直接使用已解析的 IP 撨号建立连接，避免内部再次 DNS 询询
+	target := net.JoinHostPort(ips[0].IP.String(), port)
+	return (&net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext(ctx, network, target)
+}
+
+// ssrfSafeTransport 是所有导出 HTTP 请求共用的 Transport。
+// 通过 ssrfSafeDial 在连接层拦截私网 IP，并具备连接池功能减少 TCP/TLS 重建开销。
+var ssrfSafeTransport = &http.Transport{
+	DialContext:           ssrfSafeDial,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: 1 * time.Second,
+	MaxIdleConns:          200,
+	MaxIdleConnsPerHost:   20,
+	IdleConnTimeout:       90 * time.Second,
+}
+
+// sharedFetchClient 是 fetch 操作共用的 HTTP 客户端。使用 ssrfSafeTransport 提供
+// DNS 重绑定防护和连接复用。
+var sharedFetchClient = &http.Client{
+	Timeout:   fetchReadTimeout,
+	Transport: ssrfSafeTransport,
+}
+
+// safeHTTPClient 创建带 SSRF 安全 Transport 与指定超时的 HTTP 客户端。
+// 所有出站 HTTP 请求必须通过此函数或 sharedFetchClient 创建客户端，
+// 确保 DNS 重绑定防护在连接层生效。
+func safeHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: ssrfSafeTransport,
+	}
+}
+
+// safeHTTPClientWithRedirect 与 safeHTTPClient 相同，但限制最多跟随 5 次重定向。
+// safeHTTPClientNoRedirect 与 safeHTTPClient 相同，但不跟随重定向
+// （仅返回首个响应的状态码，用于连通性检查）。
+func safeHTTPClientNoRedirect(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: ssrfSafeTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// safeHTTPClientWithRedirect 与 safeHTTPClient 相同，但限制最多跟随 5 次重定向。
+func safeHTTPClientWithRedirect(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: ssrfSafeTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
+	}
+}
+
 func isURLSafeForFetch(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -48,21 +137,11 @@ func isURLSafeForFetch(rawURL string) bool {
 	if err != nil || len(ips) == 0 {
 		return false
 	}
+	// ssrfSafeDial 会在连接时再次验证 IP（防止 DNS 重绑定）；此处先快速失败，过滤明显非法请求
 	for _, ip := range ips {
-		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() ||
+			ip.IsLinkLocalUnicast() || ip.IsMulticast() || cgnatBlock.Contains(ip) {
 			return false
-		}
-	}
-	if strings.HasPrefix(host, "169.254.169.254") || strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
-		return false
-	}
-	if strings.HasPrefix(host, "172.") {
-		parts := strings.Split(host, ".")
-		if len(parts) >= 2 {
-			var second int
-			if _, err := fmt.Sscanf(parts[1], "%d", &second); err == nil && second >= 16 && second <= 31 {
-				return false
-			}
 		}
 	}
 	return true
@@ -82,7 +161,7 @@ func fetchPage(rawURL, ua, cs string, silent bool) (string, error) {
 		logInfo("fetch → %s", rawURL)
 	}
 	start := time.Now()
-	client := &http.Client{Timeout: fetchReadTimeout}
+	client := sharedFetchClient
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err
@@ -309,12 +388,9 @@ func (s *Server) getDetail(source *SiteSource, detailURL string) (map[string]any
 		vodID := strings.TrimPrefix(detailURL, "json_api://vod/")
 		return s.getDetailViaJsonApi(source, vodID)
 	}
+	// json_api 类型站源直接传入 detailURL（即 vod_id）即可
 	if source.SourceType == "json_api" {
-		vodID := detailURL
-		if regexp.MustCompile(`^\d+$`).MatchString(detailURL) {
-			vodID = detailURL
-		}
-		return s.getDetailViaJsonApi(source, vodID)
+		return s.getDetailViaJsonApi(source, detailURL)
 	}
 	return s.getDetailViaHtml(source, detailURL)
 }

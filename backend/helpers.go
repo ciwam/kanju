@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -24,6 +25,10 @@ type Server struct {
 	port     string
 }
 
+var defaultLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+	Level: slog.LevelInfo,
+}))
+
 // debugMode gates all verbose logging. When false (the default for release
 // builds), no application logs are emitted at all. It is enabled by passing the
 // --debug command-line flag (development mode).
@@ -37,34 +42,34 @@ func debugEnabled() bool { return debugMode }
 // banner, configuration summary, and so on. Verbose per-request logs stay in
 // logInfo/logWarn (gated by --debug) so release builds don't flood.
 func logPrint(format string, args ...any) {
-	log.Printf(format, args...)
+	defaultLogger.Info(fmt.Sprintf(format, args...))
 }
 
 func logInfo(format string, args ...any) {
 	if !debugMode {
 		return
 	}
-	log.Printf("[INFO] "+format, args...)
+	defaultLogger.Info(fmt.Sprintf(format, args...))
 }
 
 func logWarn(format string, args ...any) {
 	if !debugMode {
 		return
 	}
-	log.Printf("[WARN] "+format, args...)
+	defaultLogger.Warn(fmt.Sprintf(format, args...))
 }
 
 // logError always logs an error-level message. Operational errors must be
 // visible in release, not swallowed by the debug gate — only verbose
 // info/warn are gated behind --debug.
 func logError(format string, args ...any) {
-	log.Printf("[ERROR] "+format, args...)
+	defaultLogger.Error(fmt.Sprintf(format, args...))
 }
 
 // logErrorStack always logs an error together with the current goroutine stack
 // trace. Use for unexpected failures where the call path matters for diagnosis.
 func logErrorStack(format string, args ...any) {
-	log.Printf("[ERROR] "+format+"\n%s", append(args, string(debug.Stack()))...)
+	defaultLogger.Error(fmt.Sprintf(format, args...), "stack", string(debug.Stack()))
 }
 
 // newUUID returns an RFC4122 v4 UUID string without external deps.
@@ -261,7 +266,32 @@ type rateLimiter struct {
 }
 
 func newRateLimiter() *rateLimiter {
-	return &rateLimiter{attempts: map[string]int{}, windows: map[string]int64{}}
+	rl := &rateLimiter{attempts: map[string]int{}, windows: map[string]int64{}}
+	go rl.cleanupLoop()
+	return rl
+}
+
+// cleanupLoop 定期清理过期的频率限制记录，防止内存无界增长。
+func (r *rateLimiter) cleanupLoop() {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for range t.C {
+		r.cleanup()
+	}
+}
+
+// cleanup 移除超过最大窗口期的过期条目。
+func (r *rateLimiter) cleanup() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().Unix()
+	// 最大窗口为登录限流的 300 秒；超过 600 秒的条目可以安全删除。
+	for key, last := range r.windows {
+		if now-last > 600 {
+			delete(r.windows, key)
+			delete(r.attempts, key)
+		}
+	}
 }
 
 // limited reports whether the key has exceeded maxAttempts within windowSeconds.
@@ -278,8 +308,15 @@ func (r *rateLimiter) limited(key string, maxAttempts, windowSeconds int) bool {
 	return r.attempts[key] > maxAttempts
 }
 
-// bearerToken extracts the token from the Authorization header.
+// bearerToken 从 Authorization header 或 httpOnly Cookie 中提取认证 token。
+// 优先读取 Cookie（kanju_token），防范 XSS 窃取；同时支持 Authorization header
+// 以兼容旧客户端和 API 工具（curl/postman 等）。
 func bearerToken(r *http.Request) string {
+	// 优先从 httpOnly Cookie 读取（XSS 安全）
+	if c, err := r.Cookie("kanju_token"); err == nil && c.Value != "" {
+		return c.Value
+	}
+	// 兼容旧版 Authorization: Bearer <token>
 	t := r.Header.Get("Authorization")
 	if strings.HasPrefix(t, "Bearer ") {
 		return t[len("Bearer "):]

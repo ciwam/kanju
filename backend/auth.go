@@ -7,9 +7,48 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/crypto/bcrypt"
 )
+
+// setAuthCookie 将认证 token 写入 httpOnly Cookie，防范 XSS 窃取。
+// Secure 标志仅在非本地环回地址时设置（开发环境 localhost 不支持 HTTPS）。
+func setAuthCookie(w http.ResponseWriter, token string, r *http.Request) {
+	secure := !isLocalhost(r)
+	maxAge := int(TokenExpiry.Seconds())
+	http.SetCookie(w, &http.Cookie{
+		Name:     "kanju_token",
+		Value:    token,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// clearAuthCookie 清除认证 Cookie（登出时调用）。
+func clearAuthCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "kanju_token",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	})
+}
+
+// isLocalhost 判断请求是否来自本地环回地址。
+func isLocalhost(r *http.Request) bool {
+	host := r.Host
+	if idx := strings.LastIndex(host, ":"); idx != -1 {
+		host = host[:idx]
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0"
+}
 
 // authBypass 为「调试模式」开关（由 --no-auth 启动参数控制，默认关闭）。
 // 开启时所有 API 接口跳过鉴权校验，无需登录即可直接访问，仅用于本地接口调试。
@@ -17,11 +56,41 @@ var authBypass = false
 
 var usernameRE = regexp.MustCompile(`^[a-zA-Z0-9_\x{4e00}-\x{9fff}]+$`)
 
-func hashPassword(password, salt string) string {
+// hashPassword 使用 bcrypt 生成密码哈希（salt 由 bcrypt 内部嵌入）。
+func hashPassword(password string) string {
+	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		logError("hashPassword bcrypt 失败: %v", err)
+		return ""
+	}
+	return string(b)
+}
+
+// hashPasswordLegacy 计算旧版 SHA-256+salt 哈希，仅用于迁移存量账号。
+func hashPasswordLegacy(password, salt string) string {
 	h := sha256.New()
 	h.Write([]byte(salt))
 	h.Write([]byte(password))
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
+// verifyAndMigratePassword 验证密码是否正确，支持 bcrypt（当前）和 SHA-256+salt（旧版）
+// 两种算法。对旧版账号在首次成功登录时自动静默迁移至 bcrypt，无需用户感知。
+func (s *Server) verifyAndMigratePassword(u *User, password string) bool {
+	// 当前路径：bcrypt 哈希（以 "$2" 开头）
+	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err == nil {
+		return true
+	}
+	// 旧版路径：SHA-256+salt（首次登录时静默迁移至 bcrypt）
+	if u.Salt != "" && hashPasswordLegacy(password, u.Salt) == u.PasswordHash {
+		if newHash := hashPassword(password); newHash != "" {
+			_, _ = s.db.Exec(
+				"UPDATE app_user SET password_hash = ?, salt = '' WHERE id = ?",
+				newHash, u.ID)
+		}
+		return true
+	}
+	return false
 }
 
 func scanUser(rows *sql.Rows) (*User, error) {
@@ -47,21 +116,21 @@ func (s *Server) registerUser(username, password string) (*User, error) {
 	if pwLen < 4 {
 		return nil, fmt.Errorf("密码至少4个字符")
 	}
-	if pwLen > 20 {
-		return nil, fmt.Errorf("密码最多20个字符")
+	// 上限提高至 64 字符（bcrypt 内部限制 72 字节，64 字符覆盖多字节编码的安全范围）
+	if pwLen > 64 {
+		return nil, fmt.Errorf("密码最多64个字符")
 	}
 	var cnt int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM app_user WHERE username = ?", username).Scan(&cnt)
 	if cnt > 0 {
 		return nil, fmt.Errorf("用户名已存在")
 	}
-	salt := generateSalt()
-	hash := hashPassword(password, salt)
+	hash := hashPassword(password) // bcrypt 自带 salt，不再需要外部 salt
 	token := newUUID()
 	res, err := s.db.Exec(
 		`INSERT INTO app_user (username, password_hash, salt, role, token, token_expires_at, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		username, hash, salt, "user", token, time.Now().Add(TokenExpiry).Format(time.RFC3339), time.Now().Format(time.RFC3339))
+		username, hash, "", "user", token, time.Now().Add(TokenExpiry).Format(time.RFC3339), time.Now().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +164,7 @@ func (s *Server) loginUser(username, password string) (*User, error) {
 	if u == nil {
 		return nil, fmt.Errorf("用户名或密码错误")
 	}
-	if hashPassword(password, u.Salt) != u.PasswordHash {
+	if !s.verifyAndMigratePassword(u, password) {
 		return nil, fmt.Errorf("用户名或密码错误")
 	}
 	newToken := newUUID()
@@ -234,6 +303,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
+	setAuthCookie(w, u.Token.String, r)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
 		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
 	}})
@@ -255,6 +325,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
+	setAuthCookie(w, u.Token.String, r)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
 		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
 	}})
@@ -262,6 +333,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	_ = s.logoutUser(bearerToken(r))
+	clearAuthCookie(w)
 	writeJSON(w, 200, map[string]any{"isSuccess": true})
 }
 

@@ -20,6 +20,21 @@ function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    // 处理版本升级：首次创建或版本变更时执行 Schema 迁移
+    req.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      const oldVersion = event.oldVersion;
+      if (oldVersion < 1) {
+        // 初次创建包含全部对象存储
+        if (!db.objectStoreNames.contains(STORE_DOWNLOADS)) {
+          db.createObjectStore(STORE_DOWNLOADS, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(STORE_SEGMENTS)) {
+          db.createObjectStore(STORE_SEGMENTS);
+        }
+      }
+      // 未来升级到 DB_VERSION > 1 时，在此处追加 if (oldVersion < N) { ... } 块
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -163,9 +178,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX)) {
-    const id = decodeURIComponent(url.pathname.slice(PREFIX.length));
+    const rawId = decodeURIComponent(url.pathname.slice(PREFIX.length));
+    // 校验下载 ID 格式：仅允许字母、数字、-、_、:、.、空格和中文字符。
+    // 拒绝空 ID 或含路径穿越字符的请求，防止 IndexedDB key 注入。
+    if (!rawId || !/^[\w\-:. \u4e00-\u9fff]+$/.test(rawId)) {
+      event.respondWith(new Response("invalid id", { status: 400 }));
+      return;
+    }
     event.respondWith(
-      serveLocal(req, id).catch((e) => new Response("sw error: " + e, { status: 500 }))
+      serveLocal(req, rawId).catch(() => new Response("internal error", { status: 500 }))
     );
   }
   // 其余请求：默认网络行为，本 SW 不拦截、不缓存。

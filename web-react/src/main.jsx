@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./style.css";
+import { logWarn } from "./utils/logger";
 
 // 注册渐进式本地播放 Service Worker（边下边播所需的 HTTP Range 代理）。
 // 仅在安全上下文（https 或 localhost）中生效；非安全上下文（如 http 局域网 IP）
@@ -10,7 +11,7 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/kanju-sw.js")
-      .catch((e) => console.warn("[SW] 注册失败，边下边播将降级为下完再播:", e));
+      .catch((e) => logWarn("[SW] 注册失败，边下边播将降级为下完再播:", e));
   });
 }
 

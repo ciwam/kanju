@@ -39,7 +39,7 @@ export default function Login() {
     try {
       const res = isRegister ? await register(username, password) : await login(username, password);
       if (res.isSuccess) {
-        navigate(-1);
+        navigate("/", { replace: true });
       } else {
         setError(res.errorMsg || "操作失败");
       }

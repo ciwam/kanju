@@ -1,3 +1,5 @@
+import { logInfo, logWarn, logError } from "./utils/logger";
+
 export function createHlsConfig() {
   // 依据真实网络带宽给一个合理的 ABR 初始估计（仅作为起点，不硬性封顶码率，
   // 交由 hls.js 基于实测吞吐自适应，避免 navigator.connection 粗粒度误判）。
@@ -7,7 +9,7 @@ export function createHlsConfig() {
     if (conn) {
       const downlink = conn.downlink || 0;
       if (downlink > 0) initialEstimate = Math.max(500000, Math.min(downlink * 1000000, 8000000));
-      console.log("[HLS] Network:", conn.effectiveType || "?", "downlink:", downlink + "Mbps", "initialEstimate:", initialEstimate);
+      logInfo("[HLS] Network:", conn.effectiveType || "?", "downlink:", downlink + "Mbps", "initialEstimate:", initialEstimate);
     }
   } catch {}
 
@@ -84,7 +86,7 @@ export function setupHlsErrorRecovery(hls, player) {
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
       networkErrorRetryCount++;
       if (networkErrorRetryCount <= MAX_NETWORK_RETRIES) {
-        console.warn(
+        logWarn(
           `[HLS] Network error (${networkErrorRetryCount}/${MAX_NETWORK_RETRIES}), retrying...`
         );
         setTimeout(
@@ -94,7 +96,7 @@ export function setupHlsErrorRecovery(hls, player) {
           Math.min(1000 * networkErrorRetryCount, 8000)
         );
       } else {
-        console.error("[HLS] Max network retries reached, switching to iframe fallback");
+        logError("[HLS] Max network retries reached, switching to iframe fallback");
         if (player?.video?.src) {
           hls.destroy();
         }
@@ -102,13 +104,13 @@ export function setupHlsErrorRecovery(hls, player) {
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       mediaErrorRetryCount++;
       if (mediaErrorRetryCount <= MAX_MEDIA_RETRIES) {
-        console.warn(
+        logWarn(
           `[HLS] Media error (${mediaErrorRetryCount}/${MAX_MEDIA_RETRIES}), recovering...`
         );
         try {
           hls.recoverMediaError();
         } catch (e) {
-          console.warn("[HLS] recoverMediaError failed, trying swap codec");
+          logWarn("[HLS] recoverMediaError failed, trying swap codec");
           try {
             hls.swapAudioCodec();
             hls.recoverMediaError();
@@ -117,11 +119,11 @@ export function setupHlsErrorRecovery(hls, player) {
           }
         }
       } else {
-        console.error("[HLS] Max media retries reached");
+        logError("[HLS] Max media retries reached");
         hls.destroy();
       }
     } else {
-      console.error("[HLS] Unrecoverable error:", data);
+      logError("[HLS] Unrecoverable error:", data);
       hls.destroy();
     }
   });
@@ -150,7 +152,7 @@ export function setupStallRecovery(video, hls) {
     if (video.currentTime === lastStallTime && video.readyState < 4) {
       if (now - lastStallTime > 3000) {
         stallCount++;
-        console.warn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`);
+        logWarn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`);
         if (stallCount <= 3) {
           try {
             video.currentTime += 0.1;

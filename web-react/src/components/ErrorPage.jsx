@@ -13,7 +13,7 @@ export default function ErrorPage({ onRetry }) {
           <div className="error-info-item">
             <span className="error-label">后端地址:</span>
             <span className="error-value">
-              {"http://localhost:28088"}
+              {typeof window !== "undefined" ? window.location.origin : "服务地址"}
             </span>
           </div>
           <div className="error-info-item">

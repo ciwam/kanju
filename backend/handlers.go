@@ -79,6 +79,12 @@ const searchConcurrency = 10
 // box the moment it arrives, so fast sources (good network) show up first and
 // the slow outlier no longer blocks the whole page.
 func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
+	// 搜索流接口做频率限制，防止单 IP 过多并发搜索请求（15 次/分钟）。
+	ip := clientIP(r)
+	if s.rl.limited("search_stream:"+ip, 15, 60) {
+		writeJSON(w, 200, fail("搜索请求过于频繁，请稍后再试"))
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeJSON(w, 200, fail("streaming unsupported"))
@@ -390,6 +396,11 @@ func (s *Server) handleSaveSource(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
 	}
+	baseURL := getStr(m, "baseUrl")
+	if baseURL == "" || !isURLSafeForFetch(baseURL) {
+		writeJSON(w, 200, fail("站源 URL 不合法"))
+		return
+	}
 	if err := s.saveSiteSource(m); err != nil {
 		writeJSON(w, 200, fail("保存站源失败: "+err.Error()))
 		return
@@ -435,6 +446,11 @@ func (s *Server) handleBatchSaveSources(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	for _, item := range arr {
+		baseURL := getStr(item, "baseUrl")
+		if baseURL == "" || !isURLSafeForFetch(baseURL) {
+			logWarn("batch save source skipped: invalid baseUrl %q", baseURL)
+			continue
+		}
 		if err := s.saveSiteSource(item); err != nil {
 			logWarn("batch save source failed: %v", err)
 		}

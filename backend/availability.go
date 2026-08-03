@@ -50,15 +50,7 @@ func (s *Server) probeMedia(rawURL, mediaType string) mediaProbeResult {
 	if !isURLSafeForFetch(rawURL) {
 		return finish(mediaProbeResult{Info: "blocked by security policy"})
 	}
-	client := &http.Client{
-		Timeout: probeMediaTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("too many redirects")
-			}
-			return nil
-		},
-	}
+	client := safeHTTPClientWithRedirect(probeMediaTimeout)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return finish(mediaProbeResult{Info: "bad url"})
@@ -128,7 +120,7 @@ func (s *Server) probeSegment(rawURL string) bool {
 		logInfo("avail: segment blocked by policy url=%s dur=%s", rawURL, time.Since(start))
 		return false
 	}
-	client := &http.Client{Timeout: probeMediaTimeout}
+	client := safeHTTPClient(probeMediaTimeout)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		logInfo("avail: segment bad url url=%s err=%v dur=%s", rawURL, err, time.Since(start))
@@ -247,15 +239,7 @@ func (s *Server) fetchPlaylistText(rawURL string) (string, bool) {
 	if !isURLSafeForFetch(rawURL) {
 		return "", false
 	}
-	client := &http.Client{
-		Timeout: probeMediaTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("too many redirects")
-			}
-			return nil
-		},
-	}
+	client := safeHTTPClientWithRedirect(probeMediaTimeout)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", false
@@ -442,6 +426,23 @@ var (
 	availCacheMu sync.Mutex
 	availCache   = map[string]availCacheEntry{}
 )
+
+func init() {
+	go func() {
+		t := time.NewTicker(30 * time.Minute)
+		defer t.Stop()
+		for range t.C {
+			availCacheMu.Lock()
+			now := time.Now()
+			for k, e := range availCache {
+				if now.After(e.expires) {
+					delete(availCache, k)
+				}
+			}
+			availCacheMu.Unlock()
+		}
+	}()
+}
 
 // cachedAvailability returns the (cached) availability verdict for a source,
 // probing on a cache miss. Caching by source name means repeated searches

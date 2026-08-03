@@ -252,6 +252,11 @@ func (s *Server) migrate() error {
 		_, _ = s.db.Exec(st)
 	}
 	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_user_token ON app_user(token)")
+	// 历史记录按用户查询是频繁操作，添加索引避免全表扫描
+	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_history_user_id ON history(user_id)")
+	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_history_created_at ON history(created_at DESC)")
+	// 收藏按用户查询；UNIQUE(user_id, detail_url) 已建索引，单独 user_id 索引加速列表查询
+	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_favorite_user_id ON favorite(user_id)")
 
 	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com")
 	// 方案 C（2026-08-01）：移除「量子M3U8资源」「豆瓣M3U8资源」两个冗余 from 过滤行。
@@ -327,13 +332,13 @@ func (s *Server) seedAdminUser() {
 	if cnt > 0 {
 		return
 	}
-	salt := generateSalt()
-	hash := hashPassword("admin", salt)
+	// bcrypt 自带 salt，旧版 generateSalt() 不再需要
+	hash := hashPassword("admin")
 	token := newUUID()
 	if _, err := s.db.Exec(
 		`INSERT INTO app_user (username, password_hash, salt, role, token, token_expires_at, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"admin", hash, salt, "admin", token, time.Now().Add(TokenExpiry).Format(time.RFC3339), time.Now().Format(time.RFC3339)); err != nil {
+		"admin", hash, "", "admin", token, time.Now().Add(TokenExpiry).Format(time.RFC3339), time.Now().Format(time.RFC3339)); err != nil {
 		logWarn("seed admin: %v", err)
 		return
 	}

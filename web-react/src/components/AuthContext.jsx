@@ -10,32 +10,26 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     // 401（未登录/登录过期）：清除本地登录态，AuthGate 会自动跳转到登录页
     setOnUnauthorizedCallback(() => {
-      localStorage.removeItem("token");
       setUser(null);
     });
     return () => setOnUnauthorizedCallback(null);
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (token) {
-      api
-        .getMe(token)
-        .then((res) => {
-          if (res.isSuccess) setUser(res.data);
-          else localStorage.removeItem("token");
-        })
-        .catch(() => localStorage.removeItem("token"))
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    // Token 由后端通过 httpOnly Cookie 管理，前端不再直接存取。
+    // 仅通过 /api/auth/me 验证当前会话是否有效。
+    api
+      .getMe()
+      .then((res) => {
+        if (res.isSuccess) setUser(res.data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
 
   async function login(username, password) {
     const res = await api.login(username, password);
     if (res.isSuccess) {
-      localStorage.setItem("token", res.data.token);
       setUser(res.data);
     }
     return res;
@@ -44,20 +38,15 @@ export function AuthProvider({ children }) {
   async function register(username, password) {
     const res = await api.register(username, password);
     if (res.isSuccess) {
-      localStorage.setItem("token", res.data.token);
       setUser(res.data);
     }
     return res;
   }
 
   async function logout() {
-    const token = localStorage.getItem("token");
-    if (token) {
-      try {
-        await api.logout(token);
-      } catch {}
-    }
-    localStorage.removeItem("token");
+    try {
+      await api.logout();
+    } catch {}
     setUser(null);
   }
 

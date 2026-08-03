@@ -37,9 +37,7 @@ func clientIP(r *http.Request) string {
 }
 
 func isUrlReachable(rawURL string) bool {
-	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
+	client := safeHTTPClientNoRedirect(8 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return false
@@ -54,7 +52,7 @@ func isUrlReachable(rawURL string) bool {
 }
 
 func fetchURLContent(rawURL string) (string, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := safeHTTPClient(10 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err
@@ -291,7 +289,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
 		return
@@ -337,7 +335,7 @@ func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		writeJSON(w, 200, fail("搜索失败，请稍后重试"))
 		return
@@ -390,7 +388,7 @@ func doubanCoverViaSuggest(id, title string) string {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := safeHTTPClient(8 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return ""
@@ -454,7 +452,7 @@ func (s *Server) handleDoubanSubject(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequest(http.MethodGet, apiURL, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		writeJSON(w, 200, fail("获取影片详情失败"))
 		return
@@ -531,7 +529,7 @@ func fetchDoc(rawURL string) (*goquery.Document, error) {
 	if !isURLSafeForFetch(rawURL) {
 		return nil, fmt.Errorf("blocked")
 	}
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := safeHTTPClient(8 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err

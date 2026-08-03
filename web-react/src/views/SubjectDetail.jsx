@@ -16,6 +16,20 @@ import {
   optimizeVideoElement,
 } from "../hlsConfig";
 
+/**
+ * 解码 HTML 实体（如 &amp; &nbsp; &mdash;）为对应字符。
+ * 使用 DOMParser 而非正则表达式，避免删除实体而非解码导致内容缺失。
+ */
+function decodeHtmlEntities(str) {
+  if (!str) return "";
+  try {
+    const doc = new DOMParser().parseFromString(str, "text/html");
+    return doc.documentElement.textContent || "";
+  } catch {
+    return str;
+  }
+}
+
 // 按线路名(渠道名)合并频道：同名渠道合并其选集(按 URL 去重)。
 // 用于消除一次搜索返回多个模糊匹配时，同名线路被重复堆叠进同一站源盒子的问题。
 function mergeEpisodesByUrl(episodes) {
@@ -87,6 +101,7 @@ export default function SubjectDetail() {
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
+  const firstEpisodeRef = useRef(null); // 锁定首次有效的首集，防止 SSE 流到达时持续漂移
   const detailDpRef = useRef(null);
   const stallCleanupRef = useRef(null);
   const enhanceCleanupRef = useRef(null);
@@ -106,7 +121,7 @@ export default function SubjectDetail() {
   useEffect(() => { defaultModeRef.current = defaultMode; }, [defaultMode]);
   // [调试] 跟踪 playMode 状态变化，确认最终落在 online 还是 progressive
   useEffect(() => {
-    console.log("[PlayMode] playMode 状态变为", playMode, "（showPlayer=", showPlayer, "isIframe=", isIframe, "）");
+    logInfo("[PlayMode] playMode 状态变为", playMode, "（showPlayer=", showPlayer, "isIframe=", isIframe, "）");
   }, [playMode]);
   const currentLocRef = useRef(null); // { ep, sourceName, channelName, did }
   const currentStartPosRef = useRef(0); // 切换模式时续播位置
@@ -136,8 +151,9 @@ export default function SubjectDetail() {
     }
   }
 
-  const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
-  const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
+  const firstEpisode = firstEpisodeRef.current;
+  // displayIntro: 使用 DOMParser 解码 HTML 实体（而非删除），避免破折号等内容丢失
+  const displayIntro = decodeHtmlEntities(data?.intro || detailData?.intro || "").trim();
   const displayTitle = (data?.title || "")
     .replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "")
     .trim();
@@ -172,28 +188,28 @@ export default function SubjectDetail() {
   // 拉取后台配置的默认播放方式（online / progressive）。
   useEffect(() => {
     let cancelled = false;
-    console.log("[PlayMode] 开始拉取默认播放方式 GET /api/settings/defaultPlayMode");
+    logInfo("[PlayMode] 开始拉取默认播放方式 GET /api/settings/defaultPlayMode");
     api
       .getDefaultPlayMode()
       .then((res) => {
-        console.log("[PlayMode] GET 响应:", JSON.stringify(res));
+        logInfo("[PlayMode] GET 响应:", JSON.stringify(res));
         if (cancelled) return;
         if (res.isSuccess && (res.data.mode === "progressive" || res.data.mode === "online")) {
           defaultModeRef.current = res.data.mode; // 同步写 ref，确保 playEpisode 立即可用最新值
           setDefaultMode(res.data.mode);
-          console.log("[PlayMode] 已写入 defaultModeRef.current=", res.data.mode);
+          logInfo("[PlayMode] 已写入 defaultModeRef.current=", res.data.mode);
         } else {
-          console.warn("[PlayMode] GET 未返回有效 mode（isSuccess/非法值），ref 保持原值=", defaultModeRef.current);
+          logWarn("[PlayMode] GET 未返回有效 mode（isSuccess/非法值），ref 保持原值=", defaultModeRef.current);
         }
       })
       .catch((e) => {
-        console.error("[PlayMode] GET 异常:", e && e.message, e);
+        logError("[PlayMode] GET 异常:", e && e.message, e);
       })
       .finally(() => {
         if (cancelled) return;
         defaultModeLoadedRef.current = true;
         setDefaultModeLoaded(true);
-        console.log("[PlayMode] defaultModeLoadedRef=true（无论成功失败都已置位）");
+        logInfo("[PlayMode] defaultModeLoadedRef=true（无论成功失败都已置位）");
       });
     return () => {
       cancelled = true;
@@ -230,6 +246,10 @@ export default function SubjectDetail() {
         allChannels.map((c) => `${c.name || "?"}:${(c.episodes || []).length}`).join(", ")
       );
     }
+    // 首集锁定：仅当 firstEpisodeRef 尚未设置时更新，防止 SSE 到达时持续漂移
+    if (!firstEpisodeRef.current && allChannels[0]?.episodes?.[0]) {
+      firstEpisodeRef.current = allChannels[0].episodes[0];
+    }
     setDetailData({ isSuccess: allChannels.length > 0, channels: allChannels, cover, intro });
   }, [sourceEntries]);
 
@@ -264,12 +284,12 @@ export default function SubjectDetail() {
 
   async function loadSubject() {
     setLoading(true);
-    console.log("[Detail] loadSubject id=", id, "cover=", cover);
+    logInfo("[Detail] loadSubject id=", id, "cover=", cover);
     try {
       const res = await api.getDoubanSubject(id, cover);
-      console.log("[Detail] getDoubanSubject response:", res);
+      logInfo("[Detail] getDoubanSubject response:", res);
       if (res.isSuccess && res.data) {
-        console.log("[Detail] subject title=", res.data.title, "url=", res.data.url);
+        logInfo("[Detail] subject title=", res.data.title, "url=", res.data.url);
         setData(res.data);
         if (res.data.cover && !cover) {
           setCoverSrc(coverURL(res.data.cover));
@@ -278,13 +298,13 @@ export default function SubjectDetail() {
         checkFavorite(res.data.url);
         searchSources(res.data.title);
       } else {
-        console.warn("[Detail] getDoubanSubject failed:", res.errorMsg);
+        logWarn("[Detail] getDoubanSubject failed:", res.errorMsg);
         setError(res.errorMsg || "获取详情失败");
         setLoading(false);
         return;
       }
     } catch (e) {
-      console.error("[Detail] getDoubanSubject error:", e);
+      logError("[Detail] getDoubanSubject error:", e);
       setError("网络错误");
       setLoading(false);
       return;
@@ -292,17 +312,17 @@ export default function SubjectDetail() {
   }
 
   async function checkFavorite(detailUrl) {
-    console.log("[Detail] checkFavorite detailUrl=", detailUrl);
+    logInfo("[Detail] checkFavorite detailUrl=", detailUrl);
     try {
       const favRes = await api.getFavorites();
-      console.log("[Detail] getFavorites response:", favRes);
+      logInfo("[Detail] getFavorites response:", favRes);
       if (favRes.isSuccess && favRes.data) {
         const matched = favRes.data.some((f) => f.detailUrl === detailUrl);
-        console.log("[Detail] isFavorited=", matched);
+        logInfo("[Detail] isFavorited=", matched);
         setIsFavorited(matched);
       }
     } catch (e) {
-      console.error("[Detail] checkFavorite error:", e);
+      logError("[Detail] checkFavorite error:", e);
     }
   }
 
@@ -549,18 +569,18 @@ export default function SubjectDetail() {
       channelName: channelName || "",
       did: dlId(sourceName || "", channelName || "", ep.title || ""),
     };
-    console.log("[PlayMode] loadPlayer: setPlayMode(online)（切换选集回到在线）");
+    logInfo("[PlayMode] loadPlayer: setPlayMode(online)（切换选集回到在线）");
     setPlayMode("online"); // 切换选集时回到默认在线模式
-    console.log("[Player] ========== loadPlayer START ==========");
-    console.log("[Player] episode title=", ep.title);
-    console.log("[Player] episode url=", ep.url);
+    logInfo("[Player] ========== loadPlayer START ==========");
+    logInfo("[Player] episode title=", ep.title);
+    logInfo("[Player] episode url=", ep.url);
     setActiveEp(ep);
     setPlayerLoading(true);
     setPlayerUrl("");
     try {
-      console.log("[Player] calling api.getPlayUrl...");
+      logInfo("[Player] calling api.getPlayUrl...");
       const res = await api.getPlayUrl(ep.url);
-      console.log(
+      logInfo(
         "[Player] getPlayUrl response: isSuccess=",
         res.isSuccess,
         "url=",
@@ -571,9 +591,9 @@ export default function SubjectDetail() {
       if (res.isSuccess) {
         setPlayerUrl(res.url);
         setIsIframe(res.type === "iframe");
-        console.log("[Player] isIframe=", res.type === "iframe");
+        logInfo("[Player] isIframe=", res.type === "iframe");
         if (res.type !== "iframe") {
-          console.log(
+          logInfo(
             "[Player] non-iframe, setting pendingPlayerInit with url=",
             res.url,
             "type=",
@@ -583,24 +603,24 @@ export default function SubjectDetail() {
           setPendingPlayerInit({ url: res.url, type: res.type });
           return;
         } else {
-          console.log("[Player] iframe type, playerUrl=", res.url);
-          console.log(
+          logInfo("[Player] iframe type, playerUrl=", res.url);
+          logInfo(
             "[Player] iframe proxy URL=",
             `/api/proxy/page?url=${encodeURIComponent(res.url)}`
           );
         }
       } else {
-        console.warn("[Detail] getPlayUrl failed, fallback to ep.url as iframe");
+        logWarn("[Detail] getPlayUrl failed, fallback to ep.url as iframe");
         setPlayerUrl(ep.url);
         setIsIframe(true);
       }
     } catch (e) {
-      console.error("[Player] loadPlayer error:", e.message, e);
+      logError("[Player] loadPlayer error:", e.message, e);
       setPlayerUrl(ep.url);
       setIsIframe(true);
     }
     setPlayerLoading(false);
-    console.log("[Player] ========== loadPlayer END ==========");
+    logInfo("[Player] ========== loadPlayer END ==========");
 
     api
       .saveHistory({
@@ -613,8 +633,8 @@ export default function SubjectDetail() {
         position: 0,
         duration: 0,
       })
-      .then(() => console.log("[Player] saveHistory success"))
-      .catch((e) => console.error("[Player] saveHistory error:", e));
+      .then(() => logInfo("[Player] saveHistory success"))
+      .catch((e) => logError("[Player] saveHistory error:", e));
   }
 
   // ---- 边下边播：模式切换与下载联动 ----
@@ -636,10 +656,10 @@ export default function SubjectDetail() {
   }
 
   async function switchToProgressive() {
-    console.log("[PlayMode] switchToProgressive 入口, loc=", currentLocRef.current?.did);
+    logInfo("[PlayMode] switchToProgressive 入口, loc=", currentLocRef.current?.did);
     const loc = currentLocRef.current;
     if (!loc) {
-      console.warn("[PlayMode] switchToProgressive: loc 为空，直接 return（未设置 playMode）");
+      logWarn("[PlayMode] switchToProgressive: loc 为空，直接 return（未设置 playMode）");
       return;
     }
     const did = loc.did;
@@ -648,13 +668,13 @@ export default function SubjectDetail() {
     // “默认还是在线”的错觉，也防止用户误以为没生效而重复手动点击。
     currentStartPosRef.current = detailDpRef.current?.video?.currentTime || 0;
     destroyInlinePlayer();
-    console.log("[PlayMode] switchToProgressive: 立即 setPlayMode(progressive)");
+    logInfo("[PlayMode] switchToProgressive: 立即 setPlayMode(progressive)");
     setPlayMode("progressive");
     // 后台启动 / 续传下载，不阻塞 UI 切换
     try {
       const existing = await getDownload(did);
       const s = existing?.status;
-      console.log("[PlayMode] switchToProgressive: getDownload status=", s);
+      logInfo("[PlayMode] switchToProgressive: getDownload status=", s);
       if (!existing || s === "queued" || s === "error") {
         await downloadEpisode({
           id: did,
@@ -674,7 +694,7 @@ export default function SubjectDetail() {
   }
 
   function switchToOnline() {
-    console.log("[PlayMode] switchToOnline: 即将 setPlayMode(online)");
+    logInfo("[PlayMode] switchToOnline: 即将 setPlayMode(online)");
     setPlayMode("online");
     const loc = currentLocRef.current;
     if (loc) loadPlayer(loc.ep, loc.sourceName, loc.channelName);
@@ -683,15 +703,15 @@ export default function SubjectDetail() {
   // 等待默认播放方式取回（若已取回立即 resolve），避免 playEpisode 误用初始值 "online"。
   function whenDefaultModeReady() {
     if (defaultModeLoadedRef.current) {
-      console.log("[PlayMode] whenDefaultModeReady: 已就绪，立即 resolve（defaultModeRef=", defaultModeRef.current, "）");
+      logInfo("[PlayMode] whenDefaultModeReady: 已就绪，立即 resolve（defaultModeRef=", defaultModeRef.current, "）");
       return Promise.resolve();
     }
-    console.log("[PlayMode] whenDefaultModeReady: 未就绪，开始轮询（当前 defaultModeRef=", defaultModeRef.current, "）");
+    logInfo("[PlayMode] whenDefaultModeReady: 未就绪，开始轮询（当前 defaultModeRef=", defaultModeRef.current, "）");
     return new Promise((resolve) => {
       const iv = setInterval(() => {
         if (defaultModeLoadedRef.current) {
           clearInterval(iv);
-          console.log("[PlayMode] whenDefaultModeReady: 轮询到就绪，resolve（defaultModeRef=", defaultModeRef.current, "）");
+          logInfo("[PlayMode] whenDefaultModeReady: 轮询到就绪，resolve（defaultModeRef=", defaultModeRef.current, "）");
           resolve();
         }
       }, 20);
@@ -700,9 +720,9 @@ export default function SubjectDetail() {
 
   // 选集入口：按后台配置的默认播放方式起播（online 直连 / progressive 边下边播）。
   async function playEpisode(ep, sourceName, channelName) {
-    console.log("[PlayMode] playEpisode 入口: ep=", ep?.title, "loadedRef=", defaultModeLoadedRef.current, "defaultModeRef=", defaultModeRef.current);
+    logInfo("[PlayMode] playEpisode 入口: ep=", ep?.title, "loadedRef=", defaultModeLoadedRef.current, "defaultModeRef=", defaultModeRef.current);
     await whenDefaultModeReady(); // 确保已读取用户设置，彻底消除竞态
-    console.log("[PlayMode] playEpisode 取回后: defaultModeRef=", defaultModeRef.current, "=> 走", defaultModeRef.current === "progressive" ? "progressive" : "online", "分支");
+    logInfo("[PlayMode] playEpisode 取回后: defaultModeRef=", defaultModeRef.current, "=> 走", defaultModeRef.current === "progressive" ? "progressive" : "online", "分支");
     const did = dlId(sourceName || "", channelName || "", ep.title || "");
     currentLocRef.current = {
       ep,
@@ -758,31 +778,31 @@ export default function SubjectDetail() {
   }
 
   function initDetailPlayer(url, type) {
-    console.log("[Player] ========== initDetailPlayer START ==========");
-    console.log("[Player] url=", url, "type=", type);
+    logInfo("[Player] ========== initDetailPlayer START ==========");
+    logInfo("[Player] url=", url, "type=", type);
     const container = containerRef.current;
-    console.log("[Player] container=", container);
+    logInfo("[Player] container=", container);
     if (!container) {
-      console.error("[Player] containerRef.current is NULL, aborting");
+      logError("[Player] containerRef.current is NULL, aborting");
       return;
     }
     if (detailDpRef.current) {
-      console.log("[Player] destroying previous DPlayer instance");
+      logInfo("[Player] destroying previous DPlayer instance");
       detailDpRef.current.destroy();
       detailDpRef.current = null;
     }
     if (fsCleanupRef.current) {
-      console.log("[Player] cleaning up previous fullscreen events");
+      logInfo("[Player] cleaning up previous fullscreen events");
       fsCleanupRef.current();
       fsCleanupRef.current = null;
     }
     if (stallCleanupRef.current) {
-      console.log("[Player] cleaning up previous stall recovery");
+      logInfo("[Player] cleaning up previous stall recovery");
       stallCleanupRef.current();
       stallCleanupRef.current = null;
     }
     if (enhanceCleanupRef.current) {
-      console.log("[Player] cleaning up previous playback enhancements");
+      logInfo("[Player] cleaning up previous playback enhancements");
       enhanceCleanupRef.current();
       enhanceCleanupRef.current = null;
       setPlayState(null);
@@ -793,18 +813,18 @@ export default function SubjectDetail() {
       clearInterval(progressTimerRef.current);
       progressTimerRef.current = null;
     }
-    console.log("[Player] container cleared, importing DPlayer...");
+    logInfo("[Player] container cleared, importing DPlayer...");
 
     import("dplayer")
       .then(({ default: DPlayer }) => {
-        console.log("[Player] DPlayer loaded successfully");
+        logInfo("[Player] DPlayer loaded successfully");
         if (type === "m3u8" || url.includes(".m3u8")) {
-          console.log("[Player] HLS stream detected, importing hls.js...");
+          logInfo("[Player] HLS stream detected, importing hls.js...");
           import("hls.js")
             .then(({ default: Hls }) => {
-              console.log("[Player] hls.js loaded");
+              logInfo("[Player] hls.js loaded");
               const hlsConfig = createHlsConfig();
-              console.log("[Player] HLS config:", JSON.stringify(hlsConfig));
+              logInfo("[Player] HLS config:", JSON.stringify(hlsConfig));
               const useNative = !Hls.isSupported();
 
               detailDpRef.current = new DPlayer({
@@ -812,12 +832,12 @@ export default function SubjectDetail() {
                 video: { url, type: "customHls" },
                 customType: {
                   customHls: function (video, player) {
-                    console.log("[Player] customHls callback fired, url=", url, "native=", useNative);
+                    logInfo("[Player] customHls callback fired, url=", url, "native=", useNative);
                     optimizeVideoElement(video);
 
                     if (useNative) {
                       // Safari / iOS can play HLS natively — let the browser do it.
-                      console.log("[Player] native HLS fallback (hls.js unsupported)");
+                      logInfo("[Player] native HLS fallback (hls.js unsupported)");
                       video.src = url;
                       return;
                     }
@@ -834,15 +854,15 @@ export default function SubjectDetail() {
                     }
 
                     const hls = new Hls(hlsConfig);
-                    console.log("[Player] HLS instance created, loadSource + attachMedia");
+                    logInfo("[Player] HLS instance created, loadSource + attachMedia");
                     hls.loadSource(url);
                     hls.attachMedia(video);
-                    console.log("[Player] HLS attached, waiting for events...");
+                    logInfo("[Player] HLS attached, waiting for events...");
 
                     let manifestResolved = false;
                     const watchdog = setTimeout(() => {
                       if (!manifestResolved) {
-                        console.warn("[Player] MANIFEST not parsed within 12s — trying native fallback");
+                        logWarn("[Player] MANIFEST not parsed within 12s — trying native fallback");
                         try {
                           hls.destroy();
                           video.src = url;
@@ -854,19 +874,19 @@ export default function SubjectDetail() {
                     hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
                       manifestResolved = true;
                       clearTimeout(watchdog);
-                      console.log("[Player] MANIFEST_PARSED, levels=", data.levels?.length);
+                      logInfo("[Player] MANIFEST_PARSED, levels=", data.levels?.length);
                       video
                         .play()
                         .then(() => {
-                          console.log("[Player] video.play() succeeded");
+                          logInfo("[Player] video.play() succeeded");
                         })
                         .catch((e) => {
-                          console.warn("[Player] video.play() failed:", e.message);
+                          logWarn("[Player] video.play() failed:", e.message);
                         });
                     });
 
                     hls.on(Hls.Events.ERROR, (event, data) => {
-                      console.error(
+                      logError(
                         "[Player] HLS ERROR:",
                         data.type,
                         data.details,
@@ -884,7 +904,7 @@ export default function SubjectDetail() {
                     });
 
                     hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
-                      console.log(
+                      logInfo(
                         "[Player] FRAG_LOADED frag=",
                         data.frag?.sn,
                         "size=",
@@ -911,21 +931,21 @@ export default function SubjectDetail() {
                       video,
                       onChange: setPlayState,
                     });
-                    console.log("[Player] HLS setup complete");
+                    logInfo("[Player] HLS setup complete");
                   },
                 },
                 autoplay: true,
               });
               setupFullscreenEvents(detailDpRef.current);
               setupDetailProgressSave(detailDpRef.current);
-              console.log("[Player] DPlayer instance created (HLS)");
+              logInfo("[Player] DPlayer instance created (HLS)");
             })
             .catch((e) => {
-              console.error("[Player] Failed to load hls.js:", e);
+              logError("[Player] Failed to load hls.js:", e);
             });
           return;
         }
-        console.log("[Player] non-HLS, creating DPlayer with type=auto");
+        logInfo("[Player] non-HLS, creating DPlayer with type=auto");
         detailDpRef.current = new DPlayer({
           container,
           video: { url, type: "auto" },
@@ -933,10 +953,10 @@ export default function SubjectDetail() {
         });
         setupFullscreenEvents(detailDpRef.current);
         setupDetailProgressSave(detailDpRef.current);
-        console.log("[Player] DPlayer instance created (auto)");
+        logInfo("[Player] DPlayer instance created (auto)");
       })
       .catch((e) => {
-        console.error("[Player] Failed to load DPlayer:", e);
+        logError("[Player] Failed to load DPlayer:", e);
       });
   }
 
@@ -969,18 +989,18 @@ export default function SubjectDetail() {
 
   useEffect(() => {
     if (pendingPlayerInit && containerRef.current) {
-      console.log("[Player] useEffect: container ready, calling initDetailPlayer");
+      logInfo("[Player] useEffect: container ready, calling initDetailPlayer");
       initDetailPlayer(pendingPlayerInit.url, pendingPlayerInit.type);
       setPendingPlayerInit(null);
     }
   }, [pendingPlayerInit]);
 
   async function toggleFavorite() {
-    console.log("[Detail] toggleFavorite current isFavorited=", isFavorited);
+    logInfo("[Detail] toggleFavorite current isFavorited=", isFavorited);
     try {
       if (isFavorited) {
         await api.removeFavorite(data?.url || "");
-        console.log("[Detail] removeFavorite done");
+        logInfo("[Detail] removeFavorite done");
       } else {
         await api.saveFavorite({
           title: data?.title || "",
@@ -988,11 +1008,11 @@ export default function SubjectDetail() {
           detailUrl: data?.url || "",
           sourceName: "",
         });
-        console.log("[Detail] saveFavorite done");
+        logInfo("[Detail] saveFavorite done");
       }
       setIsFavorited(!isFavorited);
     } catch (e) {
-      console.error("[Detail] toggleFavorite error:", e);
+      logError("[Detail] toggleFavorite error:", e);
     }
   }
 
@@ -1110,7 +1130,7 @@ export default function SubjectDetail() {
     );
   }
 
-  console.log(
+  logInfo(
     "[Player] RENDER: showPlayer=",
     showPlayer,
     "playerLoading=",
@@ -1169,11 +1189,12 @@ export default function SubjectDetail() {
             <iframe
               src={`/api/proxy/page?url=${encodeURIComponent(playerUrl)}`}
               className="player-iframe"
+              sandbox="allow-scripts allow-forms allow-popups allow-presentation"
               allowFullScreen
               allow="autoplay; fullscreen; picture-in-picture"
               title="视频播放器"
-              onLoad={() => console.log("[Player] iframe loaded OK, src=", playerUrl)}
-              onError={() => console.error("[Player] iframe load ERROR, src=", playerUrl)}
+              onLoad={() => logInfo("[Player] iframe loaded OK, src=", playerUrl)}
+              onError={() => logWarn("[Player] iframe load ERROR, src=", playerUrl)}
             />
           ) : (
             <div className="player-empty">

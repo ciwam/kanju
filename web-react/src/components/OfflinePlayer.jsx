@@ -3,14 +3,15 @@ import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils
 import { createHlsConfig } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
 import { VideoIcon } from "./icons";
+import { logInfo, logWarn, logError } from "../utils/logger";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ===== 全链路调试日志（release 也打印，便于排查播放卡死） =====
+// ===== 调试日志（release 仅保留 error） =====
 const OP_TAG = "[OfflinePlayer]";
-const opLog = (...a) => console.log(OP_TAG, ...a);
-const opWarn = (...a) => console.warn(OP_TAG, ...a);
-const opErr = (...a) => console.error(OP_TAG, ...a);
+const opLog = (...a) => logInfo(OP_TAG, ...a);
+const opWarn = (...a) => logWarn(OP_TAG, ...a);
+const opErr = (...a) => logError(OP_TAG, ...a);
 
 // Returns true once the progressive-playback Service Worker is active and
 // controlling this page. Without it (non-secure contexts such as http on a LAN

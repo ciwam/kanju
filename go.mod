@@ -5,6 +5,7 @@ go 1.26.4
 require (
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/antchfx/htmlquery v1.3.6
+	golang.org/x/crypto v0.54.0
 	golang.org/x/net v0.57.0
 	modernc.org/sqlite v1.55.0
 )

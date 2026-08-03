@@ -31,9 +31,12 @@ function notifyUnauthorized() {
 
 async function request(url, options = {}) {
   const { signal, ...fetchOptions } = options;
-  const token = localStorage.getItem("token");
+  // Token 由后端通过 httpOnly Cookie (kanju_token) 自动携带，
+  // 前端不再手动管理 Authorization header，防范 XSS 窃取风险。
+  // 保留 Authorization header 作为兼容旧 API 工具（curl/postman）的降级方案。
   const headers = { "Content-Type": "application/json" };
-  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const legacyToken = localStorage.getItem("token");
+  if (legacyToken) headers["Authorization"] = `Bearer ${legacyToken}`;
   let resp;
   try {
     resp = await fetch(`${API_BASE}${url}`, {
@@ -215,11 +218,11 @@ export const api = {
     });
   },
 
-  logout(token) {
+  logout() {
     return request("/auth/logout", { method: "POST" });
   },
 
-  getMe(token) {
+  getMe() {
     return request("/auth/me");
   },
 

@@ -12,8 +12,8 @@ const (
 	DefaultPort   = "28088"
 	DefaultDBPath = "data/kanju.db"
 
-	// TokenExpiry is how long a login token stays valid (720h = 30 days).
-	TokenExpiry = 720 * time.Hour
+	// TokenExpiry is how long a login token stays valid (168h = 7 days).
+	TokenExpiry = 168 * time.Hour
 
 	// Douban / scraping timeouts.
 	fetchConnectTimeout = 10 * time.Second
@@ -58,7 +58,30 @@ type TokenCache struct {
 }
 
 func newTokenCache() *TokenCache {
-	return &TokenCache{m: make(map[string]tokenEntry)}
+	tc := &TokenCache{m: make(map[string]tokenEntry)}
+	go tc.cleanupLoop()
+	return tc
+}
+
+// cleanupLoop 定期清理过期的 token 条目，防止内存无界增长。
+func (c *TokenCache) cleanupLoop() {
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for range t.C {
+		c.cleanup()
+	}
+}
+
+// cleanup 移除所有已过期的 token 条目。
+func (c *TokenCache) cleanup() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	for k, e := range c.m {
+		if now.After(e.expiresAt) {
+			delete(c.m, k)
+		}
+	}
 }
 
 func (c *TokenCache) get(token string) (tokenEntry, bool) {
