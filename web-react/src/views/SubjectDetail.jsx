@@ -484,12 +484,17 @@ export default function SubjectDetail() {
     if (!video || !ep) return;
     const position = Math.floor(video.currentTime || 0);
     const duration = Math.floor(video.duration || 0);
+    // 标识回退：深链续播时 data 可能尚未就绪，优先用 data，再回退到路由参数，
+    // 避免写入"空 title / 空 sourceUrl"的异常记录（与正确记录无法去重）。
+    const histTitle = data?.title || searchParams.get("title") || "";
+    const histUrl = data?.url || searchParams.get("sourceUrl") || "";
+    const histCover = data?.cover || coverSrc || searchParams.get("cover") || "";
     api
       .saveHistory({
-        title: data?.title || "",
-        cover: data?.cover || coverSrc || "",
+        title: histTitle,
+        cover: histCover,
         sourceName: "",
-        sourceUrl: data?.url || "",
+        sourceUrl: histUrl,
         episodeTitle: ep.title || "",
         playUrl: ep.url,
         position,
@@ -574,10 +579,10 @@ export default function SubjectDetail() {
 
     api
       .saveHistory({
-        title: data?.title || "",
-        cover: data?.cover || coverSrc || "",
+        title: data?.title || searchParams.get("title") || "",
+        cover: data?.cover || coverSrc || searchParams.get("cover") || "",
         sourceName: "",
-        sourceUrl: data?.url || "",
+        sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
         episodeTitle: ep.title || "",
         playUrl: ep.url,
         position: 0,

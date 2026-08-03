@@ -137,13 +137,35 @@ func (s *Server) toggleSiteSource(baseURL string) error {
 // ---- history ----
 
 func (s *Server) saveHistory(userID *int64, title, cover, sourceName, sourceURL, episodeTitle, playURL string, pos, dur int) error {
+	// 规整：去除首尾空白，避免空格差异造成"看似不同"的重复键。
+	title = strings.TrimSpace(title)
+	sourceURL = strings.TrimSpace(sourceURL)
+	episodeTitle = strings.TrimSpace(episodeTitle)
+	playURL = strings.TrimSpace(playURL)
+
+	// 异常记录防护：既没有标题也没有可标识来源(source_url)的播放记录，既无法在
+	// 列表中展示也无法续播，属于异常数据。直接丢弃，避免产生无法去重的"空键"重复
+	// 记录（典型场景：详情页经深链续播时 data 尚未就绪，写入了空 title/空 source_url）。
+	if title == "" && sourceURL == "" {
+		// 没有标题也没有可标识来源，属异常数据，直接丢弃，避免产生无法去重的"空键"记录
+		return nil
+	}
+
+	// 去重键：优先用 source_url 标识影片；当 source_url 为空时回退到 play_url，
+	// 保证同源不同入口(详情页 / 独立播放页)的记录能正确合并为同一条。
+	identity := sourceURL
+	if identity == "" {
+		identity = playURL
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("DELETE FROM history WHERE (user_id IS ? OR (user_id IS NULL AND ? IS NULL)) AND source_url = ? AND episode_title = ?",
-		userID, userID, sourceURL, episodeTitle); err != nil {
+	if _, err := tx.Exec(
+		"DELETE FROM history WHERE (user_id IS ? OR (user_id IS NULL AND ? IS NULL)) AND (source_url = ? OR (source_url = '' AND play_url = ?)) AND episode_title = ?",
+		userID, userID, identity, identity, episodeTitle); err != nil {
 		return err
 	}
 	if pos < 0 {

@@ -30,7 +30,8 @@ export default function History() {
     setLoading(true);
     try {
       const data = await api.getHistory();
-      setList(data.isSuccess ? data.data || [] : []);
+      const items = data.isSuccess ? data.data || [] : [];
+      setList(items);
     } catch (e) {
       console.error("Failed to load history:", e);
     }
@@ -40,13 +41,13 @@ export default function History() {
   function play(h) {
     const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1];
     if (id) {
-      navigate(
-        `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}`
-      );
+      // 深链续播：把影片标识(title/cover/sourceUrl)一并带过去，
+      // 避免详情页经深链打开时 data 尚未就绪而写入"空键"重复记录。
+      const target = `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}&title=${encodeURIComponent(h.title || "")}&cover=${encodeURIComponent(h.cover || "")}&sourceUrl=${encodeURIComponent(h.sourceUrl || "")}`;
+      navigate(target);
     } else {
-      navigate(
-        `/player?url=${encodeURIComponent(h.playUrl)}&title=${encodeURIComponent(h.episodeTitle)}&videoTitle=${encodeURIComponent(h.title)}&sourceUrl=${encodeURIComponent(h.sourceUrl)}&cover=${encodeURIComponent(h.cover || "")}`
-      );
+      const target = `/player?url=${encodeURIComponent(h.playUrl)}&title=${encodeURIComponent(h.episodeTitle)}&videoTitle=${encodeURIComponent(h.title)}&sourceUrl=${encodeURIComponent(h.sourceUrl)}&cover=${encodeURIComponent(h.cover || "")}`;
+      navigate(target);
     }
   }
 

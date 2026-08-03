@@ -28,6 +28,12 @@ func resolveDBPath(dbPath string) string {
 	}
 	if exe, err := os.Executable(); err == nil {
 		if dir := filepath.Dir(exe); dir != "" {
+			// 本地构建产物位于 dist/ 下，而构建脚本的 clean 会 rm -rf dist，
+			// 会把历史/收藏等用户数据一并删除。若可执行文件处于名为 dist 的目录，
+			// 则把数据落到上一级目录的 data/，使其躲过 clean，避免重建即丢数据。
+			if filepath.Base(dir) == "dist" {
+				return filepath.Join(filepath.Dir(dir), "data", "kanju.db")
+			}
 			return filepath.Join(dir, "data", "kanju.db")
 		}
 	}
