@@ -53,7 +53,7 @@ async function swReady() {
 // instantiates the loader with `new config.loader(config)` — it expects a
 // CLASS, not an instance, so we cannot pass `new OfflineLoader(downloadId)`.
 
-export default function OfflinePlayer({ downloadId, startPos = 0 }) {
+export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
   const containerRef = useRef(null);
   const objectUrlRef = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
@@ -142,6 +142,12 @@ export default function OfflinePlayer({ downloadId, startPos = 0 }) {
       const useStream = await swReady();
       const rec = await waitReady(useStream);
       opLog("start: waitReady 返回 rec=", rec ? { status: rec.status, type: rec.type } : null);
+      // 选集播放完毕回调：仅当父组件显式传入 onEnded 时触发（边下边播自动删除等）。
+      const handleEnded = () => {
+        if (cancelled) return;
+        opLog("handleEnded: 选集播放完毕，触发 onEnded");
+        onEnded && onEnded();
+      };
       if (cancelled) return;
       if (!rec) {
         opLog("start: rec 为 null → 显示超时");
@@ -184,6 +190,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0 }) {
                 video: { url: "/__kanju_local__/" + encodeURIComponent(downloadId), type: "auto" },
                 autoplay: true,
               });
+              dp.on("ended", handleEnded);
               apply();
               setState({ loading: false, error: "" });
               return;
@@ -204,6 +211,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0 }) {
                 video: { url, type: "auto" },
                 autoplay: true,
               });
+              dp.on("ended", handleEnded);
               apply();
               setState({ loading: false, error: "" });
             });
@@ -362,6 +370,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0 }) {
                 video: { url: "", type: "customHls" },
                 autoplay: true,
               });
+              dp.on("ended", handleEnded);
               opLog("DPlayer 已创建，手动 hls.attachMedia(dp.video)…");
               hls.loadSource(manifestUrl);
               hls.attachMedia(dp.video);

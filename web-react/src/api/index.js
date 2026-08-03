@@ -262,4 +262,18 @@ export const api = {
       signal,
     });
   },
+
+  // 播放完成后自动删除已下载选集（仅边下边播生效）。按登录用户独立存储，
+  // 默认关闭。读取/修改均须登录。
+  getAutoDeletePlayed(signal) {
+    return request("/settings/autoDeletePlayed", { signal });
+  },
+
+  setAutoDeletePlayed(enabled, signal) {
+    return request("/settings/autoDeletePlayed", {
+      method: "POST",
+      body: JSON.stringify({ enabled: !!enabled }),
+      signal,
+    });
+  },
 };

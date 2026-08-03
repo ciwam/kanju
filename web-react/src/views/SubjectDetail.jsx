@@ -5,7 +5,7 @@ import { logInfo, logWarn, logError } from "../utils/logger";
 import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
 import { downloadEpisodes, downloadEpisode, resumeDownload } from "../utils/downloadManager";
-import { getDownload } from "../utils/offlineDb";
+import { getDownload, deleteDownload } from "../utils/offlineDb";
 import OfflinePlayer from "../components/OfflinePlayer";
 import BufferingOverlay from "../components/BufferingOverlay";
 import {
@@ -110,6 +110,31 @@ export default function SubjectDetail() {
   }, [playMode]);
   const currentLocRef = useRef(null); // { ep, sourceName, channelName, did }
   const currentStartPosRef = useRef(0); // 切换模式时续播位置
+  // 播放完成后自动删除已下载选集（仅边下边播生效），默认关闭。
+  const [autoDeletePlayed, setAutoDeletePlayed] = useState(false);
+  const autoDeleteRef = useRef(false);
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api.getAutoDeletePlayed();
+        if (r && r.isSuccess && typeof r.data.enabled === "boolean") {
+          setAutoDeletePlayed(r.data.enabled);
+          autoDeleteRef.current = r.data.enabled;
+        }
+      } catch (e) {}
+    })();
+  }, []);
+  // 选集播放完毕：若开启自动删除且为边下边播，仅清理该选集的本地下载。
+  async function handleEpisodeEnded(downloadId) {
+    if (playMode !== "progressive" || !downloadId) return;
+    if (!autoDeleteRef.current) return;
+    try {
+      await deleteDownload(downloadId);
+      logInfo("[auto-delete] 播放完成，已删除本地边下边播选集:", downloadId);
+    } catch (e) {
+      logError("[auto-delete] 删除本地选集失败:", e);
+    }
+  }
 
   const firstEpisode = detailData?.channels?.[0]?.episodes?.[0];
   const displayIntro = (data?.intro || detailData?.intro || "").replace(/&[a-z]+;/gi, "").trim();
@@ -1107,6 +1132,7 @@ export default function SubjectDetail() {
               <OfflinePlayer
                 downloadId={currentLocRef.current.did}
                 startPos={currentStartPosRef.current}
+                onEnded={() => handleEpisodeEnded(currentLocRef.current?.did)}
               />
             </div>
           ) : !showPlayer && firstEpisode ? (

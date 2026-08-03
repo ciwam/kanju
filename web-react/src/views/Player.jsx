@@ -4,7 +4,7 @@ import { api } from "../api";
 import { logInfo, logError } from "../utils/logger";
 import OfflinePlayer from "../components/OfflinePlayer";
 import { downloadEpisode, resumeDownload } from "../utils/downloadManager";
-import { getDownload } from "../utils/offlineDb";
+import { getDownload, deleteDownload } from "../utils/offlineDb";
 import BufferingOverlay from "../components/BufferingOverlay";
 import {
   createHlsConfig,
@@ -45,6 +45,9 @@ export default function Player() {
     sid && sn && cn && et ? `${sid}::${sn}::${cn}::${et}` : null;
   const [playMode, setPlayMode] = useState("online");
   const progressiveStartPosRef = useRef(startPos);
+  // 播放完成后自动删除已下载选集（仅边下边播生效），默认关闭。
+  const [autoDeletePlayed, setAutoDeletePlayed] = useState(false);
+  const autoDeleteRef = useRef(false);
 
   useEffect(() => {
     if (!url) {
@@ -77,6 +80,31 @@ export default function Player() {
       }
     };
   }, [url]);
+
+  // 读取"播放完成后自动删除已下载选集"偏好（仅边下边播生效）。
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api.getAutoDeletePlayed();
+        if (r && r.isSuccess && typeof r.data.enabled === "boolean") {
+          setAutoDeletePlayed(r.data.enabled);
+          autoDeleteRef.current = r.data.enabled;
+        }
+      } catch (e) {}
+    })();
+  }, []);
+
+  // 选集播放完毕：若开启自动删除且为边下边播，仅清理该选集的本地下载。
+  async function handleEpisodeEnded(downloadId) {
+    if (playMode !== "progressive" || !downloadId) return;
+    if (!autoDeleteRef.current) return;
+    try {
+      await deleteDownload(downloadId);
+      logInfo("[auto-delete] 播放完成，已删除本地边下边播选集:", downloadId);
+    } catch (e) {
+      logError("[auto-delete] 删除本地选集失败:", e);
+    }
+  }
 
   async function loadPlayer() {
     setPlayerLoading(true);
@@ -333,6 +361,7 @@ export default function Player() {
             <OfflinePlayer
               downloadId={progressiveDid}
               startPos={progressiveStartPosRef.current}
+              onEnded={() => handleEpisodeEnded(progressiveDid)}
             />
           </div>
         ) : playerLoading ? (

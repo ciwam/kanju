@@ -16,6 +16,7 @@ export default function Settings() {
   const [regLoading, setRegLoading] = useState(false);
   const [defaultMode, setDefaultMode] = useState("online");
   const [defaultModeLoading, setDefaultModeLoading] = useState(false);
+  const [autoDeletePlayed, setAutoDeletePlayedState] = useState(false);
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -26,6 +27,7 @@ export default function Settings() {
     // 是否在「系统设置」中展示开关仍由下方 user.role === "admin" 控制。
     loadRegSetting();
     loadDefaultMode();
+    loadAutoDeletePlayed();
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -119,6 +121,33 @@ export default function Settings() {
       showToast("设置失败");
     }
     setDefaultModeLoading(false);
+  }
+
+  async function loadAutoDeletePlayed() {
+    try {
+      const res = await api.getAutoDeletePlayed();
+      if (res.isSuccess && typeof res.data.enabled === "boolean") {
+        setAutoDeletePlayedState(res.data.enabled);
+      }
+    } catch (e) {
+      console.error("Failed to load autoDeletePlayed:", e);
+    }
+  }
+
+  async function toggleAutoDeletePlayed() {
+    const next = !autoDeletePlayed;
+    try {
+      const res = await api.setAutoDeletePlayed(next);
+      if (res.isSuccess) {
+        setAutoDeletePlayedState(res.data.enabled);
+        showToast(res.data.enabled ? "播放完成后自动删除已下载选集：已开启" : "播放完成后自动删除已下载选集：已关闭");
+      } else {
+        showToast(res.errorMsg || "设置失败");
+      }
+    } catch (e) {
+      console.error("Set autoDeletePlayed failed:", e);
+      showToast("设置失败");
+    }
   }
 
   async function importSources() {
@@ -311,6 +340,25 @@ export default function Settings() {
               ))}
             </div>
           </div>
+          {defaultMode === "progressive" && (
+            <div className="setting-row">
+              <div className="setting-row-info">
+                <div className="setting-row-title">播放完成后自动删除已下载选集</div>
+                <div className="setting-row-desc">
+                  选集播放完毕后自动清理本地通过边下边播下载的内容，不影响其他已缓存数据（默认关闭）
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`switch ${autoDeletePlayed ? "on" : ""}`}
+                role="switch"
+                aria-checked={autoDeletePlayed}
+                onClick={toggleAutoDeletePlayed}
+              >
+                <span className="switch-knob" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

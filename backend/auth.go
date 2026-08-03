@@ -454,3 +454,43 @@ func (s *Server) handleSetDefaultPlayMode(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": mode}})
 }
+
+// ---- 播放完成后自动删除已下载选集（用户级偏好，默认关闭） ----
+// 仅当默认播放方式为 progressive（边下边播）时生效：选集播放完毕时，
+// 自动清理本地通过边下边播下载的该选集文件，不影响其他已缓存数据。
+
+func (s *Server) getUserAutoDeletePlayed(userID int64) bool {
+	return s.getUserPref(userID, "auto_delete_played", "off") == "on"
+}
+
+func (s *Server) handleGetAutoDeletePlayed(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r) // 任意登录用户均可读取自己的偏好
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	enabled := s.getUserAutoDeletePlayed(u.ID)
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"enabled": enabled}})
+}
+
+func (s *Server) handleSetAutoDeletePlayed(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r) // 任意登录用户均可设置自己的偏好
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	m, err := readJSONMap(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	enabled := false
+	if raw, ok := m["enabled"].(bool); ok {
+		enabled = raw
+	}
+	if err := s.setUserPref(u.ID, "auto_delete_played", map[bool]string{true: "on", false: "off"}[enabled]); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"enabled": enabled}})
+}

@@ -551,6 +551,9 @@ func (s *Server) routes() *http.ServeMux {
 	// settings (默认播放方式：读取需登录，修改仅 admin)
 	reg("GET /api/settings/defaultPlayMode", s.handleGetDefaultPlayMode)
 	reg("POST /api/settings/defaultPlayMode", s.handleSetDefaultPlayMode)
+	// settings (播放完成后自动删除已下载选集：用户级偏好，默认关闭)
+	reg("GET /api/settings/autoDeletePlayed", s.handleGetAutoDeletePlayed)
+	reg("POST /api/settings/autoDeletePlayed", s.handleSetAutoDeletePlayed)
 	// admin
 	reg("GET /api/admin/users", s.handleAdminUsers)
 	reg("GET /api/admin/history", s.handleAdminHistory)
