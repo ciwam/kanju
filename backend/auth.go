@@ -15,9 +15,15 @@ import (
 )
 
 // setAuthCookie 将认证 token 写入 httpOnly Cookie，防范 XSS 窃取。
-// Secure 标志仅在非本地环回地址时设置（开发环境 localhost 不支持 HTTPS）。
+// Secure 标志取决于实际传输通道是否加密：
+//   - 服务直接以 TLS 提供服务（r.TLS != nil）；
+//   - 或经反向代理 TLS 终止后转发（X-Forwarded-Proto: https）。
+//
+// 注意：绝不能按主机名（如“非 localhost”）推断加密与否——纯 HTTP 部署
+// （无 TLS 反代）下若错误设置 Secure，浏览器将拒绝在后续请求中携带该
+// cookie，表现为登录后立即回到登录页、全站 API 401（线上事故 2026-08）。
 func setAuthCookie(w http.ResponseWriter, token string, r *http.Request) {
-	secure := !isLocalhost(r)
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	maxAge := int(TokenExpiry.Seconds())
 	http.SetCookie(w, &http.Cookie{
 		Name:     "kanju_token",
@@ -39,15 +45,6 @@ func clearAuthCookie(w http.ResponseWriter) {
 		MaxAge:   -1,
 		HttpOnly: true,
 	})
-}
-
-// isLocalhost 判断请求是否来自本地环回地址。
-func isLocalhost(r *http.Request) bool {
-	host := r.Host
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		host = host[:idx]
-	}
-	return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0"
 }
 
 // authBypass 为「调试模式」开关（由 --no-auth 启动参数控制，默认关闭）。
