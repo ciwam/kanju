@@ -18,6 +18,7 @@ import {
   HistoryIcon,
   UserIcon,
   DownloadIcon,
+  StarIcon,
 } from "./components/icons";
 import { subscribe } from "./utils/downloadManager";
 import { ErrorProvider } from "./components/ErrorContext";
@@ -222,6 +223,13 @@ function BottomNav() {
         >
           <HistoryIcon size={24} />
           <span>历史</span>
+        </Link>
+        <Link
+          to="/favorites"
+          className={`nav-item ${location.pathname === "/favorites" ? "active" : ""}`}
+        >
+          <StarIcon size={24} />
+          <span>收藏</span>
         </Link>
         <Link
           to="/downloads"
