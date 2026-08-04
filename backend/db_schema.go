@@ -123,11 +123,12 @@ func (s *Server) openDB(path string) error {
 	if dir := filepath.Dir(path); dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return err
 	}
-	db.SetMaxOpenConns(1) // SQLite is single-writer; serialise access.
+	// WAL 模式支持一写多读；放宽连接数让并发读不再被单连接串行化。
+	db.SetMaxOpenConns(4)
 	if err := db.Ping(); err != nil {
 		return err
 	}
@@ -231,6 +232,16 @@ func (s *Server) migrate() error {
 			key TEXT NOT NULL,
 			value TEXT NOT NULL,
 			PRIMARY KEY (user_id, key)
+		)`,
+		`CREATE TABLE IF NOT EXISTS avail_cache (
+			source_name TEXT NOT NULL,
+			base_url TEXT NOT NULL,
+			available INTEGER NOT NULL DEFAULT 0,
+			playable INTEGER NOT NULL DEFAULT 0,
+			downloadable INTEGER NOT NULL DEFAULT 0,
+			reason TEXT,
+			expires_at TEXT,
+			PRIMARY KEY (source_name, base_url)
 		)`,
 	}
 	for _, st := range stmts {

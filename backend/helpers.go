@@ -87,8 +87,11 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func readJSONMap(r *http.Request) (map[string]any, error) {
-	b, err := io.ReadAll(r.Body)
+// maxRequestBodyBytes 限制 JSON 请求体大小，防止恶意超大 body 耗尽内存。
+const maxRequestBodyBytes = 1 << 20 // 1 MiB
+
+func readJSONMap(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +105,8 @@ func readJSONMap(r *http.Request) (map[string]any, error) {
 	return m, nil
 }
 
-func readJSONRaw(r *http.Request) ([]byte, error) {
-	return io.ReadAll(r.Body)
+func readJSONRaw(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 }
 
 // ---- map helpers (mirror the Java JsonObject getters) ----

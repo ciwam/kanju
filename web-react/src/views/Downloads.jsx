@@ -14,9 +14,11 @@ import {
 } from "../utils/offlineDb";
 import { subscribe, getState, exportDownload, pauseDownload, cancelDownload, resumeDownload } from "../utils/downloadManager";
 import { logError } from "../utils/logger";
+import { useToast } from "../components/ToastContext";
 
 export default function Downloads() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [downloads, setDownloads] = useState([]);
   const [usage, setUsage] = useState({ usage: 0, quota: 0 });
   const [playingId, setPlayingId] = useState(null);
@@ -151,6 +153,7 @@ export default function Downloads() {
     await deleteDownload(id);
     if (playingId === id) setPlayingId(null);
     load();
+    toast("已删除");
   }
 
   // Pause / resume / cancel for in-progress (and paused) downloads.
@@ -161,8 +164,10 @@ export default function Downloads() {
     await resumeDownload(id);
   }
   async function handleCancel(id) {
+    if (!window.confirm("确定取消该下载？已下载的分片将被删除。")) return;
     await cancelDownload(id);
     refreshStorage();
+    toast("已取消下载");
   }
 
   async function handleClearAll() {
@@ -175,16 +180,17 @@ export default function Downloads() {
     }
     setPlayingId(null);
     load();
+    toast("已清空全部下载");
   }
 
   async function handleExport(ep) {
     setExportingId(ep.id);
     try {
       await exportDownload(ep.id);
+      toast("导出成功");
     } catch (e) {
       logError("[Downloads] export error", e);
-      // eslint-disable-next-line no-alert
-      window.alert("导出失败：" + (e.message || e));
+      toast("导出失败：" + (e.message || e));
     } finally {
       setExportingId(null);
     }

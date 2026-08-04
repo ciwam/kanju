@@ -6,15 +6,10 @@ import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
 import { downloadEpisodes, downloadEpisode, resumeDownload } from "../utils/downloadManager";
 import { getDownload, deleteDownload } from "../utils/offlineDb";
+import { useToast } from "../components/ToastContext";
 import OfflinePlayer from "../components/OfflinePlayer";
 import BufferingOverlay from "../components/BufferingOverlay";
-import {
-  createHlsConfig,
-  setupHlsErrorRecovery,
-  setupStallRecovery,
-  attachPlaybackEnhancements,
-  optimizeVideoElement,
-} from "../hlsConfig";
+import useDPlayer from "../hooks/useDPlayer";
 
 /**
  * 解码 HTML 实体（如 &amp; &nbsp; &mdash;）为对应字符。
@@ -74,6 +69,7 @@ export default function SubjectDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [data, setData] = useState(null);
   const [detailData, setDetailData] = useState(null);
@@ -102,12 +98,13 @@ export default function SubjectDetail() {
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
   const firstEpisodeRef = useRef(null); // 锁定首次有效的首集，防止 SSE 流到达时持续漂移
-  const detailDpRef = useRef(null);
-  const stallCleanupRef = useRef(null);
-  const enhanceCleanupRef = useRef(null);
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
   const esRef = useRef(null);
+  const { init: initDPlayer, destroy: destroyDPlayer, dpRef: detailDpRef } = useDPlayer({
+    containerRef,
+    onState: setPlayState,
+  });
   const [playState, setPlayState] = useState(null);
   const detailAbortRef = useRef(null);
   const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
@@ -641,18 +638,10 @@ export default function SubjectDetail() {
 
   function destroyInlinePlayer() {
     try {
-      if (stallCleanupRef.current) stallCleanupRef.current();
-    } catch (e) {}
-    try {
-      if (enhanceCleanupRef.current) enhanceCleanupRef.current();
-    } catch (e) {}
-    try {
       if (fsCleanupRef.current) fsCleanupRef.current();
     } catch (e) {}
-    try {
-      if (detailDpRef.current) detailDpRef.current.destroy();
-    } catch (e) {}
-    detailDpRef.current = null;
+    fsCleanupRef.current = null;
+    destroyDPlayer();
   }
 
   async function switchToProgressive() {
@@ -786,28 +775,6 @@ export default function SubjectDetail() {
       logError("[Player] containerRef.current is NULL, aborting");
       return;
     }
-    if (detailDpRef.current) {
-      logInfo("[Player] destroying previous DPlayer instance");
-      detailDpRef.current.destroy();
-      detailDpRef.current = null;
-    }
-    if (fsCleanupRef.current) {
-      logInfo("[Player] cleaning up previous fullscreen events");
-      fsCleanupRef.current();
-      fsCleanupRef.current = null;
-    }
-    if (stallCleanupRef.current) {
-      logInfo("[Player] cleaning up previous stall recovery");
-      stallCleanupRef.current();
-      stallCleanupRef.current = null;
-    }
-    if (enhanceCleanupRef.current) {
-      logInfo("[Player] cleaning up previous playback enhancements");
-      enhanceCleanupRef.current();
-      enhanceCleanupRef.current = null;
-      setPlayState(null);
-    }
-    container.replaceChildren();
     // 切换选集时清掉上一个内联播放器的进度保存定时器
     if (progressTimerRef.current) {
       clearInterval(progressTimerRef.current);
@@ -815,149 +782,12 @@ export default function SubjectDetail() {
     }
     logInfo("[Player] container cleared, importing DPlayer...");
 
-    import("dplayer")
-      .then(({ default: DPlayer }) => {
-        logInfo("[Player] DPlayer loaded successfully");
-        if (type === "m3u8" || url.includes(".m3u8")) {
-          logInfo("[Player] HLS stream detected, importing hls.js...");
-          import("hls.js")
-            .then(({ default: Hls }) => {
-              logInfo("[Player] hls.js loaded");
-              const hlsConfig = createHlsConfig();
-              logInfo("[Player] HLS config:", JSON.stringify(hlsConfig));
-              const useNative = !Hls.isSupported();
-
-              detailDpRef.current = new DPlayer({
-                container,
-                video: { url, type: "customHls" },
-                customType: {
-                  customHls: function (video, player) {
-                    logInfo("[Player] customHls callback fired, url=", url, "native=", useNative);
-                    optimizeVideoElement(video);
-
-                    if (useNative) {
-                      // Safari / iOS can play HLS natively — let the browser do it.
-                      logInfo("[Player] native HLS fallback (hls.js unsupported)");
-                      video.src = url;
-                      return;
-                    }
-
-                    // DPlayer pre-sets <video src="...m3u8"> before calling this
-                    // callback. Chrome can't play HLS natively, so that native
-                    // load would error / stall before hls.js takes over. Clear it
-                    // so hls.js fully owns the media element via MSE.
-                    try {
-                      video.removeAttribute("src");
-                    } catch (e) {}
-                    if (video.load) {
-                      try { video.load(); } catch (e) {}
-                    }
-
-                    const hls = new Hls(hlsConfig);
-                    logInfo("[Player] HLS instance created, loadSource + attachMedia");
-                    hls.loadSource(url);
-                    hls.attachMedia(video);
-                    logInfo("[Player] HLS attached, waiting for events...");
-
-                    let manifestResolved = false;
-                    const watchdog = setTimeout(() => {
-                      if (!manifestResolved) {
-                        logWarn("[Player] MANIFEST not parsed within 12s — trying native fallback");
-                        try {
-                          hls.destroy();
-                          video.src = url;
-                          if (video.load) video.load();
-                        } catch (e) {}
-                      }
-                    }, 12000);
-
-                    hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
-                      manifestResolved = true;
-                      clearTimeout(watchdog);
-                      logInfo("[Player] MANIFEST_PARSED, levels=", data.levels?.length);
-                      video
-                        .play()
-                        .then(() => {
-                          logInfo("[Player] video.play() succeeded");
-                        })
-                        .catch((e) => {
-                          logWarn("[Player] video.play() failed:", e.message);
-                        });
-                    });
-
-                    hls.on(Hls.Events.ERROR, (event, data) => {
-                      logError(
-                        "[Player] HLS ERROR:",
-                        data.type,
-                        data.details,
-                        data.fatal,
-                        data
-                      );
-                      if (data.fatal && data.type !== Hls.ErrorTypes.NETWORK_ERROR && data.type !== Hls.ErrorTypes.MEDIA_ERROR) {
-                        // Unrecoverable (per setupHlsErrorRecovery) — last-ditch native fallback.
-                        try {
-                          hls.destroy();
-                          video.src = url;
-                          if (video.load) video.load();
-                        } catch (e) {}
-                      }
-                    });
-
-                    hls.on(Hls.Events.FRAG_LOADED, (event, data) => {
-                      logInfo(
-                        "[Player] FRAG_LOADED frag=",
-                        data.frag?.sn,
-                        "size=",
-                        data.frag?.stats?.total
-                      );
-                    });
-
-                    hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                      if (video.buffered.length > 0) {
-                        const end = video.buffered.end(video.buffered.length - 1);
-                        const current = video.currentTime;
-                        if (end - current > 15) {
-                          try {
-                            video.buffered.start(0);
-                          } catch {}
-                        }
-                      }
-                    });
-
-                    setupHlsErrorRecovery(hls, player);
-                    stallCleanupRef.current = setupStallRecovery(video, hls);
-                    enhanceCleanupRef.current = attachPlaybackEnhancements({
-                      hls,
-                      video,
-                      onChange: setPlayState,
-                    });
-                    logInfo("[Player] HLS setup complete");
-                  },
-                },
-                autoplay: true,
-              });
-              setupFullscreenEvents(detailDpRef.current);
-              setupDetailProgressSave(detailDpRef.current);
-              logInfo("[Player] DPlayer instance created (HLS)");
-            })
-            .catch((e) => {
-              logError("[Player] Failed to load hls.js:", e);
-            });
-          return;
-        }
-        logInfo("[Player] non-HLS, creating DPlayer with type=auto");
-        detailDpRef.current = new DPlayer({
-          container,
-          video: { url, type: "auto" },
-          autoplay: true,
-        });
-        setupFullscreenEvents(detailDpRef.current);
-        setupDetailProgressSave(detailDpRef.current);
-        logInfo("[Player] DPlayer instance created (auto)");
-      })
-      .catch((e) => {
-        logError("[Player] Failed to load DPlayer:", e);
-      });
+    initDPlayer(url, type, {
+      onReady: (dp) => {
+        setupFullscreenEvents(dp);
+        setupDetailProgressSave(dp);
+      },
+    });
   }
 
   useEffect(() => {
@@ -966,14 +796,6 @@ export default function SubjectDetail() {
         fsCleanupRef.current();
         fsCleanupRef.current = null;
       }
-      if (stallCleanupRef.current) {
-        stallCleanupRef.current();
-        stallCleanupRef.current = null;
-      }
-      if (enhanceCleanupRef.current) {
-        enhanceCleanupRef.current();
-        enhanceCleanupRef.current = null;
-      }
       if (detailDpRef.current) {
         // 卸载前保存一次进度，确保离开详情页时历史记录最新
         saveDetailProgress();
@@ -981,9 +803,8 @@ export default function SubjectDetail() {
           clearInterval(progressTimerRef.current);
           progressTimerRef.current = null;
         }
-        detailDpRef.current.destroy();
-        detailDpRef.current = null;
       }
+      destroyDPlayer();
     };
   }, []);
 
@@ -1011,8 +832,10 @@ export default function SubjectDetail() {
         logInfo("[Detail] saveFavorite done");
       }
       setIsFavorited(!isFavorited);
+      toast(isFavorited ? "已取消收藏" : "已收藏");
     } catch (e) {
       logError("[Detail] toggleFavorite error:", e);
+      toast("操作失败，请稍后重试");
     }
   }
 
@@ -1065,6 +888,7 @@ export default function SubjectDetail() {
     setSelectMode(false);
     setSelectedIds(new Set());
     downloadEpisodes(list);
+    toast(`已加入下载队列 ${list.length} 集`);
   }
 
   function toggleSelect(did) {

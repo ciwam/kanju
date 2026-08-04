@@ -444,12 +444,69 @@ func init() {
 	}()
 }
 
+// availCacheKey 是内存缓存键：源名 + 源地址，避免不同源同名误命中。
+func availCacheKey(source *SiteSource) string {
+	return source.Name + "\x00" + source.BaseURL
+}
+
+// loadAvailCache 从磁盘读取持久化的可用性结论（跨重启复用）。
+// 返回 (entry, true) 当记录存在且未过期。
+func (s *Server) loadAvailCache(key string) (availCacheEntry, bool) {
+	parts := strings.SplitN(key, "\x00", 2)
+	if len(parts) != 2 {
+		return availCacheEntry{}, false
+	}
+	var (
+		available, playable, downloadable int
+		reason, expiresAt                 string
+	)
+	err := s.db.QueryRow(
+		`SELECT available, playable, downloadable, reason, expires_at
+		 FROM avail_cache WHERE source_name = ? AND base_url = ?`,
+		parts[0], parts[1]).Scan(&available, &playable, &downloadable, &reason, &expiresAt)
+	if err != nil {
+		return availCacheEntry{}, false
+	}
+	exp, err := time.Parse(time.RFC3339, expiresAt)
+	if err != nil || time.Now().After(exp) {
+		return availCacheEntry{}, false
+	}
+	return availCacheEntry{
+		available:    available == 1,
+		playable:     playable == 1,
+		downloadable: downloadable == 1,
+		reason:       reason,
+		expires:      exp,
+	}, true
+}
+
+// storeAvailCache 把可用性结论持久化到 SQLite，服务重启后直接复用，
+// 避免重启后首次搜索为每个站源重新探测（每个源最多 30s 的串行探测链）。
+func (s *Server) storeAvailCache(key string, e availCacheEntry) {
+	parts := strings.SplitN(key, "\x00", 2)
+	if len(parts) != 2 {
+		return
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO avail_cache (source_name, base_url, available, playable, downloadable, reason, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(source_name, base_url) DO UPDATE SET
+		   available = excluded.available, playable = excluded.playable,
+		   downloadable = excluded.downloadable, reason = excluded.reason,
+		   expires_at = excluded.expires_at`,
+		parts[0], parts[1], boolToInt(e.available), boolToInt(e.playable),
+		boolToInt(e.downloadable), e.reason, e.expires.Format(time.RFC3339))
+	if err != nil {
+		logWarn("avail: persist cache failed: %v", err)
+	}
+}
+
 // cachedAvailability returns the (cached) availability verdict for a source,
 // probing on a cache miss. Caching by source name means repeated searches
 // across different films don't re-validate the same source's link structure,
 // which is consistent per source and keeps upstream load and latency low.
 func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) (bool, bool, bool, string) {
-	key := source.Name + "\x00" + source.BaseURL
+	key := availCacheKey(source)
 	availCacheMu.Lock()
 	if e, ok := availCache[key]; ok && time.Now().Before(e.expires) {
 		availCacheMu.Unlock()
@@ -457,19 +514,39 @@ func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) 
 	}
 	availCacheMu.Unlock()
 
+	// 内存未命中：先查磁盘持久化结果（跨重启复用，避免重启后首搜逐个重新探测）
+	if e, ok := s.loadAvailCache(key); ok {
+		availCacheMu.Lock()
+		availCache[key] = e
+		availCacheMu.Unlock()
+		return e.available, e.playable, e.downloadable, e.reason
+	}
+
 	avail, play, down, reason := s.checkSourceAvailability(source, items)
 	ttl := availabilitySuccessTTL
 	if !avail {
 		ttl = availabilityFailureTTL
 	}
-	availCacheMu.Lock()
-	availCache[key] = availCacheEntry{
+	entry := availCacheEntry{
 		available:    avail,
 		playable:     play,
 		downloadable: down,
 		reason:       reason,
 		expires:      time.Now().Add(ttl),
 	}
+	availCacheMu.Lock()
+	availCache[key] = entry
 	availCacheMu.Unlock()
+	// 写回磁盘，供重启后复用
+	s.storeAvailCache(key, entry)
 	return avail, play, down, reason
+}
+
+// cleanupAvailCacheDB 清理磁盘缓存中已过期的条目（内存缓存由 init 的
+// ticker 负责）。由 dbCleanupLoop 周期性调用。
+func (s *Server) cleanupAvailCacheDB() {
+	cutoff := time.Now().Format(time.RFC3339)
+	if _, err := s.db.Exec("DELETE FROM avail_cache WHERE expires_at < ?", cutoff); err != nil {
+		logWarn("avail: cleanup cache failed: %v", err)
+	}
 }

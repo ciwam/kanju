@@ -108,8 +108,21 @@ const HOME_DEFAULT_CACHE_KEY = `tv|${getTag("tv", "hot", "all")}|${getSort("tv",
 // 已存在的卡片（item 引用稳定、index/onOpen 稳定）不会跟着一起重渲染——几百部影片时
 // 这是滚动流畅的关键。仅真实新增的卡片会渲染。
 const VideoCard = memo(function VideoCard({ item, index, onOpen }) {
+  function handleKeyDown(e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onOpen(item);
+    }
+  }
   return (
-    <div className="video-card" onClick={() => onOpen(item)}>
+    <div
+      className="video-card"
+      role="button"
+      tabIndex={0}
+      aria-label={item.title}
+      onClick={() => onOpen(item)}
+      onKeyDown={handleKeyDown}
+    >
       <div className="cover-wrap">
         <Cover src={item.cover} title={item.title} index={index} />
         {item.rate && parseFloat(item.rate) > 0 && (
@@ -341,30 +354,33 @@ export default function Home() {
     <div className="page">
       {refreshing && <div className="home-refresh-bar" />}
       <div className="top-tabs">
-        <span
+        <button
+          type="button"
           className={`top-tab ${topTab === "tv" ? "active" : ""}`}
           onClick={() => switchTop("tv")}
         >
           选剧集
-        </span>
-        <span
+        </button>
+        <button
+          type="button"
           className={`top-tab ${topTab === "movie" ? "active" : ""}`}
           onClick={() => switchTop("movie")}
         >
           选电影
-        </span>
+        </button>
       </div>
 
       <div className="category-bar-wrap">
         <div className="category-bar">
           {activeSubTabs.map((tab) => (
-            <span
+            <button
+              type="button"
               key={tab.key}
               className={`cat-pill ${subTab === tab.key ? "active" : ""}`}
               onClick={() => switchSub(tab.key)}
             >
               {tab.label}
-            </span>
+            </button>
           ))}
         </div>
       </div>
@@ -373,13 +389,14 @@ export default function Home() {
         <div className="category-bar-wrap child-bar">
           <div className="category-bar">
             {activeSub.children.map((child) => (
-              <span
+              <button
+                type="button"
                 key={child.key}
                 className={`cat-pill small ${childTab === child.key ? "active" : ""}`}
                 onClick={() => switchChild(child.key)}
               >
                 {child.label}
-              </span>
+              </button>
             ))}
           </div>
         </div>

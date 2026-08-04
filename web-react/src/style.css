@@ -662,8 +662,11 @@ body {
   padding: 10px 24px;
   font-size: 16px;
   font-weight: 600;
+  font-family: inherit;
   color: var(--text2);
   cursor: pointer;
+  background: transparent;
+  border: none;
   border-bottom: 2px solid transparent;
   margin-bottom: -2px;
   transition:
@@ -730,6 +733,7 @@ body {
   color: var(--text2);
   font-size: 14px;
   line-height: 1.4;
+  font-family: inherit;
   cursor: pointer;
   transition:
     border-color 0.25s,
@@ -1649,6 +1653,47 @@ body {
 .toast svg {
   flex-shrink: 0;
   color: var(--accent);
+}
+.server-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #fdecea;
+  color: #b3261e;
+  font-size: 13px;
+  border-bottom: 1px solid #f5c6c0;
+}
+[data-theme="dark"] .server-banner {
+  background: #3a2220;
+  color: #ffb4ab;
+  border-bottom-color: #5f3632;
+}
+.server-banner-text {
+  flex: 1;
+}
+.server-banner-btn {
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 3px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+.server-banner-close {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+  padding: 0 4px;
 }
 @keyframes slideIn {
   from {

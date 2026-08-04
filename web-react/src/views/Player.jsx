@@ -6,23 +6,18 @@ import OfflinePlayer from "../components/OfflinePlayer";
 import { downloadEpisode, resumeDownload } from "../utils/downloadManager";
 import { getDownload, deleteDownload } from "../utils/offlineDb";
 import BufferingOverlay from "../components/BufferingOverlay";
-import {
-  createHlsConfig,
-  setupHlsErrorRecovery,
-  setupStallRecovery,
-  attachPlaybackEnhancements,
-  optimizeVideoElement,
-} from "../hlsConfig";
+import useDPlayer from "../hooks/useDPlayer";
 
 export default function Player() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const dpRef = useRef(null);
   const containerRef = useRef(null);
   const saveChainRef = useRef(Promise.resolve());
-  const stallCleanupRef = useRef(null);
-  const enhanceCleanupRef = useRef(null);
   const [playState, setPlayState] = useState(null);
+  const { init: initDPlayer, destroy: destroyDPlayer, dpRef } = useDPlayer({
+    containerRef,
+    onState: setPlayState,
+  });
 
   const url = searchParams.get("url") || "";
   const title = searchParams.get("title") || "";
@@ -72,12 +67,7 @@ export default function Player() {
       }
     })();
     return () => {
-      if (stallCleanupRef.current) stallCleanupRef.current();
-      if (enhanceCleanupRef.current) enhanceCleanupRef.current();
-      if (dpRef.current) {
-        dpRef.current.destroy();
-        dpRef.current = null;
-      }
+      destroyDPlayer();
     };
   }, [url]);
 
@@ -130,12 +120,7 @@ export default function Player() {
   }
 
   function destroyOnlinePlayer() {
-    if (dpRef.current) {
-      try {
-        dpRef.current.destroy();
-      } catch (e) {}
-      dpRef.current = null;
-    }
+    destroyDPlayer();
   }
 
   async function switchToProgressive() {
@@ -170,126 +155,10 @@ export default function Player() {
   }
 
   function initPlayer(videoUrl, type) {
-    const container = containerRef.current;
-    if (!container) return;
-    if (dpRef.current) {
-      dpRef.current.destroy();
-      dpRef.current = null;
-    }
-    container.replaceChildren();
-
-    import("dplayer")
-      .then(({ default: DPlayer }) => {
-        if (type === "m3u8" || videoUrl.includes(".m3u8")) {
-          import("hls.js")
-            .then(({ default: Hls }) => {
-              const hlsConfig = createHlsConfig();
-              const useNative = !Hls.isSupported();
-
-              dpRef.current = new DPlayer({
-                container,
-                video: { url: videoUrl, type: "customHls" },
-                customType: {
-                  customHls: function (video, player) {
-                    optimizeVideoElement(video);
-
-                    if (useNative) {
-                      // Safari / iOS can play HLS natively.
-                      video.src = videoUrl;
-                      video.play().catch(() => {});
-                      return;
-                    }
-
-                    // DPlayer pre-sets <video src="...m3u8">; clear it so hls.js
-                    // fully owns the element via MSE (Chrome can't play HLS
-                    // natively and would otherwise error/stall on the native load).
-                    try {
-                      video.removeAttribute("src");
-                    } catch (e) {}
-                    if (video.load) {
-                      try { video.load(); } catch (e) {}
-                    }
-
-                    const hls = new Hls(hlsConfig);
-                    hls.loadSource(videoUrl);
-                    hls.attachMedia(video);
-
-                    let manifestResolved = false;
-                    const watchdog = setTimeout(() => {
-                      if (!manifestResolved) {
-                        logError("[HLS] MANIFEST not parsed within 12s — trying native fallback");
-                        try {
-                          hls.destroy();
-                          video.src = videoUrl;
-                          if (video.load) video.load();
-                        } catch (e) {}
-                      }
-                    }, 12000);
-
-                    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                      manifestResolved = true;
-                      clearTimeout(watchdog);
-                      logInfo("[HLS] MANIFEST_PARSED");
-                      video.play().catch(() => {});
-                    });
-
-                    hls.on(Hls.Events.ERROR, (event, data) => {
-                      logError("[HLS] ERROR:", data?.type, data?.details, data?.fatal);
-                      if (data?.fatal && data?.type !== Hls.ErrorTypes.NETWORK_ERROR && data?.type !== Hls.ErrorTypes.MEDIA_ERROR) {
-                        try {
-                          hls.destroy();
-                          video.src = videoUrl;
-                          if (video.load) video.load();
-                        } catch (e) {}
-                      }
-                    });
-
-                    hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                      if (video.buffered.length > 0) {
-                        const end = video.buffered.end(video.buffered.length - 1);
-                        const current = video.currentTime;
-                        if (end - current > 15) {
-                          try {
-                            video.buffered.start(0);
-                          } catch {}
-                        }
-                      }
-                    });
-
-                    hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-                      logInfo("[HLS] Level switched:", data.level, data.auto);
-                    });
-
-                    setupHlsErrorRecovery(hls, player);
-                    stallCleanupRef.current = setupStallRecovery(video, hls);
-                    enhanceCleanupRef.current = attachPlaybackEnhancements({
-                      hls,
-                      video,
-                      onChange: setPlayState,
-                    });
-                  },
-                },
-                autoplay: true,
-              });
-              setupEvents();
-              if (startPos > 0 && dpRef.current.video) {
-                dpRef.current.video.currentTime = startPos;
-              }
-            })
-            .catch((e) => logError("Failed to load hls.js:", e));
-          return;
-        }
-        dpRef.current = new DPlayer({
-          container,
-          video: { url: videoUrl, type: "auto" },
-          autoplay: true,
-        });
-        setupEvents();
-        if (startPos > 0 && dpRef.current.video) {
-          dpRef.current.video.currentTime = startPos;
-        }
-      })
-      .catch((e) => logError("Failed to load DPlayer:", e));
+    initDPlayer(videoUrl, type, {
+      startPos,
+      onReady: () => setupEvents(),
+    });
   }
 
   function setupEvents() {
