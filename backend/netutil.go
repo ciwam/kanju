@@ -369,9 +369,10 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 // and returns id/title/url/cover for each match.
 //
 // 风控降级链路（豆瓣 suggest 被风控/限流时依次尝试）：
-//   1. suggest 接口（JSON，最稳定）
-//   2. 网页搜索页抓取（search/?q=，桌面 UA 模拟浏览器）
-//   3. 站源关键词搜索（全部启用站源聚合，见 searchSiteSources）
+//  1. suggest 接口（JSON，最稳定）
+//  2. 网页搜索页抓取（search/?q=，桌面 UA 模拟浏览器）
+//  3. 站源关键词搜索（全部启用站源聚合，见 searchSiteSources）
+//
 // 结果按关键词缓存（5 分钟 TTL），风控期间重复搜索命中缓存仍有结果。
 func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
 	keyword = strings.TrimSpace(keyword)
