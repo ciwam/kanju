@@ -65,8 +65,24 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
     let dp = null;
     let hls = null;
     let objectUrl = null;
+    // 加载动画的结束信号：video 真正开始播放（playing 事件）。
+    // 此前在播放器创建完就结束动画，但边下边播下载慢时视频尚未起播，
+    // 表现为"动画结束 → 黑屏等待"。
+    let startedPlaying = false;
+    let stallTimeout = null;
+    const videoCleanups = [];
 
     function cleanup() {
+      if (stallTimeout) {
+        clearTimeout(stallTimeout);
+        stallTimeout = null;
+      }
+      videoCleanups.forEach((fn) => {
+        try {
+          fn();
+        } catch (e) {}
+      });
+      videoCleanups.length = 0;
       if (objectUrl) {
         URL.revokeObjectURL(objectUrl);
         objectUrl = null;
@@ -82,6 +98,40 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
           hls.destroy();
         } catch (e) {}
         hls = null;
+      }
+    }
+
+    // 挂载播放结束信号：playing 事件（真正开始播放）关闭加载动画；
+    // error 事件（如 mp4 元数据缺失/下载源异常）立即结束动画并提示；
+    // 兜底超时防止下载极慢时无限转圈。
+    function attachPlayingListener(player) {
+      const video = player && player.video;
+      if (!video) return;
+      const onPlaying = () => {
+        if (cancelled) return;
+        if (!startedPlaying) {
+          startedPlaying = true;
+          opLog("video playing → 结束加载动画");
+          setState({ loading: false, error: "" });
+        }
+      };
+      const onVideoError = () => {
+        if (cancelled || startedPlaying) return;
+        opWarn("video error 事件 → 结束加载动画并提示");
+        setState({ loading: false, error: "视频加载失败，请切换其他播放方式" });
+      };
+      video.addEventListener("playing", onPlaying);
+      video.addEventListener("error", onVideoError);
+      videoCleanups.push(() => {
+        video.removeEventListener("playing", onPlaying);
+        video.removeEventListener("error", onVideoError);
+      });
+      if (!stallTimeout) {
+        stallTimeout = setTimeout(() => {
+          if (cancelled || startedPlaying) return;
+          opWarn("长时间未开始播放（下载过慢或源异常）→ 结束动画并提示");
+          setState({ loading: false, error: "播放源加载缓慢，请切换在线播放或稍后重试" });
+        }, 120000);
       }
     }
 
@@ -193,7 +243,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
               });
               dp.on("ended", handleEnded);
               apply();
-              setState({ loading: false, error: "" });
+              attachPlayingListener(dp);
               return;
             }
             // Fallback (no SW): play only once the whole file is downloaded.
@@ -214,7 +264,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
               });
               dp.on("ended", handleEnded);
               apply();
-              setState({ loading: false, error: "" });
+              attachPlayingListener(dp);
             });
             return;
           }
@@ -375,6 +425,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
               opLog("DPlayer 已创建，手动 hls.attachMedia(dp.video)…");
               hls.loadSource(manifestUrl);
               hls.attachMedia(dp.video);
+              attachPlayingListener(dp);
               opLog("hls.loadSource + attachMedia(dp.video) 完成");
             } catch (e) {
               opErr("DPlayer/hls 设置抛错:", e);
@@ -400,11 +451,14 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
             hls.on(Hls.Events.ERROR, (e, data) => {
               opErr("hls ERROR:", "type=", data && data.type, "details=", data && data.details, "fatal=", data && data.fatal, "response=", data && data.response);
               if (data && data.fatal) {
+                if (stallTimeout) {
+                  clearTimeout(stallTimeout);
+                  stallTimeout = null;
+                }
                 setState({ loading: false, error: "离线播放出错: " + data.details });
               }
             });
-            opLog("setState loading=false（转圈遮罩移除）");
-            setState({ loading: false, error: "" });
+            // 动画不再在此结束：等 video 的 playing 事件（见 attachPlayingListener）。
           });
         })
         .catch((e) => {
@@ -477,11 +531,28 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
   // 关键修复：container 必须始终挂载在 DOM 中，否则 start() 内
   // `containerRef.current` 为 null 会提前 return，导致 loading 永远无法置 false，
   // 播放框卡死在"加载离线视频…"。loading / error 改为绝对定位遮罩覆盖在容器之上。
+  // 加载动画中的实时缓存进度文案：让用户知道"正在下载，而非卡死"。
+  let cacheHint = null;
+  if (cache) {
+    if (cache.type === "file") {
+      const got = formatBytes(cache.sizeBytes);
+      const tot = cache.totalBytes ? " / " + formatBytes(cache.totalBytes) : "";
+      cacheHint = `正在缓存 ${got}${tot}`;
+    } else if (cache.total > 0) {
+      cacheHint = `正在缓存 ${cache.downloaded}/${cache.total} 个分片`;
+    }
+  }
+
   return (
     <div className="offline-player" style={{ position: "relative" }}>
       {badge}
       <div ref={containerRef} className="detail-dplayer" />
-      {state.loading && <div className="player-loading">加载离线视频…</div>}
+      {state.loading && (
+        <div className="player-loading">
+          <span>{cacheHint || "加载离线视频…"}</span>
+          {state.error && <span className="offline-loading-err">{state.error}</span>}
+        </div>
+      )}
       {!state.loading && state.error && (
         <div className="player-empty">
           <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
