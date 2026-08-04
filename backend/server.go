@@ -571,8 +571,20 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 
 // Flush 透传给底层 ResponseWriter（SSE 等流式场景需要）。
 func (w *gzipResponseWriter) Flush() {
+	if w.gz != nil {
+		_ = w.gz.Flush()
+	}
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
+	}
+}
+
+// close 结束 gzip 流：gzip.Writer 有内部缓冲，必须 Close 才会把剩余
+// 压缩数据与尾部 CRC 写到底层，否则响应体为空（浏览器收到 200 但无 body）。
+func (w *gzipResponseWriter) close() {
+	if w.gz != nil {
+		_ = w.gz.Close()
+		w.gz = nil
 	}
 }
 
@@ -600,7 +612,10 @@ func gzipMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w}, r)
+		gzw := &gzipResponseWriter{ResponseWriter: w}
+		next.ServeHTTP(gzw, r)
+		// 请求结束时关闭 gzip 流，把缓冲数据刷到底层（见 gzipResponseWriter.close）
+		gzw.close()
 	})
 }
 

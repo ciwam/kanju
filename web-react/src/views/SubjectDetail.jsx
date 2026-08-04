@@ -101,11 +101,11 @@ export default function SubjectDetail() {
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
   const esRef = useRef(null);
+  const [playState, setPlayState] = useState(null);
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef: detailDpRef } = useDPlayer({
     containerRef,
     onState: setPlayState,
   });
-  const [playState, setPlayState] = useState(null);
   const detailAbortRef = useRef(null);
   const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
   const progressTimerRef = useRef(null); // 内联播放器周期保存进度的定时器

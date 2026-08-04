@@ -1,6 +1,9 @@
 package main
 
 import (
+	"compress/gzip"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -75,5 +78,49 @@ func TestClientIPIgnoresSpoofedXFF(t *testing.T) {
 	trustProxy = true
 	if got := clientIP(r); got != "1.2.3.4" {
 		t.Fatalf("trustProxy=true: clientIP = %q, want XFF first 1.2.3.4", got)
+	}
+}
+
+// TestGzipMiddlewareClosesStream 回归测试：gzip 响应必须完整输出。
+// 曾出现 gzip.Writer 未 Close 导致响应体为空（浏览器 fetch 收到 200 但
+// body 为空）的线上级 bug。
+func TestGzipMiddlewareClosesStream(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"isSuccess":true,"data":[1,2,3]}`))
+	})
+	req := httptest.NewRequest("GET", "/api/test", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	gzipMiddleware(inner).ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	body, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("decompress: %v", err)
+	}
+	if string(body) != `{"isSuccess":true,"data":[1,2,3]}` {
+		t.Fatalf("gzip 响应体不完整: got %q", body)
+	}
+}
+
+// TestGzipMiddlewareSkipsProxy 验证代理路径不启用 gzip（流式媒体透传）。
+func TestGzipMiddlewareSkipsProxy(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`x`))
+	})
+	req := httptest.NewRequest("GET", "/api/proxy/media?url=http://8.8.8.8/v.mp4", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	gzipMiddleware(inner).ServeHTTP(rec, req)
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("proxy 路径不应压缩，got Content-Encoding=%q", got)
 	}
 }
