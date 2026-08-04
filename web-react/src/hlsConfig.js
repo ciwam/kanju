@@ -141,14 +141,29 @@ export function setupHlsErrorRecovery(hls, player) {
 export function setupStallRecovery(video, hls) {
   let stallCount = 0;
   let lastStallTime = 0;
+  let wasPaused = true;
 
   const checkStall = () => {
     if (!video || video.paused || video.ended || video.readyState >= 4) {
       if (video && video.readyState >= 4) stallCount = 0;
+      // 暂停/就绪期间标记：恢复播放后不把暂停前的 lastStallTime 当作
+      // 卡顿起点（否则恢复瞬间缓冲未就绪会被误判为停滞 3 秒触发
+      // currentTime += 0.1 的 seek，造成画面闪动）
+      if (video && video.paused) {
+        wasPaused = true;
+        lastStallTime = 0;
+      }
       return;
     }
 
     const now = Date.now();
+    // 刚恢复播放：重置计时基准，给缓冲留出正常时间（不立即进入卡顿判定）
+    if (wasPaused) {
+      wasPaused = false;
+      lastStallTime = now;
+      stallCount = 0;
+      return;
+    }
     if (video.currentTime === lastStallTime && video.readyState < 4) {
       if (now - lastStallTime > 3000) {
         stallCount++;

@@ -128,18 +128,6 @@ export default function useDPlayer({ containerRef, onState }) {
                       }
                     });
 
-                    hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                      if (video.buffered.length > 0) {
-                        const end = video.buffered.end(video.buffered.length - 1);
-                        const current = video.currentTime;
-                        if (end - current > 15) {
-                          try {
-                            video.buffered.start(0);
-                          } catch {}
-                        }
-                      }
-                    });
-
                     hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
                       logInfo("[HLS] Level switched:", data.level, data.auto);
                     });
