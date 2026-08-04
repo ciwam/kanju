@@ -287,14 +287,12 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		cnt := 0
 		if isSuccessWithData(res) {
-			if ch, ok := res["channels"].([]any); ok {
-				for _, c := range ch {
-					if cm, ok := c.(map[string]any); ok {
-						cm["_sourceName"] = source.Name
-						allChannels = append(allChannels, cm)
-						cnt++
-					}
-				}
+			// channels 可能是 []map[string]any（内存直接返回）或 []any（JSON
+			// 往返后）；用 channelsOf 统一兼容，避免类型断言漏掉全部选集
+			for _, cm := range channelsOf(res) {
+				cm["_sourceName"] = source.Name
+				allChannels = append(allChannels, cm)
+				cnt++
 			}
 			anySuccess = true
 			if cover == "" {
@@ -317,14 +315,10 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 					firstURL := getMapStr(arr[0], "url")
 					dres, de := s.getDetail(source, firstURL)
 					if de == nil && dres != nil {
-						if ch, ok := dres["channels"].([]any); ok {
-							for _, c := range ch {
-								if cm, ok := c.(map[string]any); ok {
-									cm["_sourceName"] = source.Name
-									allChannels = append(allChannels, cm)
-									cnt++
-								}
-							}
+						for _, cm := range channelsOf(dres) {
+							cm["_sourceName"] = source.Name
+							allChannels = append(allChannels, cm)
+							cnt++
 						}
 						anySuccess = true
 						if cover == "" {

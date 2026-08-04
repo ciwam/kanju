@@ -39,6 +39,13 @@ export default function History() {
   }
 
   function play(h) {
+    // 站源模式历史（豆瓣风控降级播放）：sourceUrl 是 json_api://vod/<id>，
+    // 进入站源模式详情页续播
+    if (h.sourceUrl?.startsWith("json_api://vod/")) {
+      const target = `/subject/source?sourceUrl=${encodeURIComponent(h.sourceUrl)}&sourceName=${encodeURIComponent(h.sourceName || "")}&sourceTitle=${encodeURIComponent(h.title || "")}&epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}`;
+      navigate(target);
+      return;
+    }
     const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1];
     if (id) {
       // 深链续播：把影片标识(title/cover/sourceUrl)一并带过去，

@@ -25,6 +25,14 @@ export default function Favorites() {
   }
 
   function openDetail(f) {
+    // 站源收藏（豆瓣风控降级搜索收藏）：detailUrl 是 json_api://vod/<id>，
+    // 进入站源模式详情页（与搜索结果行为一致）
+    if (f.detailUrl?.startsWith("json_api://vod/")) {
+      navigate(
+        `/subject/source?sourceUrl=${encodeURIComponent(f.detailUrl)}&sourceName=${encodeURIComponent(f.sourceName || "")}&sourceTitle=${encodeURIComponent(f.title || "")}`
+      );
+      return;
+    }
     const doubanId = f.detailUrl?.match(/subject\/(\d+)/)?.[1];
     if (doubanId) {
       navigate(`/subject/${doubanId}`);

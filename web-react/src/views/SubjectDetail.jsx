@@ -192,8 +192,9 @@ export default function SubjectDetail() {
   }, [id]);
 
   // 站源模式加载：直接调 /api/detail 解析该站源详情，渲染选集。
+  // sourceName 为空（旧版收藏未存站源名）时后端按全部站源合并返回。
   async function loadSourceDetail() {
-    if (!sourceUrl || !sourceName) {
+    if (!sourceUrl) {
       setError("缺少站源参数");
       setLoading(false);
       return;
@@ -202,11 +203,17 @@ export default function SubjectDetail() {
     try {
       const res = await api.getDetail(sourceUrl, sourceName, sourceTitle);
       if (res.isSuccess && res.channels?.length) {
-        const channels = res.channels.map((c) => ({ ...c, _sourceName: sourceName }));
+        // sourceName 为空时后端合并了多个源：每路 channel 自带 _sourceName
+        const channels = res.channels.map((c) => ({
+          ...c,
+          _sourceName: c._sourceName || sourceName,
+        }));
+        // 展示名：有站源名用站源名，否则用第一个 channel 的源名
+        const displaySource = sourceName || channels[0]?._sourceName || "";
         setData({ title: sourceTitle, cover: res.cover || "", url: sourceUrl });
         if (res.cover && !cover) setCoverSrc(coverURL(res.cover));
         setStreamStarted(true);
-        setSourceEntries([{ id: "source-" + Date.now(), sourceName, status: "ready", channels, cover: res.cover || "", intro: res.intro || "" }]);
+        setSourceEntries([{ id: "source-" + Date.now(), sourceName: displaySource, status: "ready", channels, cover: res.cover || "", intro: res.intro || "" }]);
         setStreamDone(true);
       } else {
         setError("该站源暂无可用选集");
@@ -897,7 +904,8 @@ export default function SubjectDetail() {
           title: data?.title || "",
           cover: data?.cover || "",
           detailUrl: data?.url || "",
-          sourceName: "",
+          // 站源模式（豆瓣降级搜索）收藏时带上站源名，收藏页点击可回详情
+          sourceName: isSourceMode ? sourceName : "",
         });
         logInfo("[Detail] saveFavorite done");
       }
