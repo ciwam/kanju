@@ -2218,11 +2218,9 @@ body {
   display: inline-block !important;
   visibility: visible !important;
 }
-/* 移动端控制栏隐藏时（视频播放中自动隐藏）：跟随整体隐藏 */
-.dplayer.dplayer-mobile.dplayer-hide-controller .dplayer-controller,
-.dplayer.dplayer-fullscreen.dplayer-hide-controller .dplayer-controller {
-  display: none !important;
-}
+/* 注意：控制栏隐藏时（.dplayer-hide-controller）不覆盖 display——
+ * DPlayer 原生用 opacity:0 + translateY(100%) 平滑过渡隐藏，若强制
+ * display:none 会硬切导致暂停/快进快退时画面闪烁。 */
 
 /* Search Page */
 .search-page {
