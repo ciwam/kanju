@@ -31,13 +31,28 @@ export default function Favorites() {
     }
   }
 
+  function handleKeyDown(e, f) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openDetail(f);
+    }
+  }
+
   if (loading) return <div className="loading">加载中...</div>;
 
   return (
     <div className="page">
       {list.length > 0 ? (
         list.map((f) => (
-          <div key={f.id} className="history-item" onClick={() => openDetail(f)}>
+          <div
+            key={f.id}
+            className="history-item"
+            role="button"
+            tabIndex={0}
+            aria-label={f.title}
+            onClick={() => openDetail(f)}
+            onKeyDown={(e) => handleKeyDown(e, f)}
+          >
             <div className="hi-cover">
               <Cover src={coverURL(f.cover)} title={f.title} phClass="hi-cover-ph" />
             </div>

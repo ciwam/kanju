@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -146,44 +147,63 @@ func (s *Server) handleCheckSourceUpdate(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, result)
 }
 
+// handleCheckAllSourceUpdates 并发检查所有站源的连通性/远程配置，
+// 避免串行逐个探测（每个源最长 8-10s 超时）把 admin 检查拖到几十秒。
 func (s *Server) handleCheckAllSourceUpdates(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.getAllSiteSources()
 	if err != nil {
 		writeJSON(w, 200, fail("获取站源失败"))
 		return
 	}
-	results := []map[string]any{}
+	const checkConcurrency = 6
+	type srcResult struct {
+		res map[string]any
+	}
+	ch := make(chan srcResult, len(sources))
+	sem := make(chan struct{}, checkConcurrency)
+	var wg sync.WaitGroup
 	for _, source := range sources {
-		res := map[string]any{
-			"name":          source.Name,
-			"baseUrl":       source.BaseURL,
-			"backupBaseUrl": source.BackupBaseURL,
-			"enabled":       source.IsDisable == 0,
-		}
-		testURL := buildTestURL(source.BaseURL, source.SearchURL)
-		reachable := isUrlReachable(testURL)
-		res["apiReachable"] = reachable
-		res["testUrl"] = testURL
-		if !reachable && source.BackupBaseURL != "" {
-			backupTest := buildTestURL(source.BackupBaseURL, source.SearchURL)
-			res["backupReachable"] = isUrlReachable(backupTest)
-			res["backupTestUrl"] = backupTest
-		}
-		if source.RemoteConfigURL != "" {
-			if cfg, e := fetchURLContent(source.RemoteConfigURL); e == nil {
-				res["hasRemoteConfig"] = true
-				res["remoteConfigUpdated"] = true
-				res["remoteConfig"] = cfg
-			} else {
-				res["hasRemoteConfig"] = true
-				res["remoteConfigUpdated"] = false
-				res["remoteConfigError"] = e.Error()
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(source *SiteSource) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			res := map[string]any{
+				"name":          source.Name,
+				"baseUrl":       source.BaseURL,
+				"backupBaseUrl": source.BackupBaseURL,
+				"enabled":       source.IsDisable == 0,
 			}
-		} else {
-			res["hasRemoteConfig"] = false
-			res["remoteConfigUpdated"] = false
-		}
-		results = append(results, res)
+			testURL := buildTestURL(source.BaseURL, source.SearchURL)
+			reachable := isUrlReachable(testURL)
+			res["apiReachable"] = reachable
+			res["testUrl"] = testURL
+			if !reachable && source.BackupBaseURL != "" {
+				backupTest := buildTestURL(source.BackupBaseURL, source.SearchURL)
+				res["backupReachable"] = isUrlReachable(backupTest)
+				res["backupTestUrl"] = backupTest
+			}
+			if source.RemoteConfigURL != "" {
+				if cfg, e := fetchURLContent(source.RemoteConfigURL); e == nil {
+					res["hasRemoteConfig"] = true
+					res["remoteConfigUpdated"] = true
+					res["remoteConfig"] = cfg
+				} else {
+					res["hasRemoteConfig"] = true
+					res["remoteConfigUpdated"] = false
+					res["remoteConfigError"] = e.Error()
+				}
+			} else {
+				res["hasRemoteConfig"] = false
+				res["remoteConfigUpdated"] = false
+			}
+			ch <- srcResult{res: res}
+		}(source)
+	}
+	go func() { wg.Wait(); close(ch) }()
+	results := []map[string]any{}
+	for r := range ch {
+		results = append(results, r.res)
 	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": results})
 }

@@ -51,6 +51,13 @@ export default function History() {
     }
   }
 
+  function handleKeyDown(e, h) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      play(h);
+    }
+  }
+
   function formatTimePos(seconds) {
     if (!seconds && seconds !== 0) return "";
     const s = Math.floor(seconds);
@@ -83,7 +90,15 @@ export default function History() {
     <div className="page">
       {list.length > 0 ? (
         list.map((h) => (
-          <div key={h.id} className="history-item" onClick={() => play(h)}>
+          <div
+            key={h.id}
+            className="history-item"
+            role="button"
+            tabIndex={0}
+            aria-label={h.title}
+            onClick={() => play(h)}
+            onKeyDown={(e) => handleKeyDown(e, h)}
+          >
             <div className="hi-cover">
               <Cover src={coverURL(h.cover)} title={h.title} phClass="hi-cover-ph" />
             </div>
