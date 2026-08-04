@@ -6,12 +6,8 @@ import { useAuth } from "../components/AuthContext";
 export default function Settings() {
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [importJson, setImportJson] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateResults, setUpdateResults] = useState(null);
   const [regOpen, setRegOpen] = useState(true);
   const [regLoading, setRegLoading] = useState(false);
   const [defaultMode, setDefaultMode] = useState("online");
@@ -150,94 +146,6 @@ export default function Settings() {
     }
   }
 
-  async function importSources() {
-    try {
-      const parsed = JSON.parse(importJson);
-      const sourcesArr = Array.isArray(parsed) ? parsed : [parsed];
-      const valid = sourcesArr.filter(
-        (s) => s && typeof s === "object" && s.baseUrl && typeof s.baseUrl === "string"
-      );
-      if (valid.length === 0) {
-        showToast("未找到有效的站源数据");
-        return;
-      }
-      await api.batchSaveSources(valid);
-      setShowImport(false);
-      setImportJson("");
-      loadSources();
-    } catch {
-      showToast("JSON 格式错误");
-    }
-  }
-
-  function exportSources() {
-    const json = JSON.stringify(sources, null, 2);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "kanju-sources.json";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function checkUpdates() {
-    setCheckingUpdate(true);
-    setUpdateResults(null);
-    try {
-      const res = await api.checkSourceUpdate();
-      if (res.isSuccess) {
-        setUpdateResults(res.data || []);
-        const updatable = (res.data || []).filter(
-          (r) => r.hasRemoteConfig && r.remoteConfigUpdated
-        );
-        if (updatable.length > 0) {
-          showToast(`发现 ${updatable.length} 个站源有更新`);
-        } else {
-          showToast("暂无站源更新");
-        }
-      } else {
-        showToast(res.errorMsg || "检查更新失败");
-      }
-    } catch (e) {
-      console.error("Check update failed:", e);
-      showToast("检查更新失败");
-    }
-    setCheckingUpdate(false);
-  }
-
-  async function applyUpdate(item) {
-    try {
-      const res = await api.applySourceUpdate(item.baseUrl, item.remoteConfig);
-      if (res.isSuccess) {
-        showToast(`${item.name} 已更新`);
-        loadSources();
-        setUpdateResults(null);
-      } else {
-        showToast(res.errorMsg || "更新失败");
-      }
-    } catch (e) {
-      console.error("Apply update failed:", e);
-      showToast("更新失败");
-    }
-  }
-
-  async function switchBackup(item) {
-    try {
-      const res = await api.switchToBackup(item.baseUrl);
-      if (res.isSuccess) {
-        showToast(res.msg || "已切换到备用地址");
-        loadSources();
-        setUpdateResults(null);
-      } else {
-        showToast(res.errorMsg || "切换失败");
-      }
-    } catch (e) {
-      console.error("Switch backup failed:", e);
-      showToast("切换失败");
-    }
-  }
-
   if (loading) return <div className="loading">加载中...</div>;
 
   return (
@@ -366,21 +274,6 @@ export default function Settings() {
       <div className="settings-section">
         <div className="section-header">
           <h3>站源管理</h3>
-          <div className="section-actions">
-            <button className="btn-outline" onClick={() => setShowImport(true)}>
-              导入
-            </button>
-            <button className="btn-outline" onClick={exportSources}>
-              导出
-            </button>
-            <button
-              className="btn-outline btn-check-update"
-              onClick={checkUpdates}
-              disabled={checkingUpdate}
-            >
-              {checkingUpdate ? "检查中..." : "检查更新"}
-            </button>
-          </div>
         </div>
 
         {sources.length > 0 ? (
@@ -406,70 +299,9 @@ export default function Settings() {
             ))}
           </div>
         ) : (
-          <div className="empty-tip">暂无站源，请导入</div>
-        )}
-
-        {updateResults && updateResults.length > 0 && (
-          <div className="update-results">
-            <h4>检查结果</h4>
-            <div className="update-list">
-              {updateResults.map((item, idx) => (
-                <div key={idx} className="update-item">
-                  <div className="update-info">
-                    <span className="update-name">{item.name}</span>
-                    <span className={`update-status ${item.apiReachable ? "online" : "offline"}`}>
-                      {item.apiReachable ? "可用" : "不可用"}
-                    </span>
-                    {item.backupBaseUrl && !item.apiReachable && item.backupReachable && (
-                      <span className="update-config has-update">备用可用</span>
-                    )}
-                    {item.hasRemoteConfig && (
-                      <span
-                        className={`update-config ${item.remoteConfigUpdated ? "has-update" : ""}`}
-                      >
-                        {item.remoteConfigUpdated ? "有更新" : "已是最新"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="update-actions">
-                    {!item.apiReachable && item.backupBaseUrl && item.backupReachable && (
-                      <button className="btn-apply-update" onClick={() => switchBackup(item)}>
-                        切换备用
-                      </button>
-                    )}
-                    {item.hasRemoteConfig && item.remoteConfigUpdated && (
-                      <button className="btn-apply-update" onClick={() => applyUpdate(item)}>
-                        应用更新
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <div className="empty-tip">暂无站源</div>
         )}
       </div>
-      )}
-
-      {showImport && (
-        <div className="modal-overlay" onClick={() => setShowImport(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>导入站源</h3>
-            <textarea
-              value={importJson}
-              onChange={(e) => setImportJson(e.target.value)}
-              placeholder="粘贴站源 JSON..."
-            />
-            <div className="modal-buttons">
-              <button className="btn-cancel" onClick={() => setShowImport(false)}>
-                取消
-              </button>
-              <button className="btn-confirm" onClick={importSources}>
-                导入
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {confirmDelete && (
