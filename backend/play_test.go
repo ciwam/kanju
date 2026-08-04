@@ -102,3 +102,48 @@ func TestTitlesMatch(t *testing.T) {
 		}
 	}
 }
+
+// TestIsPlaylistBody 验证播放列表文本识别：上游直接返回 #EXTM3U 文本时
+// （无后缀目录式 m3u8 URL），原 URL 应被识别为 m3u8 而非回退 iframe。
+func TestIsPlaylistBody(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"标准播放列表", "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:8.0,\nseg0.ts\n#EXT-X-ENDLIST\n", true},
+		{"前导空白", "  \n#EXTM3U\n#EXT-X-VERSION:3\n", true},
+		{"HTML 页面", "<html><body>403 Forbidden</body></html>", false},
+		{"JSON 错误", `{"code":403}`, false},
+		{"空串", "", false},
+	}
+	for _, c := range cases {
+		if got := isPlaylistBody(c.body); got != c.want {
+			t.Errorf("%s: isPlaylistBody = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestMediaTypeFromContentType 验证 Content-Type 到播放类型的映射
+// （无后缀目录 URL 的探测判定）。
+func TestMediaTypeFromContentType(t *testing.T) {
+	cases := []struct {
+		ct   string
+		want string
+	}{
+		{"application/vnd.apple.mpegurl", "m3u8"},
+		{"application/x-mpegurl", "m3u8"},
+		{"application/vnd.apple.mpegurl; charset=utf-8", "m3u8"},
+		{"application/dash+xml", "mpd"},
+		{"video/mp4", "mp4"},
+		{"video/x-flv", "flv"},
+		{"text/html", ""},
+		{"application/json", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := mediaTypeFromContentType(c.ct); got != c.want {
+			t.Errorf("mediaTypeFromContentType(%q) = %q, want %q", c.ct, got, c.want)
+		}
+	}
+}

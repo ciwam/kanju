@@ -628,6 +628,58 @@ func extractPlayURL(htmlText string) (string, bool) {
 	return "", false
 }
 
+// mediaTypeFromContentType 把响应的 Content-Type 映射为播放类型
+// （m3u8/mpd/mp4/flv），无法识别返回空串。纯函数便于单测。
+func mediaTypeFromContentType(ct string) string {
+	ct = strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+	switch {
+	case ct == "application/vnd.apple.mpegurl" || ct == "application/x-mpegurl":
+		return "m3u8"
+	case ct == "application/dash+xml":
+		return "mpd"
+	case strings.HasPrefix(ct, "video/mp4"):
+		return "mp4"
+	case strings.HasPrefix(ct, "video/x-flv"):
+		return "flv"
+	}
+	return ""
+}
+
+// probeURLMediaType 对无后缀但疑似媒体的 URL 做一次轻量探测：
+// 发 GET 请求仅读响应头（body 立即关闭），按 Content-Type 判断是否为
+// 可直接播放的媒体（m3u8/mp4/flv/mpd）。识别"目录式"媒体地址
+// （如 https://.../video/ 实际返回 m3u8 播放列表），避免被误判为
+// iframe 页面导致播放失败。返回空串表示不是媒体。
+// 注意：请求头与 fetchPage 保持一致（仅 UA，不带 Referer）——部分上游
+// 对跨路径 Referer 敏感会 403，而 fetchPage 不带 Referer 反而能取到。
+func probeURLMediaType(rawURL string) string {
+	if !isURLSafeForFetch(rawURL) {
+		return ""
+	}
+	client := safeHTTPClient(8 * time.Second)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return ""
+	}
+	return mediaTypeFromContentType(resp.Header.Get("Content-Type"))
+}
+
+// isPlaylistBody 判断响应体是否为 HLS 播放列表文本（#EXTM3U 开头）。
+// 纯函数便于单测；上游直接返回播放列表时（无后缀目录式 m3u8 URL），
+// 原 URL 即媒体地址，无需正则提取。
+func isPlaylistBody(text string) bool {
+	return strings.HasPrefix(strings.TrimSpace(text), "#EXTM3U")
+}
+
 func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 	logInfo("play resolve: url=%s", playURL)
 	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
@@ -639,12 +691,24 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 		return nil, err
 	}
 	baseURL := getBaseURL(playURL)
+	// 上游直接返回播放列表文本（无后缀目录式 m3u8 URL）：无需正则提取，
+	// 原 URL 即媒体地址，直接按 m3u8 处理（正则匹配不到相对路径的列表）。
+	if isPlaylistBody(htmlText) {
+		logInfo("play resolved(playlist-body): url=%s type=m3u8", playURL)
+		return map[string]any{"isSuccess": true, "url": playURL, "type": "m3u8"}, nil
+	}
 	if u, ok := extractPlayURL(htmlText); ok {
 		if !strings.HasPrefix(u, "http") {
 			u = resolveURL(playURL, baseURL, u)
 		}
 		logInfo("play resolved: url=%s type=%s", u, playType(u))
 		return map[string]any{"isSuccess": true, "url": u, "type": playType(u)}, nil
+	}
+	// 正则提取失败：URL 本身可能是无后缀的媒体地址（目录式 m3u8 等），
+	// 探测 Content-Type 识别，避免把播放列表误当 iframe 页面导致播放失败。
+	if mt := probeURLMediaType(playURL); mt != "" {
+		logInfo("play resolved(probe): url=%s type=%s", playURL, mt)
+		return map[string]any{"isSuccess": true, "url": playURL, "type": mt}, nil
 	}
 	logInfo("play resolved: url=%s type=iframe(fallback)", playURL)
 	return map[string]any{"isSuccess": true, "url": playURL, "type": "iframe"}, nil
