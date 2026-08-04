@@ -18,6 +18,15 @@ import (
 	"unicode/utf8"
 )
 
+// dbPathForExe 返回给定可执行文件路径对应的默认数据库路径：
+// 恒为 <可执行文件所在目录>/data/kanju.db，与程序所在目录绑定。
+func dbPathForExe(exe string) string {
+	if dir := filepath.Dir(exe); dir != "" {
+		return filepath.Join(dir, "data", "kanju.db")
+	}
+	return DefaultDBPath
+}
+
 // resolveDBPath returns the database file path.
 // If dbPath is explicitly provided (via --db) it is used as-is (absolute or
 // relative to the current working directory), after cleaning to prevent path
@@ -34,15 +43,7 @@ func resolveDBPath(dbPath string) string {
 		return cleaned
 	}
 	if exe, err := os.Executable(); err == nil {
-		if dir := filepath.Dir(exe); dir != "" {
-			// 本地构建产物位于 dist/ 下，而构建脚本的 clean 会 rm -rf dist，
-			// 会把历史/收藏等用户数据一并删除。若可执行文件处于名为 dist 的目录，
-			// 则把数据落到上一级目录的 data/，使其躲过 clean，避免重建即丢数据。
-			if filepath.Base(dir) == "dist" {
-				return filepath.Join(filepath.Dir(dir), "data", "kanju.db")
-			}
-			return filepath.Join(dir, "data", "kanju.db")
-		}
+		return dbPathForExe(exe)
 	}
 	return DefaultDBPath
 }
