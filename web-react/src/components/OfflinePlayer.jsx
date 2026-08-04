@@ -54,11 +54,37 @@ async function swReady() {
 // instantiates the loader with `new config.loader(config)` — it expects a
 // CLASS, not an instance, so we cannot pass `new OfflineLoader(downloadId)`.
 
-export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
+export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onProgress }) {
   const containerRef = useRef(null);
   const objectUrlRef = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
   const [cache, setCache] = useState(null); // { status, downloaded, total }
+
+  // 周期进度上报（父组件用于写入观看历史）：每 15s 用当前 video 的
+  // 实际播放位置回调一次 onProgress({ currentTime, duration })。播放器
+  // 实例/视频元素由本组件持有，父组件无法直接读取，故必须经此回调。
+  useEffect(() => {
+    if (!onProgress) return;
+    const timer = setInterval(() => {
+      const video = containerRef.current?.querySelector("video");
+      if (!video) return;
+      onProgress({
+        currentTime: video.currentTime || 0,
+        duration: video.duration || 0,
+      });
+    }, 15000);
+    // 卸载时（切换选集/离开页面）补一次最终进度，避免周期上报漏掉尾部
+    return () => {
+      clearInterval(timer);
+      const video = containerRef.current?.querySelector("video");
+      if (video) {
+        onProgress({
+          currentTime: video.currentTime || 0,
+          duration: video.duration || 0,
+        });
+      }
+    };
+  }, [onProgress]);
 
   useEffect(() => {
     let cancelled = false;
@@ -197,6 +223,16 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded }) {
       const handleEnded = () => {
         if (cancelled) return;
         opLog("handleEnded: 选集播放完毕，触发 onEnded");
+        // 播放完成时上报最终进度，避免周期上报（15s）漏掉结尾几秒
+        if (onProgress) {
+          const video = dp && dp.video;
+          if (video) {
+            onProgress({
+              currentTime: video.currentTime || 0,
+              duration: video.duration || 0,
+            });
+          }
+        }
         onEnded && onEnded();
       };
       if (cancelled) return;

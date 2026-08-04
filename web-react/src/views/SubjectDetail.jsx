@@ -659,6 +659,21 @@ export default function SubjectDetail() {
     destroyInlinePlayer();
     logInfo("[PlayMode] switchToProgressive: 立即 setPlayMode(progressive)");
     setPlayMode("progressive");
+    // 边下边播同样需要写入历史（此前只有在线播放会写；离线播放器持有 video，
+    // 进度由 onProgress 回调周期上报）。起点先写一条 0 进度记录，保证历史页可见。
+    api
+      .saveHistory({
+        title: data?.title || searchParams.get("title") || "",
+        cover: data?.cover || coverSrc || searchParams.get("cover") || "",
+        sourceName: "",
+        sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
+        episodeTitle: loc.ep.title || "",
+        playUrl: loc.ep.url,
+        position: Math.floor(currentStartPosRef.current || 0),
+        duration: 0,
+      })
+      .then(() => logInfo("[Player] saveHistory(progressive) success"))
+      .catch((e) => logError("[Player] saveHistory(progressive) error:", e));
     // 后台启动 / 续传下载，不阻塞 UI 切换
     try {
       const existing = await getDownload(did);
@@ -680,6 +695,25 @@ export default function SubjectDetail() {
     } catch (e) {
       logError("[progressive] 启动下载失败", e);
     }
+  }
+
+  // 边下边播的周期进度上报：写入与在线播放一致的历史记录。
+  // 卸载/暂停时最终保存由 OfflinePlayer 的 onProgress 周期 + 父组件卸载兜底完成。
+  function handleOfflineProgress({ currentTime, duration }) {
+    const loc = currentLocRef.current;
+    if (!loc?.ep) return;
+    api
+      .saveHistory({
+        title: data?.title || searchParams.get("title") || "",
+        cover: data?.cover || coverSrc || searchParams.get("cover") || "",
+        sourceName: "",
+        sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
+        episodeTitle: loc.ep.title || "",
+        playUrl: loc.ep.url,
+        position: Math.floor(currentTime || 0),
+        duration: Math.floor(duration || 0),
+      })
+      .catch((e) => logError("[Player] saveDetailProgress(progressive) error:", e));
   }
 
   function switchToOnline() {
@@ -977,6 +1011,7 @@ export default function SubjectDetail() {
                 downloadId={currentLocRef.current.did}
                 startPos={currentStartPosRef.current}
                 onEnded={() => handleEpisodeEnded(currentLocRef.current?.did)}
+                onProgress={handleOfflineProgress}
               />
             </div>
           ) : !showPlayer && firstEpisode ? (

@@ -125,6 +125,13 @@ export default function Player() {
 
   async function switchToProgressive() {
     if (!progressiveDid) return;
+    progressiveStartPosRef.current = dpRef.current?.video?.currentTime || startPos;
+    // 边下边播起点写入历史（在线路径由 loadPlayer 起点写入；离线播放器
+    // 持有 video，进度由 onProgress 回调周期上报）。
+    saveProgressWith(
+      progressiveStartPosRef.current,
+      dpRef.current?.video?.duration || 0
+    );
     try {
       const existing = await getDownload(progressiveDid);
       const s = existing?.status;
@@ -144,9 +151,13 @@ export default function Player() {
     } catch (e) {
       logError("[progressive] 启动下载失败", e);
     }
-    progressiveStartPosRef.current = dpRef.current?.video?.currentTime || startPos;
     destroyOnlinePlayer();
     setPlayMode("progressive");
+  }
+
+  // 边下边播的周期进度上报：OfflinePlayer 回调，写历史。
+  function handleOfflineProgress({ currentTime, duration }) {
+    saveProgressWith(currentTime, duration);
   }
 
   function switchToOnline() {
@@ -174,6 +185,12 @@ export default function Player() {
 
   function saveProgress() {
     if (!dpRef.current?.video) return;
+    saveProgressWith(dpRef.current.video.currentTime, dpRef.current.video.duration);
+  }
+
+  // 通用历史保存：在线播放读 dpRef 的 video；边下边播由 OfflinePlayer
+  // 的 onProgress 回调传入离线 video 的实际进度。
+  function saveProgressWith(position, duration) {
     saveChainRef.current = saveChainRef.current
       .then(() =>
         api.saveHistory({
@@ -183,8 +200,8 @@ export default function Player() {
           sourceUrl,
           episodeTitle: title,
           playUrl: url,
-          position: Math.floor(dpRef.current.video.currentTime || 0),
-          duration: Math.floor(dpRef.current.video.duration || 0),
+          position: Math.floor(position || 0),
+          duration: Math.floor(duration || 0),
         })
       )
       .catch((e) => logError("Failed to save progress:", e));
@@ -231,6 +248,7 @@ export default function Player() {
               downloadId={progressiveDid}
               startPos={progressiveStartPosRef.current}
               onEnded={() => handleEpisodeEnded(progressiveDid)}
+              onProgress={handleOfflineProgress}
             />
           </div>
         ) : playerLoading ? (
