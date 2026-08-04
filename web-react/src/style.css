@@ -2192,6 +2192,38 @@ body {
   height: 100%;
 }
 
+/* ===== 移动端全屏控制栏按钮可见性修复 =====
+ * DPlayer 移动端（.dplayer-mobile）CSS 会把部分控制按钮 display:none
+ * （play-icon/volume/comment/camera 等），全屏切换时类切换不完整，
+ * 导致控制栏显示时上锁/倍率/暂停等按钮间歇性不可见。
+ * 这里仅在控制栏可见时（无 .dplayer-hide-controller）强制显示按钮，
+ * 控制栏隐藏时仍跟随整体隐藏（正常行为）。
+ */
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-play-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-volume,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-camera-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-airplay-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-chromecast-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-comment-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-lock-icon,
+.dplayer.dplayer-mobile:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-rate-icon {
+  display: inline-block !important;
+  visibility: visible !important;
+}
+/* 全屏（DPlayer web 全屏与浏览器全屏）控制栏可见时同理 */
+.dplayer.dplayer-fullscreen:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-play-icon,
+.dplayer.dplayer-fullscreen:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-lock-icon,
+.dplayer.dplayer-fullscreen:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-rate-icon,
+.dplayer.dplayer-fullscreen:not(.dplayer-hide-controller) .dplayer-controller .dplayer-icons .dplayer-setting-icon {
+  display: inline-block !important;
+  visibility: visible !important;
+}
+/* 移动端控制栏隐藏时（视频播放中自动隐藏）：跟随整体隐藏 */
+.dplayer.dplayer-mobile.dplayer-hide-controller .dplayer-controller,
+.dplayer.dplayer-fullscreen.dplayer-hide-controller .dplayer-controller {
+  display: none !important;
+}
+
 /* Search Page */
 .search-page {
   max-width: var(--max-w);
