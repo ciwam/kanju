@@ -682,6 +682,30 @@ func isPlaylistBody(text string) bool {
 
 func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 	logInfo("play resolve: url=%s", playURL)
+	// 站源聚合搜索（豆瓣降级）返回的 json_api://vod/<id> 伪协议地址：
+	// 先按详情解析出第一个可播放的选集，再走正常解析流程。
+	if strings.HasPrefix(playURL, "json_api://vod/") {
+		vodID := strings.TrimPrefix(playURL, "json_api://vod/")
+		sources, err := s.getActiveSiteSources()
+		if err != nil || len(sources) == 0 {
+			return nil, fmt.Errorf("获取站源失败")
+		}
+		for _, source := range sources {
+			detail, e := s.getDetailViaJsonApi(source, vodID)
+			if e != nil {
+				continue
+			}
+			for _, ch := range channelsOf(detail) {
+				for _, ep := range episodesOf(ch) {
+					if u := getMapStr(ep, "url"); u != "" {
+						logInfo("play resolve(json_api): vod=%s first ep url=%s", vodID, u)
+						return s.getPlayUrl(u)
+					}
+				}
+			}
+		}
+		return nil, fmt.Errorf("站源未找到可播放地址")
+	}
 	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
 		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
 		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil

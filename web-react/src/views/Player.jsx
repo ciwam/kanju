@@ -104,8 +104,9 @@ export default function Player() {
         setPlayerUrl(res.url);
         setIsIframe(res.type === "iframe");
         if (res.type !== "iframe") {
+          // 播放器初始化交由 useEffect(playerUrl) 触发：确保容器渲染提交后
+          // 再执行（setTimeout(0) 会在 React 提交前运行导致 containerRef 为 null）
           setPlayerLoading(false);
-          setTimeout(() => initPlayer(res.url, res.type), 0);
           return;
         }
       } else {
@@ -118,6 +119,13 @@ export default function Player() {
     }
     setPlayerLoading(false);
   }
+
+  // 非 iframe 播放地址就绪后初始化播放器（渲染提交后 containerRef 必非 null）
+  useEffect(() => {
+    if (!playerUrl || isIframe) return;
+    initPlayer(playerUrl, "auto");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerUrl, isIframe]);
 
   function destroyOnlinePlayer() {
     destroyDPlayer();

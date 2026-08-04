@@ -24,6 +24,7 @@ export default function Search() {
       rate: item.rate,
       year: item.year || "",
       episodesInfo: item.episodesInfo || "",
+      sourceName: item.sourceName || "",
     }),
     []
   );
@@ -66,7 +67,13 @@ export default function Search() {
   }, [query, doSearch]);
 
   // 完全复用首页点击进入的详情页：提取豆瓣 id 后跳转到 /subject/:id
+  // 站源搜索结果（豆瓣风控降级）直接进站源详情页播放
   function openDouban(item) {
+    if (item.sourceName) {
+      logInfo("[Search] 点击站源结果:", item.title, "source=", item.sourceName);
+      navigate(`/player?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}`);
+      return;
+    }
     const id = item.url.match(/subject\/(\d+)/)?.[1];
     if (id) {
       logInfo("[Search] 点击影片:", item.title, "subjectId=", id);
@@ -87,7 +94,9 @@ export default function Search() {
         {loading && <div className="loading">搜索中...</div>}
 
         {!loading && searched && items.length === 0 && (
-          <div className="empty-tip">未找到相关影片</div>
+          <div className="empty-tip">
+            未找到相关影片（豆瓣接口可能暂时受限，稍后重试或换一个关键词）
+          </div>
         )}
 
         {items.length > 0 && (
@@ -110,6 +119,7 @@ export default function Search() {
                 <div className="card-info">
                   <div className="card-title">{item.title}</div>
                   {item.episodesInfo && <div className="card-sub">{item.episodesInfo}</div>}
+                  {item.sourceName && <div className="card-sub source-tag">站源 · {item.sourceName}</div>}
                 </div>
               </div>
             ))}

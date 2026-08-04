@@ -367,33 +367,80 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 // shape of the homepage grid so the search page can reuse the same cards and
 // navigate to /subject/:id. It uses Douban's suggest endpoint, which is stable
 // and returns id/title/url/cover for each match.
+//
+// 风控降级链路（豆瓣 suggest 被风控/限流时依次尝试）：
+//   1. suggest 接口（JSON，最稳定）
+//   2. 网页搜索页抓取（search/?q=，桌面 UA 模拟浏览器）
+//   3. 站源关键词搜索（全部启用站源聚合，见 searchSiteSources）
+// 结果按关键词缓存（5 分钟 TTL），风控期间重复搜索命中缓存仍有结果。
 func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
 		writeJSON(w, 200, fail("搜索词不能为空"))
 		return
 	}
+	if cached, ok := doubanSearchCacheGet(keyword); ok {
+		logInfo("douban search: keyword=%q cache HIT results=%d", keyword, len(cached))
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": cached})
+		return
+	}
+
+	var list []map[string]any
+	// 1) suggest JSON 接口
+	if items, ok := doubanSuggest(keyword); ok {
+		list = dedupeDouban(items)
+		logInfo("douban search: keyword=%q via suggest results=%d", keyword, len(list))
+		if len(list) > 0 {
+			doubanSearchCachePut(keyword, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+			return
+		}
+	}
+	// 2) 网页搜索页抓取（suggest 风控/空结果时的降级）
+	if items, ok := doubanSearchHTML(keyword); ok && len(items) > 0 {
+		list = dedupeDouban(items)
+		logInfo("douban search: keyword=%q via html results=%d", keyword, len(list))
+		doubanSearchCachePut(keyword, list)
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+		return
+	}
+	// 3) 站源聚合搜索兜底（豆瓣完全不可用时的最后手段）
+	if items, ok := s.searchSiteSources(keyword); ok && len(items) > 0 {
+		logInfo("douban search: keyword=%q via sites results=%d", keyword, len(items))
+		doubanSearchCachePut(keyword, items)
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": items})
+		return
+	}
+	// 全部降级失败：返回空结果（前端提示）
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": []any{}})
+}
+
+// doubanSuggest 请求豆瓣 suggest JSON 接口。返回 (结果, 是否成功)；
+// 风控返回非 JSON 或网络错误时 ok=false。
+func doubanSuggest(keyword string) ([]map[string]any, bool) {
 	u := "https://movie.douban.com/j/subject_suggest?q=" + url.QueryEscape(keyword)
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
 	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
-		writeJSON(w, 200, fail("搜索失败，请稍后重试"))
-		return
+		return nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
-		return
+		return nil, false
 	}
 	b, _ := io.ReadAll(resp.Body)
 	var items []map[string]any
 	if err := json.Unmarshal(b, &items); err != nil {
-		// Non-JSON (e.g. empty/captcha) -> treat as no results rather than error.
-		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": []any{}})
-		return
+		// 风控挑战页 / 空响应：非 JSON 视为失败（触发降级）
+		return nil, false
 	}
+	return items, true
+}
+
+// dedupeDouban 按豆瓣 id 去重并规整为前端卡片字段。
+func dedupeDouban(items []map[string]any) []map[string]any {
 	seen := map[string]bool{}
 	list := []map[string]any{}
 	for _, it := range items {
@@ -412,8 +459,149 @@ func (s *Server) handleDoubanSearch(w http.ResponseWriter, keyword string) {
 			"episodesInfo": "",
 		})
 	}
-	logInfo("douban search: keyword=%q results=%d", keyword, len(list))
-	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+	return list
+}
+
+// doubanSearchHTML 抓取豆瓣网页搜索页并解析结果列表。
+// suggest 接口被风控时的降级路径：以桌面浏览器 UA + Referer 模拟真实访问。
+func doubanSearchHTML(keyword string) ([]map[string]any, bool) {
+	u := "https://www.douban.com/search?q=" + url.QueryEscape(keyword)
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", desktopUA)
+	req.Header.Set("Referer", "https://www.douban.com/")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	client := safeHTTPClient(12 * time.Second)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, false
+	}
+	b, _ := io.ReadAll(resp.Body)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(b)))
+	if err != nil {
+		return nil, false
+	}
+	items := []map[string]any{}
+	// 豆瓣搜索页结构：.result 每条包含 .title a（href 含 subject/<id>/）与 img
+	doc.Find(".result").Each(func(_ int, sel *goquery.Selection) {
+		href, _ := sel.Find(".title a").First().Attr("href")
+		id := ""
+		if m := regexp.MustCompile(`subject/(\d+)/`).FindStringSubmatch(href); len(m) > 1 {
+			id = m[1]
+		}
+		title := strings.TrimSpace(sel.Find(".title").First().Text())
+		if id == "" || title == "" {
+			return
+		}
+		cover, _ := sel.Find("img").First().Attr("src")
+		items = append(items, map[string]any{
+			"id":    id,
+			"title": title,
+			"img":   cover,
+			"url":   "https://movie.douban.com/subject/" + id + "/",
+			"year":  "",
+		})
+	})
+	return items, len(items) > 0
+}
+
+// searchSiteSources 对所有启用站源做关键词搜索并聚合结果（去重）。
+// 豆瓣完全不可用时的最后兜底：结果卡片直接可进站源详情页播放。
+func (s *Server) searchSiteSources(keyword string) ([]map[string]any, bool) {
+	sources, err := s.getActiveSiteSources()
+	if err != nil || len(sources) == 0 {
+		return nil, false
+	}
+	const siteSearchConcurrency = 8
+	type siteResult struct {
+		items []map[string]any
+	}
+	ch := make(chan siteResult, len(sources))
+	sem := make(chan struct{}, siteSearchConcurrency)
+	var wg sync.WaitGroup
+	for _, source := range sources {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(source *SiteSource) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			res, e := s.search(source, keyword)
+			if e != nil {
+				ch <- siteResult{}
+				return
+			}
+			items := dataArray(res)
+			for _, it := range items {
+				it["sourceName"] = source.Name
+			}
+			ch <- siteResult{items: items}
+		}(source)
+	}
+	go func() { wg.Wait(); close(ch) }()
+	seen := map[string]bool{}
+	list := []map[string]any{}
+	for r := range ch {
+		for _, it := range r.items {
+			key := getMapStr(it, "sourceName") + "|" + getMapStr(it, "title")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			list = append(list, map[string]any{
+				"title":        getMapStr(it, "title"),
+				"cover":        getMapStr(it, "cover"),
+				"url":          getMapStr(it, "url"),
+				"sourceName":   getMapStr(it, "sourceName"),
+				"rate":         "",
+				"year":         "",
+				"episodesInfo": "",
+			})
+		}
+	}
+	return list, len(list) > 0
+}
+
+// ---- 豆瓣搜索结果缓存（风控期间仍能返回历史结果） ----
+
+type doubanCacheEntry struct {
+	items []map[string]any
+	exp   time.Time
+}
+
+var (
+	doubanCacheMu sync.Mutex
+	doubanCache   = map[string]doubanCacheEntry{}
+)
+
+const doubanCacheTTL = 10 * time.Minute
+const doubanCacheMaxSize = 200
+
+func doubanSearchCacheGet(keyword string) ([]map[string]any, bool) {
+	doubanCacheMu.Lock()
+	defer doubanCacheMu.Unlock()
+	e, ok := doubanCache[keyword]
+	if !ok || time.Now().After(e.exp) {
+		if ok {
+			delete(doubanCache, keyword)
+		}
+		return nil, false
+	}
+	return e.items, true
+}
+
+func doubanSearchCachePut(keyword string, items []map[string]any) {
+	doubanCacheMu.Lock()
+	defer doubanCacheMu.Unlock()
+	if _, exists := doubanCache[keyword]; !exists && len(doubanCache) >= doubanCacheMaxSize {
+		for k := range doubanCache {
+			delete(doubanCache, k)
+			break
+		}
+	}
+	doubanCache[keyword] = doubanCacheEntry{items: items, exp: time.Now().Add(doubanCacheTTL)}
 }
 
 // doubanCoverViaSuggest resolves a subject's poster by querying Douban's
