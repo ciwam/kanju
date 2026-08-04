@@ -21,13 +21,23 @@ var (
 	reWhitespace  = regexp.MustCompile(`\s+`)
 )
 
+// trustProxy 控制 clientIP 是否信任反向代理设置的 X-Forwarded-For / X-Real-IP。
+// 默认关闭：服务直接对客户端开放时，XFF 完全可由客户端伪造，若被限流逻辑信任
+// 即可绕过登录/注册/搜索限流。仅在服务确实位于可信反向代理之后（由部署者显式
+// 通过 --trust-proxy 开启）时才应读取这些头。
+var trustProxy = false
+
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return xri
+	// 仅在显式信任反向代理时读取 XFF/X-Real-IP；否则一律用 TCP 对端地址，
+	// 防止客户端伪造 XFF 绕过 IP 限流。
+	if trustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[0])
+		}
+		if xri := r.Header.Get("X-Real-IP"); xri != "" {
+			return xri
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -87,9 +97,13 @@ func buildTestURL(baseURL, searchURL string) string {
 // ---- source update ----
 
 func (s *Server) handleCheckSourceUpdate(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
 	var baseURL string
 	if r.Method == http.MethodPost {
-		m, _ := readJSONMap(r)
+		m, _ := readJSONMap(w, r)
 		baseURL = getStr(m, "baseUrl")
 	} else {
 		baseURL = r.URL.Query().Get("baseUrl")
@@ -175,7 +189,11 @@ func (s *Server) handleCheckAllSourceUpdates(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleApplySourceUpdate(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -222,7 +240,11 @@ func (s *Server) handleApplySourceUpdate(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleSwitchToBackup(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return

@@ -290,7 +290,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "注册尝试过于频繁，请5分钟后再试"})
 		return
 	}
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
 		return
@@ -302,7 +302,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	setAuthCookie(w, u.Token.String, r)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
-		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
+		"id": u.ID, "username": u.Username, "role": u.Role,
 	}})
 }
 
@@ -312,7 +312,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "登录尝试过于频繁，请5分钟后再试"})
 		return
 	}
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
 		return
@@ -324,7 +324,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	setAuthCookie(w, u.Token.String, r)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{
-		"id": u.ID, "username": u.Username, "role": u.Role, "token": u.Token.String,
+		"id": u.ID, "username": u.Username, "role": u.Role,
 	}})
 }
 
@@ -439,7 +439,7 @@ func (s *Server) handleSetRegistration(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
 		return
@@ -493,12 +493,12 @@ func (s *Server) getUserDefaultPlayMode(userID int64) string {
 func (s *Server) handleGetDefaultPlayMode(w http.ResponseWriter, r *http.Request) {
 	u, err := s.requireUser(r) // 任意登录用户均可读取自己的偏好
 	if err != nil {
-		fmt.Printf("[PlayMode][BACKEND] GET 未登录拒绝: %v\n", err)
+		logInfo("[PlayMode][BACKEND] GET 未登录拒绝: %v", err)
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
 	mode := s.getUserDefaultPlayMode(u.ID)
-	fmt.Printf("[PlayMode][BACKEND] GET userID=%d 返回 mode=%s\n", u.ID, mode)
+	logInfo("[PlayMode][BACKEND] GET userID=%d 返回 mode=%s", u.ID, mode)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"mode": mode}})
 }
 
@@ -508,7 +508,7 @@ func (s *Server) handleSetDefaultPlayMode(w http.ResponseWriter, r *http.Request
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
 		return
@@ -548,7 +548,7 @@ func (s *Server) handleSetAutoDeletePlayed(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
 		return

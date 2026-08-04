@@ -22,16 +22,16 @@ export default function Settings() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    loadSources();
-    // GET /settings/registration 为公开接口（登录页也需读取），此处直接拉取；
-    // 是否在「系统设置」中展示开关仍由下方 user.role === "admin" 控制。
     loadRegSetting();
     loadDefaultMode();
     loadAutoDeletePlayed();
+    if (user?.role === "admin") {
+      loadSources();
+    }
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [user]);
 
   async function loadSources() {
     setLoading(true);
@@ -362,6 +362,7 @@ export default function Settings() {
         </div>
       )}
 
+      {user && user.role === "admin" && (
       <div className="settings-section">
         <div className="section-header">
           <h3>站源管理</h3>
@@ -448,6 +449,7 @@ export default function Settings() {
           </div>
         )}
       </div>
+      )}
 
       {showImport && (
         <div className="modal-overlay" onClick={() => setShowImport(false)}>

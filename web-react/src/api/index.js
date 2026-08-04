@@ -30,13 +30,10 @@ function notifyUnauthorized() {
 }
 
 async function request(url, options = {}) {
-  const { signal, ...fetchOptions } = options;
-  // Token 由后端通过 httpOnly Cookie (kanju_token) 自动携带，
-  // 前端不再手动管理 Authorization header，防范 XSS 窃取风险。
-  // 保留 Authorization header 作为兼容旧 API 工具（curl/postman）的降级方案。
+  const { signal, silent = false, ...fetchOptions } = options;
+  // 鉴权由后端 httpOnly Cookie (kanju_token) 自动携带，前端不存 token，
+  // 避免 token 落入 localStorage / 暴露给 XSS。
   const headers = { "Content-Type": "application/json" };
-  const legacyToken = localStorage.getItem("token");
-  if (legacyToken) headers["Authorization"] = `Bearer ${legacyToken}`;
   let resp;
   try {
     resp = await fetch(`${API_BASE}${url}`, {
@@ -47,7 +44,9 @@ async function request(url, options = {}) {
   } catch (e) {
     if (e.name === "AbortError") throw e;
     logError(`[API] ← ${url} 请求失败:`, e);
-    notifyError();
+    // silent：波动型调用（豆瓣榜单/搜索、站源列表等已有本地空态兜底）
+    // 失败时不触发全局横幅，避免一次上游超时打扰整个页面。
+    if (!silent) notifyError();
     throw new ServerError("无法连接到服务器，请检查后端服务是否启动");
   }
 
@@ -56,7 +55,7 @@ async function request(url, options = {}) {
     if (resp.status === 401) {
       // 鉴权失效（未登录或登录过期）：交由全局处理（清除登录态 + 跳登录页）
       notifyUnauthorized();
-    } else {
+    } else if (!silent) {
       notifyError();
     }
     throw new ServerError(`服务器错误: ${resp.status}`);
@@ -66,7 +65,7 @@ async function request(url, options = {}) {
     return await resp.json();
   } catch {
     logError(`[API] ← ${url} 响应解析失败`);
-    notifyError();
+    if (!silent) notifyError();
     throw new ServerError("服务器响应格式错误");
   }
 }
@@ -75,7 +74,7 @@ export const api = {
   // Douban keyword search: returns one card per unique film (deduplicated),
   // matching the homepage grid so results navigate to /subject/:id.
   searchDouban(keyword, signal) {
-    return request(`/douban?q=${encodeURIComponent(keyword)}`, { signal });
+    return request(`/douban?q=${encodeURIComponent(keyword)}`, { signal, silent: true });
   },
 
   getDetail(url, sourceName = "", title = "", signal) {
@@ -95,7 +94,7 @@ export const api = {
   },
 
   getSources(signal) {
-    return request("/sources", { signal });
+    return request("/sources", { signal, silent: true });
   },
 
   saveSource(source, signal) {
@@ -195,13 +194,13 @@ export const api = {
   getDouban(type, tag, limit = 20, start = 0, sort = "", signal) {
     let url = `/douban?type=${type}&tag=${encodeURIComponent(tag)}&limit=${limit}&start=${start}`;
     if (sort) url += `&sort=${encodeURIComponent(sort)}`;
-    return request(url, { signal });
+    return request(url, { signal, silent: true });
   },
 
   getDoubanSubject(id, cover = "", signal) {
     let url = `/douban/subject?id=${id}`;
     if (cover) url += `&cover=${encodeURIComponent(cover)}`;
-    return request(url, { signal });
+    return request(url, { signal, silent: true });
   },
 
   login(username, password) {

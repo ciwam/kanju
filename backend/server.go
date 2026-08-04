@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"flag"
 	"fmt"
 	"io"
@@ -521,7 +522,85 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("X-XSS-Protection", "1; mode=block")
+		// CSP：跳过 /api/proxy/* —— 代理回来的第三方播放页常含内联脚本，
+		// 若套用 'self' 的 script-src 会被拦截导致 iframe 播放失效。
+		// connect-src/media-src 放行 http(s) 是 hls.js 直连上游媒体的需求。
+		if !strings.HasPrefix(r.URL.Path, "/api/proxy/") {
+			w.Header().Set("Content-Security-Policy",
+				"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+					"img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; "+
+					"frame-src 'self'; connect-src 'self' blob: http: https:; worker-src 'self' blob:; "+
+					"object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// ---- gzip ----
+
+// gzipResponseWriter 包装 ResponseWriter：在首次写响应头时按 Content-Type
+// 决定是否启用 gzip 压缩，避免压缩媒体流（CPU 白耗且无收益）。
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	headerWrote bool
+}
+
+func (w *gzipResponseWriter) WriteHeader(code int) {
+	if !w.headerWrote {
+		w.headerWrote = true
+		ct := w.Header().Get("Content-Type")
+		if w.isCompressible(ct) {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Del("Content-Length") // 压缩后长度未知
+			w.gz = gzip.NewWriter(w.ResponseWriter)
+		}
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !w.headerWrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.gz != nil {
+		return w.gz.Write(b)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Flush 透传给底层 ResponseWriter（SSE 等流式场景需要）。
+func (w *gzipResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *gzipResponseWriter) isCompressible(ct string) bool {
+	switch {
+	case strings.HasPrefix(ct, "text/"),
+		strings.HasPrefix(ct, "application/json"),
+		strings.HasPrefix(ct, "application/javascript"):
+		return true
+	}
+	return false
+}
+
+// gzipMiddleware 对可压缩响应启用 gzip。跳过：
+//   - /api/proxy/*：媒体/页面代理为流式透传，压缩无收益且有 CPU 开销；
+//   - /api/search/stream：SSE 需即时 flush，压缩会引入缓冲延迟。
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/proxy/") || r.URL.Path == "/api/search/stream" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 客户端不声明支持 gzip 时原样透传
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w}, r)
 	})
 }
 
@@ -704,6 +783,8 @@ func printUsage(w io.Writer) {
       --debug             开启详细调试日志（全链路计时）
       --availability-check 站源可用性探测（默认开启；=false 关闭）
       --no-auth           调试模式：跳过所有 API 接口鉴权（默认关闭，仅本地调试用）
+      --trust-proxy       信任反向代理的 X-Forwarded-For / X-Real-IP
+                          （仅当服务位于可信反向代理之后时开启，否则客户端可伪造该头绕过限流）
   -h, --help               显示本帮助信息并退出
   -v, --version            显示版本信息 (构建时间 / Git 提交) 并退出
 
@@ -747,13 +828,14 @@ func main() {
 	// ---- 命令行参数解析 ----
 	flagSet := flag.NewFlagSet("kanju", flag.ContinueOnError)
 	var (
-		portArg     string
-		dbArg       string
-		debugArg    bool
-		availArg    bool
-		noAuthArg   bool
-		showHelp    bool
-		showVersion bool
+		portArg       string
+		dbArg         string
+		debugArg      bool
+		availArg      bool
+		noAuthArg     bool
+		trustProxyArg bool
+		showHelp      bool
+		showVersion   bool
 	)
 	flagSet.StringVar(&portArg, "port", "", "HTTP 监听端口 (默认 "+DefaultPort+")")
 	flagSet.StringVar(&portArg, "p", "", "HTTP 监听端口 (同 --port)")
@@ -761,6 +843,7 @@ func main() {
 	flagSet.BoolVar(&debugArg, "debug", false, "开启详细调试日志（全链路计时）")
 	flagSet.BoolVar(&availArg, "availability-check", true, "站源可用性探测（默认开启；--availability-check=false 关闭）")
 	flagSet.BoolVar(&noAuthArg, "no-auth", false, "调试模式：跳过所有 API 接口鉴权校验（默认关闭，仅本地接口调试用）")
+	flagSet.BoolVar(&trustProxyArg, "trust-proxy", false, "信任反向代理的 X-Forwarded-For / X-Real-IP（仅部署在可信反代之后时开启）")
 	flagSet.BoolVar(&showHelp, "help", false, "显示帮助信息")
 	flagSet.BoolVar(&showHelp, "h", false, "显示帮助信息 (同 --help)")
 	flagSet.BoolVar(&showVersion, "version", false, "显示版本信息 (构建时间 / Git 提交)")
@@ -791,6 +874,8 @@ func main() {
 	availabilityCheckEnabled = availArg
 	// 调试模式（--no-auth）跳过所有 API 鉴权，仅用于本地接口调试，默认关闭。
 	authBypass = noAuthArg
+	// 信任反向代理：仅部署在可信反代之后时开启，否则 clientIP 不读 XFF。
+	trustProxy = trustProxyArg
 
 	// 不带任何参数直接执行：先输出帮助信息作为使用提示，再以默认端口启动服务。
 	if len(os.Args) == 1 {
@@ -831,6 +916,8 @@ func main() {
 		log.Fatalf("open database: %v", err)
 	}
 	defer s.db.Close()
+	// 后台清理：过期历史 + 过期可用性缓存（启动即跑一次，之后每日）
+	s.startDBCleanupLoop()
 
 	addr := ":" + port
 	logPrint("============================================================")
@@ -842,7 +929,7 @@ func main() {
 	logPrint("DB:      %s", resolvedDB)
 	logPrint("============================================================")
 
-	mux := securityHeaders(s.cors(s.authGate(s.routes())))
+	mux := securityHeaders(gzipMiddleware(s.cors(s.authGate(s.routes()))))
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}

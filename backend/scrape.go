@@ -605,17 +605,10 @@ var playPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`https?://[^"'\s]+\.flv[^"'\s]*`),
 }
 
-func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
-	logInfo("play resolve: url=%s", playURL)
-	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
-		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
-		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
-	}
-	htmlText, err := fetchPage(playURL, desktopUA, "utf-8", false)
-	if err != nil {
-		return nil, err
-	}
-	baseURL := getBaseURL(playURL)
+// extractPlayURL 从播放页 HTML 中按优先级匹配出第一个可用的媒体地址。
+// 纯函数，便于单测。返回 (媒体URL, 是否命中)；命中但被判定为不可用的
+// （data:/javascript:/about:blank 等）继续尝试下一条规则。
+func extractPlayURL(htmlText string) (string, bool) {
 	for _, p := range playPatterns {
 		matches := p.FindStringSubmatch(htmlText)
 		var u string
@@ -630,6 +623,23 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 		if u == "" || strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "javascript:") || u == "about:blank" {
 			continue
 		}
+		return u, true
+	}
+	return "", false
+}
+
+func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
+	logInfo("play resolve: url=%s", playURL)
+	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
+		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
+		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
+	}
+	htmlText, err := fetchPage(playURL, desktopUA, "utf-8", false)
+	if err != nil {
+		return nil, err
+	}
+	baseURL := getBaseURL(playURL)
+	if u, ok := extractPlayURL(htmlText); ok {
 		if !strings.HasPrefix(u, "http") {
 			u = resolveURL(playURL, baseURL, u)
 		}

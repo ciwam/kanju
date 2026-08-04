@@ -228,7 +228,7 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -356,7 +356,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -364,12 +364,19 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 	playURL := getStr(m, "url")
 	t0 := time.Now()
 	logInfo("play: start url=%s", playURL)
+	// 命中缓存直接返回，避免同一选集反复抓取上游播放页（仅缓存成功结果）
+	if cached, ok := playURLCache.get(playURL); ok {
+		logInfo("play: cache HIT url=%s dur=%s type=%v", playURL, time.Since(t0), cached["type"])
+		writeJSON(w, 200, cached)
+		return
+	}
 	res, e := s.getPlayUrl(playURL)
 	if e != nil {
 		logWarn("play FAILED url=%s dur=%s err=%v", playURL, time.Since(t0), e)
 		writeJSON(w, 200, fail("获取播放地址失败"))
 		return
 	}
+	playURLCache.put(playURL, res)
 	logInfo("play done url=%s dur=%s type=%v", playURL, time.Since(t0), res["type"])
 	writeJSON(w, 200, res)
 }
@@ -386,7 +393,11 @@ func (s *Server) handleGetSources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveSource(w http.ResponseWriter, r *http.Request) {
-	body, err := readJSONRaw(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	body, err := readJSONRaw(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -409,7 +420,11 @@ func (s *Server) handleSaveSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteSource(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -422,7 +437,11 @@ func (s *Server) handleDeleteSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleToggleSource(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -435,7 +454,11 @@ func (s *Server) handleToggleSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBatchSaveSources(w http.ResponseWriter, r *http.Request) {
-	body, err := readJSONRaw(r)
+	if _, err := s.requireAdmin(r); err != nil {
+		writeJSON(w, 200, fail("无权限"))
+		return
+	}
+	body, err := readJSONRaw(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -475,7 +498,7 @@ func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveHistory(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -512,7 +535,7 @@ func (s *Server) handleGetFavorites(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveFavorite(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
@@ -531,7 +554,7 @@ func (s *Server) handleSaveFavorite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRemoveFavorite(w http.ResponseWriter, r *http.Request) {
-	m, err := readJSONMap(r)
+	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
 		return
