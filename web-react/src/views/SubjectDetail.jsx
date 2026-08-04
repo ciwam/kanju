@@ -97,6 +97,11 @@ export default function SubjectDetail() {
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
+  // 站源模式（豆瓣风控降级搜索）：无豆瓣 id，直接按站源详情 URL 渲染选集
+  const isSourceMode = id === "source";
+  const sourceUrl = searchParams.get("sourceUrl") || "";
+  const sourceName = searchParams.get("sourceName") || "";
+  const sourceTitle = searchParams.get("sourceTitle") || "";
   const firstEpisodeRef = useRef(null); // 锁定首次有效的首集，防止 SSE 流到达时持续漂移
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
@@ -179,8 +184,39 @@ export default function SubjectDetail() {
     if (cover) setCoverSrc(coverURL(cover));
     setSortMode("default");
     loadSourceOrder();
-    loadSubject();
+    if (isSourceMode) {
+      loadSourceDetail();
+    } else {
+      loadSubject();
+    }
   }, [id]);
+
+  // 站源模式加载：直接调 /api/detail 解析该站源详情，渲染选集。
+  async function loadSourceDetail() {
+    if (!sourceUrl || !sourceName) {
+      setError("缺少站源参数");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.getDetail(sourceUrl, sourceName, sourceTitle);
+      if (res.isSuccess && res.channels?.length) {
+        const channels = res.channels.map((c) => ({ ...c, _sourceName: sourceName }));
+        setData({ title: sourceTitle, cover: res.cover || "", url: sourceUrl });
+        if (res.cover && !cover) setCoverSrc(coverURL(res.cover));
+        setStreamStarted(true);
+        setSourceEntries([{ id: "source-" + Date.now(), sourceName, status: "ready", channels, cover: res.cover || "", intro: res.intro || "" }]);
+        setStreamDone(true);
+      } else {
+        setError("该站源暂无可用选集");
+      }
+    } catch (e) {
+      logError("[Detail] loadSourceDetail error:", e);
+      setError("加载站源详情失败");
+    }
+    setLoading(false);
+  }
 
   // 拉取后台配置的默认播放方式（online / progressive）。
   useEffect(() => {

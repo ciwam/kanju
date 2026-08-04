@@ -67,11 +67,13 @@ export default function Search() {
   }, [query, doSearch]);
 
   // 完全复用首页点击进入的详情页：提取豆瓣 id 后跳转到 /subject/:id
-  // 站源搜索结果（豆瓣风控降级）直接进站源详情页播放
+  // 站源搜索结果（豆瓣风控降级）进入站源模式详情页（展示选集，可播放/下载）
   function openDouban(item) {
     if (item.sourceName) {
       logInfo("[Search] 点击站源结果:", item.title, "source=", item.sourceName);
-      navigate(`/player?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}`);
+      navigate(
+        `/subject/source?sourceUrl=${encodeURIComponent(item.url)}&sourceName=${encodeURIComponent(item.sourceName)}&sourceTitle=${encodeURIComponent(item.title)}`
+      );
       return;
     }
     const id = item.url.match(/subject\/(\d+)/)?.[1];
