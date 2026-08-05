@@ -72,6 +72,9 @@ var ssrfSafeTransport = &http.Transport{
 	DialContext:           ssrfSafeDial,
 	TLSHandshakeTimeout:   10 * time.Second,
 	ExpectContinueTimeout: 1 * time.Second,
+	// 上游迟迟不返回响应头时终止（防挂起）；body 流式读取不受此限，
+	// 大文件下载可长时间进行（handleProxyMedia 无整体 Timeout）
+	ResponseHeaderTimeout: 30 * time.Second,
 	MaxIdleConns:          200,
 	MaxIdleConnsPerHost:   20,
 	IdleConnTimeout:       90 * time.Second,

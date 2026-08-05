@@ -260,13 +260,22 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 // AES keys, ...) through the SSRF-safe fetcher so the browser can download
 // offline content without being blocked by cross-origin restrictions. Bytes are
 // streamed (not buffered) so large files do not exhaust memory.
+//
+// 注意：不能给 http.Client 设置整体 Timeout——那是"发起请求到读完 body"的
+// 总超时，大视频下载（数十分钟）会在接近 120s 时被强制掐断，浏览器端表现
+// 为"下载快完成时 Failed to Fetch"。改为仅限制连接建立与响应头等待：
+//   - ssrfSafeTransport.DialContext 已有连接超时（防挂起拨号）
+//   - ResponseHeaderTimeout 防上游迟迟不返回响应头
+//
+// body 流式读取不受总时长限制，靠客户端断开（r.Context()）与字节上限终止。
 func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	if !isURLSafeForFetch(rawURL) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	client := &http.Client{Timeout: 120 * time.Second, Transport: ssrfSafeTransport}
+	// 复用带连接/响应头超时的 Transport；Client 不设整体 Timeout（见上注释）
+	client := &http.Client{Transport: ssrfSafeTransport}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		http.Error(w, "bad request", 400)
