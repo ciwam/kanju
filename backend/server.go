@@ -851,6 +851,17 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	// ---- 命令行参数解析 ----
+	// mcp 子命令：启动 MCP stdio 服务端（供 WorkBuddy/Claude 等 MCP 客户端调试
+	// kanju），不启动 HTTP 服务。必须在 flag 解析前拦截，且把日志输出钉死在
+	// stderr —— stdout 是 JSON-RPC 协议通道，一行杂质都会导致客户端解析失败。
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		log.SetOutput(os.Stderr)
+		if err := mcpServe(os.Stdin, os.Stdout); err != nil {
+			log.Fatalf("mcp server: %v", err)
+		}
+		return
+	}
+
 	flagSet := flag.NewFlagSet("kanju", flag.ContinueOnError)
 	var (
 		portArg       string
