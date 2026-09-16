@@ -418,10 +418,18 @@ func toolKanjuStatus(args map[string]any) (string, error) {
 		if info, err := probeBinVersion(binPath); err == nil {
 			report["kanju_binary"] = info
 			// 以 gitCommit 为准判断代码漂移；构建时间秒级/分钟级差异不构成告警。
-			if binCommit, _ := info["git_commit"].(string); binCommit != "" && binCommit != gitCommit {
+			// 探针自身版本未注入（unknown）时不判定漂移 —— 拿 unknown 与磁盘版本对比
+			// 只会产出误导性告警，真实问题是探针构建漏了 -ldflags。
+			binCommit, _ := info["git_commit"].(string)
+			switch {
+			case gitCommit == "unknown" || gitCommit == "":
+				report["probe_version_warning"] =
+					"kanju-mcp 探针自身未注入版本信息（probe_self=unknown），无法与磁盘二进制对比代码版本。" +
+						"重建探针时请带 -ldflags 注入（make release-backend 或 go build -ldflags \"-X main.buildTime=... -X main.gitCommit=...\" -o ~/.workbuddy/bin/kanju-mcp ./backend）"
+			case binCommit != "" && binCommit != gitCommit:
 				report["version_drift_warning"] =
-					"磁盘 kanju 二进制与 kanju-mcp 探针构建时间不同：探针结论基于 probe_self 代码版本，" +
-						"若近期改过 backend/ 代码请先重新构建两者（go build -o dist/kanju ./backend && go build -o ~/.workbuddy/bin/kanju-mcp ./backend）"
+					"磁盘 kanju 二进制（" + shortCommit(binCommit) + "）与 kanju-mcp 探针（" + shortCommit(gitCommit) + "）代码版本不一致：" +
+						"探针结论基于探针自身代码版本，可能与运行中的服务行为不符；请重新构建两者后重试"
 			}
 		} else {
 			report["kanju_binary"] = map[string]any{"path": binPath, "error": err.Error()}
@@ -507,6 +515,9 @@ func toolKanjuStatus(args map[string]any) (string, error) {
 	if w, ok := report["version_drift_warning"]; ok {
 		summaryLines = append(summaryLines, "⚠️ "+w.(string))
 	}
+	if w, ok := report["probe_version_warning"]; ok {
+		summaryLines = append(summaryLines, "⚠️ "+w.(string))
+	}
 	report["summary"] = strings.Join(summaryLines, "\n")
 
 	return marshalPretty(report), nil
@@ -525,6 +536,14 @@ func healthStatusOf(report map[string]any) string {
 		}
 	}
 	return "n/a"
+}
+
+// shortCommit 展示用的短提交号（注入的是完整 hash 时截断）。
+func shortCommit(c string) string {
+	if len(c) > 7 {
+		return c[:7]
+	}
+	return c
 }
 
 func fileExists(p string) bool {
@@ -768,7 +787,7 @@ func renderProbeResult(res map[string]any, loginStep map[string]any) string {
 	if m, ok := res["status"]; ok {
 		switch code, _ := m.(int); {
 		case code == 401:
-			res["next_hint"] = "401 未登录：该接口受 authGate 保护。可在本次调用传 login_username/login_login_password 自动登录后再探，或用 --no-auth 启动 kanju"
+			res["next_hint"] = "401 未登录：该接口受 authGate 保护。可在本次调用传 login_username + login_password 自动登录后再探，或用 --no-auth 启动 kanju"
 		case code == 404:
 			res["next_hint"] = "404：路径不存在或方法不匹配（Go 1.22 mux 按方法+路径精确匹配，如 /api/detail 只接受 POST）"
 		case code == 405:
