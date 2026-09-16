@@ -146,6 +146,7 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 		playable     bool
 		downloadable bool
 		reason       string
+		metrics      mediaMetrics // 供前端「智能排序」按网络质量排序
 	}
 	ch := make(chan sres, len(sources))
 	sem := make(chan struct{}, searchConcurrency)
@@ -183,18 +184,22 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 			// it is shown to the user. We sample one item's detail and prove at
 			// least one episode's play/download link is live; if not, emit an
 			// "unavailable" marker instead of the items so the client hides it.
+			var metrics mediaMetrics
 			if availabilityCheckEnabled && len(items) > 0 {
-				avail, play, down, reason := s.cachedAvailability(source, items)
-				if !avail {
+				ar := s.cachedAvailability(source, items)
+				metrics = ar.Metrics
+				if !ar.Available {
 					logWarn("search/stream source=%q AVAILABILITY FAILED play=%v down=%v dur=%s reason=%s",
-						source.Name, play, down, dur, reason)
-					ch <- sres{name: source.Name, dur: dur, matched: matched, unavailable: true, playable: play, downloadable: down, reason: reason}
+						source.Name, ar.Playable, ar.Downloadable, dur, ar.Reason)
+					ch <- sres{name: source.Name, dur: dur, matched: matched, unavailable: true,
+						playable: ar.Playable, downloadable: ar.Downloadable, reason: ar.Reason, metrics: metrics}
 					return
 				}
-				logInfo("search/stream source=%q AVAILABILITY OK play=%v down=%v", source.Name, play, down)
+				logInfo("search/stream source=%q AVAILABILITY OK play=%v down=%v speed=%dKB/s ttfb=%dms bitrate=%dKbps",
+					source.Name, ar.Playable, ar.Downloadable, metrics.SpeedKBps, metrics.TTFBMs, metrics.BitrateKBps)
 			}
 
-			ch <- sres{name: source.Name, items: items, dur: dur, matched: matched}
+			ch <- sres{name: source.Name, items: items, dur: dur, matched: matched, metrics: metrics}
 		}(source)
 	}
 	go func() { wg.Wait(); close(ch) }()
@@ -204,6 +209,14 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 			"sourceName": r2.name,
 			"dur":        r2.dur.Milliseconds(),
 			"matched":    r2.matched,
+		}
+		// 网络质量指标：前端「智能排序」据此把播放最快/最不卡顿的站源排前面。
+		if !r2.metrics.Empty() {
+			payload["speedKbps"] = r2.metrics.SpeedKBps
+			payload["ttfbMs"] = r2.metrics.TTFBMs
+			if r2.metrics.BitrateKBps > 0 {
+				payload["bitrateKbps"] = r2.metrics.BitrateKBps
+			}
 		}
 		if r2.err != "" {
 			payload["error"] = r2.err

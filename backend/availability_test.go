@@ -99,8 +99,8 @@ func TestChannelsOfEpisodesOf(t *testing.T) {
 
 func TestCheckSourceAvailabilityNoItems(t *testing.T) {
 	s := &Server{}
-	avail, _, _, _ := s.checkSourceAvailability(&SiteSource{Name: "x"}, nil)
-	if !avail {
+	res := s.checkSourceAvailability(&SiteSource{Name: "x"}, nil)
+	if !res.Available {
 		t.Fatalf("empty items should be treated as available (nothing to filter)")
 	}
 }
@@ -112,11 +112,11 @@ func TestCheckSourceAvailabilityDetailBlocked(t *testing.T) {
 	s := &Server{}
 	source := &SiteSource{Name: "dead", SourceType: "json_api", BaseURL: "http://127.0.0.1:1"}
 	items := []map[string]any{{"url": "json_api://vod/1"}}
-	avail, _, _, reason := s.checkSourceAvailability(source, items)
-	if avail {
+	res := s.checkSourceAvailability(source, items)
+	if res.Available {
 		t.Fatalf("expected unavailable when detail fetch is blocked")
 	}
-	if reason == "" {
+	if res.Reason == "" {
 		t.Fatalf("expected a reason for the failure")
 	}
 }
@@ -147,5 +147,26 @@ func TestProbeMediaBlocked(t *testing.T) {
 	}
 	if r := s.probeMedia("", "mp4"); r.Playable {
 		t.Fatalf("empty url must be blocked")
+	}
+}
+
+// parseBandwidthKbps 决定「速度余量」的码率基准，解析错误会直接让智能排序
+// 失真，因此对 master / 媒体播放列表与异常输入都做覆盖。
+func TestParseBandwidthKbps(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"master 第一档", "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=800000,RESOLUTION=1080x608\n2000k/hls/mixed.m3u8", 800},
+		{"master 多档取第一档", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000\n1.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000\n2.m3u8", 1200},
+		{"媒体列表 EXT-X-BITRATE 兜底", "#EXTM3U\n#EXT-X-BITRATE:1500\n#EXTINF:4.0,\na.ts", 1500},
+		{"无码率信息", "#EXTM3U\n#EXTINF:4.0,\na.ts", 0},
+		{"空文本", "", 0},
+	}
+	for _, c := range cases {
+		if got := parseBandwidthKbps(c.body); got != c.want {
+			t.Errorf("%s: parseBandwidthKbps() = %d, want %d", c.name, got, c.want)
+		}
 	}
 }

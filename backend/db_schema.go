@@ -258,6 +258,10 @@ func (s *Server) migrate() error {
 		"ALTER TABLE history ADD COLUMN user_id INTEGER DEFAULT NULL",
 		"ALTER TABLE favorite ADD COLUMN user_id INTEGER DEFAULT NULL",
 		"ALTER TABLE app_user ADD COLUMN token_expires_at TIMESTAMP",
+		// 站源网络质量指标（智能排序依据）：TTFB / 实测吞吐 / 声明码率
+		"ALTER TABLE avail_cache ADD COLUMN ttfb_ms INTEGER DEFAULT 0",
+		"ALTER TABLE avail_cache ADD COLUMN speed_kbps INTEGER DEFAULT 0",
+		"ALTER TABLE avail_cache ADD COLUMN bitrate_kbps INTEGER DEFAULT 0",
 	}
 	for _, st := range addCols {
 		_, _ = s.db.Exec(st)

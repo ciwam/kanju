@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,79 @@ type mediaProbeResult struct {
 	Playable     bool
 	Downloadable bool
 	Info         string
+	Metrics      mediaMetrics
+}
+
+// speedProbeBytes bounds how much of a media resource we pull when measuring
+// throughput. 192KB smooths out TCP ramp-up while keeping per-source traffic
+// and latency modest; results are cached for availabilitySuccessTTL so
+// repeated searches reuse the same measurement.
+const speedProbeBytes = 192 * 1024
+
+// mediaMetrics 是一次媒体探测测得的网络质量指标，用作「智能排序」依据：
+//   - TTFBMs 首字节延迟（影响起播快慢）
+//   - SpeedKBps 实测吞吐（直接影响播放是否卡顿）
+//   - BitrateKBps 媒体声明码率（m3u8 的 BANDWIDTH）；配合 SpeedKBps 可得
+//     「速度余量」= SpeedKBps/BitrateKBps，余量 > 1 才不会持续缓冲
+type mediaMetrics struct {
+	TTFBMs      int `json:"ttfbMs"`
+	SpeedKBps   int `json:"speedKbps"`
+	BitrateKBps int `json:"bitrateKbps"`
+}
+
+// Empty 表示这次探测没采到任何可用于排序的指标（如 iframe 源）。
+func (m mediaMetrics) Empty() bool { return m.SpeedKBps <= 0 && m.TTFBMs <= 0 }
+
+// availResult 是一次站源可用性检查的完整结论，含供「智能排序」使用的
+// 网络质量指标（Metrics 取探测过程中表现最好的一次测量）。
+type availResult struct {
+	Available    bool
+	Playable     bool
+	Downloadable bool
+	Reason       string
+	Metrics      mediaMetrics
+}
+
+// parseBandwidthKbps 从 m3u8 文本提取媒体声明码率（Kbps）。优先取第一档
+// #EXT-X-STREAM-INF 的 BANDWIDTH（即默认起播档），无 STREAM-INF 时用
+// #EXT-X-BITRATE 兜底；都取不到返回 0。
+func parseBandwidthKbps(body string) int {
+	best := 0
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF"):
+			if v := bandwidthFromAttrs(line); v > 0 {
+				// 第一档即默认起播档，直接采用
+				return v
+			}
+		case strings.HasPrefix(line, "#EXT-X-BITRATE"):
+			if _, v, ok := strings.Cut(line, ":"); ok {
+				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+					best = n // 单位已是 Kbps
+				}
+			}
+		}
+	}
+	return best
+}
+
+// bandwidthFromAttrs 从 #EXT-X-STREAM-INF 行里取 BANDWIDTH=<bps> 并换算 Kbps。
+func bandwidthFromAttrs(line string) int {
+	_, attrs, ok := strings.Cut(line, ":")
+	if !ok {
+		return 0
+	}
+	for _, kv := range strings.Split(attrs, ",") {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "BANDWIDTH") {
+			continue
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			return n / 1000
+		}
+	}
+	return 0
 }
 
 // probeMedia validates that a resolved media URL actually serves playable /
@@ -66,6 +140,8 @@ func (s *Server) probeMedia(rawURL, mediaType string) mediaProbeResult {
 	if err != nil {
 		return finish(mediaProbeResult{Info: "fetch failed: " + err.Error()})
 	}
+	// 响应头到达即近似首字节时刻：TTFB 是「起播快慢」的排序依据之一。
+	firstByteAt := time.Now()
 	defer resp.Body.Close()
 	status = resp.StatusCode
 	ct = resp.Header.Get("Content-Type")
@@ -89,54 +165,100 @@ func (s *Server) probeMedia(rawURL, mediaType string) mediaProbeResult {
 		// and resolve the first real media segment there. Probing that segment
 		// is what actually proves the source is playable/downloaded — a live
 		// master with a dead child or segment tier would otherwise slip through.
+		metrics := mediaMetrics{BitrateKBps: parseBandwidthKbps(string(body))}
 		if seg := s.resolveFirstSegment(rawURL, string(body), 0); seg != "" {
-			if !s.probeSegment(seg) {
+			ok, segMetrics := s.probeSegmentSpeed(seg)
+			if !ok {
 				downloadable = false
 			}
+			// 分片实测优先于播放列表声明：TTFB/吞吐来自真实媒体流量
+			metrics.TTFBMs = segMetrics.TTFBMs
+			metrics.SpeedKBps = segMetrics.SpeedKBps
 		} else {
 			return finish(mediaProbeResult{Playable: false, Downloadable: false, Info: "no media segment resolvable from playlist chain"})
 		}
-		return finish(mediaProbeResult{Playable: true, Downloadable: downloadable, Info: "m3u8 ok"})
+		return finish(mediaProbeResult{Playable: true, Downloadable: downloadable, Info: "m3u8 ok", Metrics: metrics})
 	case "iframe":
 		// Server side cannot verify an iframe player's playback, so we never
 		// filter iframe-type sources (avoiding false negatives).
 		return finish(mediaProbeResult{Playable: true, Downloadable: true, Info: "iframe (unverified)"})
 	default:
-		// mp4 / flv / mpd / unknown direct media: a 200/206 with a body is
-		// enough to prove the link is live and downloadable.
-		if _, err := io.ReadAll(io.LimitReader(resp.Body, 1)); err != nil {
+		// mp4 / flv / mpd / unknown direct media: 用一次带 Range 的实测下载
+		// 同时验证可达性与吞吐（供智能排序使用）。
+		total := 0
+		buf := make([]byte, 32*1024)
+		for total < speedProbeBytes {
+			n, rerr := resp.Body.Read(buf)
+			total += n
+			if rerr != nil {
+				break
+			}
+		}
+		if total == 0 {
 			return finish(mediaProbeResult{Info: "media read failed"})
 		}
-		return finish(mediaProbeResult{Playable: true, Downloadable: true, Info: "media reachable"})
+		m := mediaMetrics{TTFBMs: int(firstByteAt.Sub(start).Milliseconds())}
+		if el := time.Since(start); el > 0 {
+			m.SpeedKBps = int(float64(total) / el.Seconds() / 1024)
+		}
+		return finish(mediaProbeResult{Playable: true, Downloadable: true, Info: "media reachable", Metrics: m})
 	}
 }
 
-// probeSegment does a tiny ranged GET against an HLS segment to confirm the
-// download path is real. Failure is treated as "download not validated" rather
-// than a hard failure, since some CDNs gate segments behind cookies we lack.
-func (s *Server) probeSegment(rawURL string) bool {
+// probeSegmentSpeed 对媒体分片做一次带 Range 的实测下载：既验证下载路径
+// 可达（失败视为「下载未验证」而非硬失败——部分 CDN 对分片有 cookie 门槛），
+// 同时测出 TTFB 与吞吐（KB/s）。这两个指标是「智能排序」按网络质量排序的
+// 依据：吞吐相对码率的余量越大，播放越不容易卡顿。
+func (s *Server) probeSegmentSpeed(rawURL string) (bool, mediaMetrics) {
 	start := time.Now()
+	var m mediaMetrics
 	if !isURLSafeForFetch(rawURL) {
 		logInfo("avail: segment blocked by policy url=%s dur=%s", rawURL, time.Since(start))
-		return false
+		return false, m
 	}
 	client := safeHTTPClient(probeMediaTimeout)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		logInfo("avail: segment bad url url=%s err=%v dur=%s", rawURL, err, time.Since(start))
-		return false
+		return false, m
 	}
 	req.Header.Set("User-Agent", desktopUA)
-	req.Header.Set("Range", "bytes=0-0")
+	// 取一段真实媒体数据用于测速（而非只探可达的 bytes=0-0）。
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", speedProbeBytes-1))
 	resp, err := client.Do(req)
 	if err != nil {
 		logInfo("avail: segment fetch failed url=%s err=%v dur=%s", rawURL, err, time.Since(start))
-		return false
+		return false, m
 	}
 	defer resp.Body.Close()
-	ok := resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent
-	logInfo("avail: segment url=%s status=%d dur=%s -> %v", rawURL, resp.StatusCode, time.Since(start), ok)
-	return ok
+	m.TTFBMs = int(time.Since(start).Milliseconds())
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		logInfo("avail: segment url=%s status=%d dur=%s -> false", rawURL, resp.StatusCode, time.Since(start))
+		return false, m
+	}
+	total := 0
+	buf := make([]byte, 32*1024)
+	for total < speedProbeBytes {
+		n, rerr := resp.Body.Read(buf)
+		total += n
+		if rerr != nil {
+			break
+		}
+	}
+	// 吞吐按「扣掉首字节延迟后的传输时间」计算：TTFB 反映起播快慢，
+	// 传输速率反映持续播放能力，两者混在一起会低估带宽（TCP 慢启动 +
+	// 固定握手开销在小样本下占比很高）。TTFB 单独作为排序的次级指标。
+	transfer := time.Since(start) - time.Duration(m.TTFBMs)*time.Millisecond
+	if transfer <= 0 {
+		transfer = time.Since(start)
+	}
+	if total > 0 && transfer > 0 {
+		m.SpeedKBps = int(float64(total) / transfer.Seconds() / 1024)
+	}
+	ok := total > 0
+	logInfo("avail: segment url=%s status=%d bytes=%d ttfb=%dms transfer=%s speed=%dKB/s -> %v",
+		rawURL, resp.StatusCode, total, m.TTFBMs, transfer, m.SpeedKBps, ok)
+	return ok, m
 }
 
 // resolveFirstSegment walks an HLS playlist chain and returns the absolute URL
@@ -300,11 +422,11 @@ func episodesOf(ch map[string]any) []map[string]any {
 // filter out sources that can NEITHER play NOR download). The probe is bounded
 // by availabilityCheckTimeout so a slow/dead source is filtered rather than
 // blocking the search stream.
-func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]any) (available, playable, downloadable bool, reason string) {
+func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]any) availResult {
 	if len(items) == 0 {
 		// Nothing to prove or disprove; don't filter a source with no hits.
 		logInfo("avail: source=%q items=0 -> skip (no items)", source.Name)
-		return true, true, true, "no items"
+		return availResult{Available: true, Playable: true, Downloadable: true, Reason: "no items"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), availabilityCheckTimeout)
 	defer cancel()
@@ -318,7 +440,7 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 	}
 	if detailURL == "" {
 		logInfo("avail: source=%q no detail url in search results -> UNAVAILABLE", source.Name)
-		return false, false, false, "no detail url in search results"
+		return availResult{Reason: "no detail url in search results"}
 	}
 
 	logInfo("avail: source=%q start sampling detailURL=%s", source.Name, detailURL)
@@ -327,19 +449,20 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 	dDur := time.Since(dStart)
 	if err != nil {
 		logInfo("avail: source=%q detail FAILED dur=%s err=%v -> UNAVAILABLE", source.Name, dDur, err)
-		return false, false, false, "detail fetch failed: " + err.Error()
+		return availResult{Reason: "detail fetch failed: " + err.Error()}
 	}
 	channels := channelsOf(detail)
 	logInfo("avail: source=%q detail dur=%s channels=%d", source.Name, dDur, len(channels))
 	if len(channels) == 0 {
 		logInfo("avail: source=%q detail returned no channels/episodes -> UNAVAILABLE", source.Name)
-		return false, false, false, "detail returned no channels/episodes"
+		return availResult{Reason: "detail returned no channels/episodes"}
 	}
 
 	played := false
 	downed := false
 	probed := 0
 	lastInfo := ""
+	best := mediaMetrics{} // 取速度最高的一次测量作为该源的质量代表
 	for _, ch := range channels {
 		if probed >= maxChannelsToCheck {
 			break
@@ -360,8 +483,8 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 			}
 			if ctx.Err() != nil {
 				logInfo("avail: source=%q ctx timeout after %d probes -> %v", source.Name, probed, played || downed)
-				reason = "availability check timed out"
-				return played || downed, played, downed, reason
+				return availResult{Available: played || downed, Playable: played, Downloadable: downed,
+					Reason: "availability check timed out", Metrics: best}
 			}
 			pStart := time.Now()
 			pr, perr := s.getPlayUrl(epURL)
@@ -385,9 +508,16 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 			if probe.Downloadable {
 				downed = true
 			}
+			// 保留吞吐最好的一次测量（探测可能落在冷启动分片上）
+			if probe.Metrics.SpeedKBps > best.SpeedKBps {
+				best = probe.Metrics
+			} else if best.SpeedKBps == 0 && best.TTFBMs == 0 {
+				best = probe.Metrics
+			}
 			if played && downed {
-				logInfo("avail: source=%q VERDICT available=true (probe %d) play=%v down=%v", source.Name, probed, played, downed)
-				return true, true, true, "ok"
+				logInfo("avail: source=%q VERDICT available=true (probe %d) play=%v down=%v speed=%dKB/s ttfb=%dms bitrate=%dKbps",
+					source.Name, probed, played, downed, best.SpeedKBps, best.TTFBMs, best.BitrateKBps)
+				return availResult{Available: true, Playable: true, Downloadable: true, Reason: "ok", Metrics: best}
 			}
 			if probed >= maxProbeTotal {
 				break
@@ -401,15 +531,16 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 		}
 	}
 
-	available = played || downed
+	available := played || downed
+	reason := "ok"
 	if !available {
 		reason = "unplayable & undownloadable: " + lastInfo
 		logInfo("avail: source=%q VERDICT available=false play=%v down=%v reason=%q", source.Name, played, downed, reason)
 	} else {
-		reason = "ok"
-		logInfo("avail: source=%q VERDICT available=true (probe %d) play=%v down=%v", source.Name, probed, played, downed)
+		logInfo("avail: source=%q VERDICT available=true (probe %d) play=%v down=%v speed=%dKB/s ttfb=%dms",
+			source.Name, probed, played, downed, best.SpeedKBps, best.TTFBMs)
 	}
-	return available, played, downed, reason
+	return availResult{Available: available, Playable: played, Downloadable: downed, Reason: reason, Metrics: best}
 }
 
 // ---- per-source result cache ----
@@ -419,6 +550,7 @@ type availCacheEntry struct {
 	playable     bool
 	downloadable bool
 	reason       string
+	metrics      mediaMetrics
 	expires      time.Time
 }
 
@@ -459,11 +591,14 @@ func (s *Server) loadAvailCache(key string) (availCacheEntry, bool) {
 	var (
 		available, playable, downloadable int
 		reason, expiresAt                 string
+		ttfbMs, speedKbps, bitrateKbps    int
 	)
 	err := s.db.QueryRow(
-		`SELECT available, playable, downloadable, reason, expires_at
+		`SELECT available, playable, downloadable, reason, expires_at,
+		        COALESCE(ttfb_ms,0), COALESCE(speed_kbps,0), COALESCE(bitrate_kbps,0)
 		 FROM avail_cache WHERE source_name = ? AND base_url = ?`,
-		parts[0], parts[1]).Scan(&available, &playable, &downloadable, &reason, &expiresAt)
+		parts[0], parts[1]).Scan(&available, &playable, &downloadable, &reason, &expiresAt,
+		&ttfbMs, &speedKbps, &bitrateKbps)
 	if err != nil {
 		return availCacheEntry{}, false
 	}
@@ -471,7 +606,9 @@ func (s *Server) loadAvailCache(key string) (availCacheEntry, bool) {
 	if err != nil || time.Now().After(exp) {
 		return availCacheEntry{}, false
 	}
+	metrics := mediaMetrics{TTFBMs: ttfbMs, SpeedKBps: speedKbps, BitrateKBps: bitrateKbps}
 	return availCacheEntry{
+		metrics:      metrics,
 		available:    available == 1,
 		playable:     playable == 1,
 		downloadable: downloadable == 1,
@@ -488,14 +625,19 @@ func (s *Server) storeAvailCache(key string, e availCacheEntry) {
 		return
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO avail_cache (source_name, base_url, available, playable, downloadable, reason, expires_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO avail_cache (source_name, base_url, available, playable, downloadable, reason,
+		                          ttfb_ms, speed_kbps, bitrate_kbps, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(source_name, base_url) DO UPDATE SET
 		   available = excluded.available, playable = excluded.playable,
 		   downloadable = excluded.downloadable, reason = excluded.reason,
+		   ttfb_ms = excluded.ttfb_ms, speed_kbps = excluded.speed_kbps,
+		   bitrate_kbps = excluded.bitrate_kbps,
 		   expires_at = excluded.expires_at`,
 		parts[0], parts[1], boolToInt(e.available), boolToInt(e.playable),
-		boolToInt(e.downloadable), e.reason, e.expires.Format(time.RFC3339))
+		boolToInt(e.downloadable), e.reason,
+		e.metrics.TTFBMs, e.metrics.SpeedKBps, e.metrics.BitrateKBps,
+		e.expires.Format(time.RFC3339))
 	if err != nil {
 		logWarn("avail: persist cache failed: %v", err)
 	}
@@ -505,12 +647,16 @@ func (s *Server) storeAvailCache(key string, e availCacheEntry) {
 // probing on a cache miss. Caching by source name means repeated searches
 // across different films don't re-validate the same source's link structure,
 // which is consistent per source and keeps upstream load and latency low.
-func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) (bool, bool, bool, string) {
+func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) availResult {
+	entryOf := func(e availCacheEntry) availResult {
+		return availResult{Available: e.available, Playable: e.playable,
+			Downloadable: e.downloadable, Reason: e.reason, Metrics: e.metrics}
+	}
 	key := availCacheKey(source)
 	availCacheMu.Lock()
 	if e, ok := availCache[key]; ok && time.Now().Before(e.expires) {
 		availCacheMu.Unlock()
-		return e.available, e.playable, e.downloadable, e.reason
+		return entryOf(e)
 	}
 	availCacheMu.Unlock()
 
@@ -519,19 +665,20 @@ func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) 
 		availCacheMu.Lock()
 		availCache[key] = e
 		availCacheMu.Unlock()
-		return e.available, e.playable, e.downloadable, e.reason
+		return entryOf(e)
 	}
 
-	avail, play, down, reason := s.checkSourceAvailability(source, items)
+	res := s.checkSourceAvailability(source, items)
 	ttl := availabilitySuccessTTL
-	if !avail {
+	if !res.Available {
 		ttl = availabilityFailureTTL
 	}
 	entry := availCacheEntry{
-		available:    avail,
-		playable:     play,
-		downloadable: down,
-		reason:       reason,
+		available:    res.Available,
+		playable:     res.Playable,
+		downloadable: res.Downloadable,
+		reason:       res.Reason,
+		metrics:      res.Metrics,
 		expires:      time.Now().Add(ttl),
 	}
 	availCacheMu.Lock()
@@ -539,7 +686,7 @@ func (s *Server) cachedAvailability(source *SiteSource, items []map[string]any) 
 	availCacheMu.Unlock()
 	// 写回磁盘，供重启后复用
 	s.storeAvailCache(key, entry)
-	return avail, play, down, reason
+	return res
 }
 
 // cleanupAvailCacheDB 清理磁盘缓存中已过期的条目（内存缓存由 init 的
