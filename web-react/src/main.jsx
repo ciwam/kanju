@@ -15,6 +15,17 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// 禁止双指缩放（pinch zoom）：与 style.css 的 touch-action: pan-x pan-y 互为双保险。
+// iOS 与 Android Chrome 均忽略 viewport 的 user-scalable=no / maximum-scale，
+// 因此需要两套手段：
+//   1) touch-action: pan-x pan-y（标准方案，Safari 13+ / Android Chrome 生效）
+//   2) gesturestart / gesturechange preventDefault（Safari 专有非标准事件，
+//      覆盖对 touch-action 支持不完整的旧版 Safari）
+// 注意必须 passive: false，否则 preventDefault 会被忽略。
+for (const evt of ["gesturestart", "gesturechange"]) {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+}
+
 // Initialize theme
 try {
   const saved = localStorage.getItem("theme");

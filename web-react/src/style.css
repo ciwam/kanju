@@ -3439,3 +3439,35 @@ body {
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* ===== iOS Safari：禁止聚焦输入框时的页面自动放大 =====
+   机制：iOS Safari 在聚焦 font-size < 16px 的文本输入框时会自动放大整个页面。
+   注意 `user-scalable=no` / `maximum-scale=1` 从 iOS 10 起已被 Safari 忽略，
+   无法用 viewport 关闭缩放（且会损害无障碍），因此唯一可靠解法是
+   让输入框字号 ≥ 16px。
+
+   用属性选择器排除勾选框/滑块/取色器（它们不产生文本输入，不触发放大），
+   placeholder 单独声明过字号，需一并覆盖。仅移动断点内生效。 */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  .search-box input::placeholder,
+  .search-bar input::placeholder {
+    font-size: 16px;
+  }
+}
+
+/* ===== 移动端：禁止双指缩放（pinch zoom） =====
+   注意 viewport 的 user-scalable=no / maximum-scale 在 iOS Safari（10+）与
+   Android Chrome 上均被忽略，无法从 meta 层面禁用缩放；`touch-action` 是
+   唯一可靠手段。
+   取值 pan-x pan-y 表示「只允许平移滚动，禁止缩放」——保留正常滚动与内部
+   滚动容器（.main）的手势，仅去掉双指缩放。
+   已知取舍：会一并禁用双击缩放（double-tap zoom）。仅移动断点内生效，
+   桌面端不受影响。 */
+@media (max-width: 768px) {
+  html,
+  body {
+    touch-action: pan-x pan-y;
+  }
+}
