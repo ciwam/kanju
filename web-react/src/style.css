@@ -3319,3 +3319,19 @@ body {
   color: #f56c6c;
   background: rgba(245, 108, 108, 0.12);
 }
+
+/* 站源实测网速标签（智能排序依据的可视化） */
+.ch-speed {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent2);
+  background: rgba(0, 161, 214, 0.1);
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .ch-speed {
+  background: rgba(0, 161, 214, 0.18);
+}

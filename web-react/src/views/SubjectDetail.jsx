@@ -66,6 +66,29 @@ function mergeChannelsByName(channels) {
   return Array.from(byName.values());
 }
 
+// playQualityScore 是「智能排序」的排序依据 —— 越能保证「播放不卡顿」的
+// 站源得分越高：
+//   1) 首选「速度余量」= 实测吞吐(Kbps) / 媒体声明码率(Kbps)。余量 > 1 表示
+//      带宽足以跟上码率，不会持续缓冲；这是最贴近「卡不卡」的判据。
+//   2) 拿不到码率时退化为绝对吞吐（按 Kbps 归一化到同一量级）。
+//   3) 无任何指标的源（iframe 类型或探测失败）返回 -1，排在所有有指标者之后。
+function playQualityScore(entry) {
+  const speedKbps = entry.speedKbps || 0;
+  const bitrateKbps = entry.bitrateKbps || 0;
+  if (speedKbps <= 0) return -1;
+  const throughputKbps = speedKbps * 8;
+  if (bitrateKbps > 0) return throughputKbps / bitrateKbps;
+  return throughputKbps / 2000; // 无码率信息：以 2Mbps 为基准折算
+}
+
+// formatSpeed 把实测吞吐格式化成便于阅读的标签。
+function formatSpeed(speedKbps) {
+  if (!speedKbps || speedKbps <= 0) return "";
+  return speedKbps >= 1024
+    ? `${(speedKbps / 1024).toFixed(1)} MB/s`
+    : `${Math.round(speedKbps)} KB/s`;
+}
+
 export default function SubjectDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
@@ -162,7 +185,11 @@ export default function SubjectDetail() {
     .replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "")
     .trim();
 
-  // 站源展示顺序：default 模式按设置页配置顺序重排；smart 模式保持到达顺序(不变)
+  // 站源展示顺序：
+  //   default —— 按设置页配置顺序(serial_number)重排；
+  //   smart   —— 按播放网络质量从好到坏：质量评分（速度余量）降序，评分
+  //              相同时按 TTFB（起播延迟）升序；无指标者排在最后并保持
+  //              到达顺序（稳定性排序，避免每次重排抖动）。
   const orderedEntries = useMemo(() => {
     if (sortMode === "default" && sourceOrder.length > 0) {
       const idx = new Map();
@@ -173,6 +200,18 @@ export default function SubjectDetail() {
         const ib = idx.has(b.sourceName) ? idx.get(b.sourceName) : miss;
         return ia - ib;
       });
+    }
+    if (sortMode === "smart") {
+      return sourceEntries
+        .map((entry, i) => ({ entry, i, score: playQualityScore(entry) }))
+        .sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          const ta = a.entry.ttfbMs || Number.MAX_SAFE_INTEGER;
+          const tb = b.entry.ttfbMs || Number.MAX_SAFE_INTEGER;
+          if (ta !== tb) return ta - tb;
+          return a.i - b.i;
+        })
+        .map((x) => x.entry);
     }
     return sourceEntries;
   }, [sourceEntries, sortMode, sourceOrder]);
@@ -459,10 +498,17 @@ export default function SubjectDetail() {
         return;
       }
 
+      // 网络质量指标（后端可用性探测实测），供「智能排序」与速度标签使用
+      const metrics = {
+        speedKbps: d.speedKbps || 0,
+        ttfbMs: d.ttfbMs || 0,
+        bitrateKbps: d.bitrateKbps || 0,
+      };
+
       if (d.error || !d.items || d.items.length === 0) {
         setSourceEntries((prev) => [
           ...prev,
-          { sourceName: d.sourceName, status: d.error ? "error" : "empty", dur: d.dur, error: d.error || "" },
+          { sourceName: d.sourceName, status: d.error ? "error" : "empty", dur: d.dur, error: d.error || "", ...metrics },
         ]);
         return;
       }
@@ -471,7 +517,7 @@ export default function SubjectDetail() {
       const entryId = `${d.sourceName}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       setSourceEntries((prev) => [
         ...prev,
-        { id: entryId, sourceName: d.sourceName, status: "loading-detail", dur: d.dur, channels: [], cover: "", intro: "" },
+        { id: entryId, sourceName: d.sourceName, status: "loading-detail", dur: d.dur, channels: [], cover: "", intro: "", ...metrics },
       ]);
 
       // 方案 B2：每源只取最相关（第 1 个）匹配的详情，不再对全部模糊匹配并集。
@@ -1308,6 +1354,16 @@ export default function SubjectDetail() {
                     <div className="channel-header">
                       <PlayIcon size={16} color="var(--accent)" strokeWidth={2} />
                       <span>{entry.sourceName}</span>
+                      {entry.speedKbps > 0 && (
+                        <span
+                          className="ch-speed"
+                          title={`实测下载 ${formatSpeed(entry.speedKbps)} · 起播延迟 ${entry.ttfbMs}ms${
+                            entry.bitrateKbps > 0 ? ` · 码率 ${entry.bitrateKbps}Kbps` : ""
+                          }`}
+                        >
+                          {formatSpeed(entry.speedKbps)}
+                        </span>
+                      )}
                     </div>
                     {entry.channels.map((ch, ci) => (
                       <div key={ci} className="source-channels">
