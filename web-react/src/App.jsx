@@ -24,6 +24,7 @@ import { subscribe } from "./utils/downloadManager";
 import { ErrorProvider } from "./components/ErrorContext";
 import { AuthProvider, useAuth } from "./components/AuthContext";
 import { ToastProvider } from "./components/ToastContext";
+import { NetworkGuardProvider } from "./components/NetworkGuard";
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -265,7 +266,7 @@ function AuthGate({ children }) {
   if (!user && location.pathname !== "/login") {
     return <Navigate to="/login" replace />;
   }
-  return children;
+  return <NetworkGuardProvider>{children}</NetworkGuardProvider>;
 }
 
 export default function App() {

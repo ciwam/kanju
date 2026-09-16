@@ -278,4 +278,15 @@ export const api = {
       signal,
     });
   },
+
+  // 出口网络区域检测（服务端视角）：cn / overseas / unknown。
+  // 登录后前端调用一次，overseas 时弹窗提示资源站需国内网络。
+  // silent：检测失败（上游不可达等）静默，不打扰用户。
+  // refresh=true 绕过服务端 10 分钟缓存重新探测（弹窗「重新检测」用）。
+  getNetworkRegion(refresh, signal) {
+    return request(`/network/region${refresh ? "?refresh=1" : ""}`, {
+      signal,
+      silent: true,
+    });
+  },
 };

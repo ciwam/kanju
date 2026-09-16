@@ -10,6 +10,7 @@ import { useToast } from "../components/ToastContext";
 import OfflinePlayer from "../components/OfflinePlayer";
 import BufferingOverlay from "../components/BufferingOverlay";
 import useDPlayer from "../hooks/useDPlayer";
+import { useNetworkGuard } from "../components/NetworkGuard";
 
 /**
  * 解码 HTML 实体（如 &amp; &nbsp; &mdash;）为对应字符。
@@ -107,6 +108,7 @@ export default function SubjectDetail() {
   const containerRef = useRef(null);
   const esRef = useRef(null);
   const [playState, setPlayState] = useState(null);
+  const { ensurePlayable } = useNetworkGuard();
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef: detailDpRef } = useDPlayer({
     containerRef,
     onState: setPlayState,
@@ -614,6 +616,12 @@ export default function SubjectDetail() {
     logInfo("[Player] ========== loadPlayer START ==========");
     logInfo("[Player] episode title=", ep.title);
     logInfo("[Player] episode url=", ep.url);
+    // 播放前出口网络守卫：海外出口直接中止（弹窗由 NetworkGuard 提供），
+    // 避免走到 getPlayUrl/DPlayer 后才以「视频加载失败」这种模糊方式失败。
+    if (!(await ensurePlayable())) {
+      logWarn("[Player] 网络出口不可达资源站，已中止播放");
+      return;
+    }
     setActiveEp(ep);
     setPlayerLoading(true);
     setPlayerUrl("");

@@ -732,6 +732,8 @@ func (s *Server) routes() *http.ServeMux {
 	// settings (播放完成后自动删除已下载选集：用户级偏好，默认关闭)
 	reg("GET /api/settings/autoDeletePlayed", s.handleGetAutoDeletePlayed)
 	reg("POST /api/settings/autoDeletePlayed", s.handleSetAutoDeletePlayed)
+	// network (出口区域检测：供前端海外网络弹窗；登录后调用)
+	reg("GET /api/network/region", s.handleNetworkRegion)
 	// admin
 	reg("GET /api/admin/users", s.handleAdminUsers)
 	reg("GET /api/admin/history", s.handleAdminHistory)
@@ -768,6 +770,13 @@ func (s *Server) routes() *http.ServeMux {
 	reg("GET /api/proxy/media", s.handleProxyMedia)
 	// health
 	reg("GET /actuator/health", s.handleHealth)
+	// 未知 /api/* 路径：明确返回 404 JSON，而非落入下方 SPA catch-all
+	// 返回 index.html（200）。否则打错的接口路径会表现为「200 + HTML」，
+	// 前端 JSON 解析失败且调试者无法区分「路由不存在」与「服务异常」。
+	// 注意：Go 1.22 mux 精确路由优先于该前缀模式，已注册接口不受影响。
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 404, map[string]any{"isSuccess": false, "errorMsg": "接口不存在: " + r.URL.Path})
+	})
 	// 静态 SPA catch-all：不再内嵌一层 cors，外层已经覆盖所有路由
 	mux.HandleFunc("/", s.handleStatic)
 	return mux

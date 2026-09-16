@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { logInfo, logError } from "../utils/logger";
+import { logInfo, logWarn, logError } from "../utils/logger";
 import OfflinePlayer from "../components/OfflinePlayer";
 import { downloadEpisode, resumeDownload } from "../utils/downloadManager";
 import { getDownload, deleteDownload } from "../utils/offlineDb";
 import BufferingOverlay from "../components/BufferingOverlay";
 import useDPlayer from "../hooks/useDPlayer";
+import { useNetworkGuard } from "../components/NetworkGuard";
 
 export default function Player() {
   const [searchParams] = useSearchParams();
@@ -14,6 +15,7 @@ export default function Player() {
   const containerRef = useRef(null);
   const saveChainRef = useRef(Promise.resolve());
   const [playState, setPlayState] = useState(null);
+  const { ensurePlayable } = useNetworkGuard();
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef } = useDPlayer({
     containerRef,
     onState: setPlayState,
@@ -97,6 +99,11 @@ export default function Player() {
   }
 
   async function loadPlayer() {
+    // 播放前出口网络守卫：海外出口直接中止（弹窗由 NetworkGuard 提供）
+    if (!(await ensurePlayable())) {
+      logWarn("[Player] 网络出口不可达资源站，已中止播放");
+      return;
+    }
     setPlayerLoading(true);
     try {
       const res = await api.getPlayUrl(url);
