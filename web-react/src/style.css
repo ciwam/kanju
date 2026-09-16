@@ -28,6 +28,19 @@
   --rating-color: #f5ba44;
   --bottom-nav-h: 58px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+/* iOS 11.0-11.2 仅支持 constant()，旧机型兜底 */
+@supports (padding: constant(safe-area-inset-bottom)) {
+  :root {
+    --safe-bottom: constant(safe-area-inset-bottom);
+    --safe-top: constant(safe-area-inset-top);
+    --safe-left: constant(safe-area-inset-left);
+    --safe-right: constant(safe-area-inset-right);
+  }
 }
 
 @media (max-width: 768px) {
@@ -71,11 +84,13 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  /* iOS Safari 地址栏收展时 100vh 不等于可视高度，dvh 修复内容被底部导航遮挡 */
+  min-height: 100dvh;
 }
 
 .main {
   flex: 1;
-  padding-top: var(--header-h);
+  padding-top: calc(var(--header-h) + var(--safe-top));
   padding-bottom: 0;
   overflow-y: auto;
 }
@@ -250,6 +265,8 @@ body {
     z-index: 200;
     height: calc(var(--bottom-nav-h) + var(--safe-bottom));
     padding-bottom: var(--safe-bottom);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     background: var(--bg2);
     border-top: 1px solid var(--border);
     box-shadow: 0 -1px 6px rgba(0, 0, 0, 0.06);
@@ -414,7 +431,9 @@ body {
   z-index: 100;
   background: var(--bg2);
   border-bottom: 1px solid var(--border);
-  height: var(--header-h);
+  /* PWA 全屏模式下内容延伸到状态栏下方，Header 需要让出安全区 */
+  height: calc(var(--header-h) + var(--safe-top));
+  padding-top: var(--safe-top);
   display: flex;
   align-items: center;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
@@ -1638,7 +1657,7 @@ body {
 }
 .toast {
   position: fixed;
-  top: calc(var(--header-h) + 16px);
+  top: calc(var(--header-h) + var(--safe-top) + 16px);
   right: 16px;
   display: flex;
   align-items: center;
@@ -1660,7 +1679,7 @@ body {
 }
 .server-banner {
   position: fixed;
-  top: 0;
+  top: var(--safe-top);
   left: 0;
   right: 0;
   z-index: 300;
@@ -3334,4 +3353,37 @@ body {
 
 [data-theme="dark"] .ch-speed {
   background: rgba(0, 161, 214, 0.18);
+}
+
+/* ===== iOS 安全区：内容页最小高度精确化（移动端） =====
+   原规则 min-height: calc(100vh - var(--header-h)) 未计入状态栏安全区与底部
+   导航，PWA 全屏下页面被撑高，底部多出约 (safe-top + bottom-nav-h + safe-bottom)
+   的可滚动空白。dvh 同时修复 iOS Safari 地址栏收展导致 100vh 不等于可视高度
+   的问题。桌面端底部导航不显示，故仅在移动断点内覆盖，不影响桌面布局。 */
+@media (max-width: 768px) {
+  .live-page,
+  .player-page {
+    min-height: calc(
+      100dvh - var(--header-h) - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom)
+    );
+  }
+}
+
+/* ===== iOS 安全区：横屏刘海/圆角左右让位 =====
+   竖屏时左右安全区为 0（无副作用）；横屏时 iPhone 刘海在侧边，Header 与主体
+   内容需要让出 safe-left/right，否则 logo 等贴边内容会被刘海或圆角遮挡
+   （实测横屏 safe-left=59px 时 logo left=16px，落在安全区内）。 */
+.header {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.main {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.server-banner {
+  padding-left: calc(16px + var(--safe-left));
+  padding-right: calc(16px + var(--safe-right));
 }
