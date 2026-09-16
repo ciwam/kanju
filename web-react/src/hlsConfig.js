@@ -74,7 +74,10 @@ export function createHlsConfig() {
   };
 }
 
-export function setupHlsErrorRecovery(hls, player) {
+// 注意：hls.js 是通过动态 import 加载的 ESM，不产生全局变量；此文件不可裸用
+// `Hls.`，必须由调用方把 Hls 命名空间传进来（历史 bug：裸用导致
+// ReferenceError: Hls is not defined，因 customType 曾未触发而长期未暴露）。
+export function setupHlsErrorRecovery(Hls, hls, player) {
   let mediaErrorRetryCount = 0;
   let networkErrorRetryCount = 0;
   const MAX_MEDIA_RETRIES = 3;
@@ -201,7 +204,7 @@ export function setupStallRecovery(video, hls) {
  *
  * @returns 清理函数（移除全部监听）。
  */
-export function attachPlaybackEnhancements({ hls, video, onChange }) {
+export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
   if (!hls || !video || typeof onChange !== "function") return () => {};
 
   const cleanupFns = [];

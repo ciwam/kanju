@@ -68,11 +68,13 @@ export default function useDPlayer({ containerRef, onState }) {
               const hlsConfig = createHlsConfig();
               const useNative = !Hls.isSupported();
 
-              dpRef.current = new DPlayer({
-                container,
-                video: { url, type: "customHls" },
-                customType: {
-                  customHls: function (video, player) {
+              // setup 被两处调用：DPlayer 的 video.customType 回调（标准路径）、
+              // 以及构造后的手动兜底（部分 DPlayer 版本不触发该回调，见 OfflinePlayer
+              // 的历史处理）。attached 守卫保证只接管一次。
+              let attached = false;
+              const setup = function (video, player) {
+                    if (attached) return;
+                    attached = true;
                     optimizeVideoElement(video);
 
                     if (useNative) {
@@ -132,9 +134,10 @@ export default function useDPlayer({ containerRef, onState }) {
                       logInfo("[HLS] Level switched:", data.level, data.auto);
                     });
 
-                    setupHlsErrorRecovery(hls, player);
+                    setupHlsErrorRecovery(Hls, hls, player);
                     const stallCleanup = setupStallRecovery(video, hls);
                     const enhanceCleanup = attachPlaybackEnhancements({
+                      Hls,
                       hls,
                       video,
                       onChange: onState,
@@ -151,10 +154,26 @@ export default function useDPlayer({ containerRef, onState }) {
                         hls.destroy();
                       } catch (e) {}
                     };
-                  },
+              };
+
+              dpRef.current = new DPlayer({
+                container,
+                // customType 必须挂在 video 下（DPlayer 内部读 options.video.customType）；
+                // 放在顶层会导致回调静默不触发 —— 表现为 video.src 直接指向 m3u8，
+                // Chrome 不支持原生 HLS，立即以 MEDIA_ERR_SRC_NOT_SUPPORTED(4) 失败
+                // （即「视频加载失败」）。url 传空避免 DPlayer 抢先写入 m3u8。
+                video: {
+                  url: useNative ? url : "",
+                  type: "customHls",
+                  customType: { customHls: setup },
                 },
                 autoplay: true,
               });
+              // 兜底：若 DPlayer 未调用 video.customType（历史踩坑），手动接管。
+              if (!attached && dpRef.current.video) {
+                logWarn("[HLS] video.customType 未触发，改为手动 attachMedia 接管");
+                setup(dpRef.current.video, dpRef.current);
+              }
               if (startPos > 0 && dpRef.current.video) {
                 dpRef.current.video.currentTime = startPos;
               }
