@@ -3387,3 +3387,55 @@ body {
   padding-left: calc(16px + var(--safe-left));
   padding-right: calc(16px + var(--safe-right));
 }
+
+/* ===== iOS Safari：禁止 document 滚动，稳定浏览器工具栏 =====
+   问题：iOS Safari 会在页面（document）滚动时收展底部工具栏与地址栏，
+   表现为「上滑收起、下滑弹出」，同时 fixed 定位的底部导航随 visual
+   viewport 变化而跳动。
+
+   原理：Safari 只对 document 滚动做出工具栏收展响应，对内部 overflow
+   滚动容器不作响应。因此把滚动收进 .main（页面总高恒等于视口高），
+   工具栏状态即保持恒定，fixed 导航也不再跳动。
+
+   兼容性：现有代码已按「.main 可能是滚动容器」设计 —— Home.jsx 的
+   IntersectionObserver 会动态判定 root（.main 可滚则用它，否则回退视口），
+   Cover.jsx 同理；sticky 分类栏相对最近的滚动祖先（.main）生效。均无需改动。
+
+   桌面端不受影响（仅移动断点内生效）。 */
+@media (max-width: 768px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    /* 阻断滚动链传导与下拉刷新，避免工具栏被意外唤起 */
+    overscroll-behavior: none;
+  }
+
+  #root {
+    /* 覆盖全局 min-height: 100vh/100dvh：改为精确等于可视高度，
+       使页面高度恒定，document 无可滚动余量 */
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* #app 是 #root 的唯一子元素，必须同样参与 flex 高度链：它默认是 block，
+     会被内容撑高，从而让 .main 失去「滚动容器」身份（内容溢出被 #root 裁掉
+     且无法滚动）。此规则补齐 #root -> #app -> .main 的约束链。 */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .main {
+    /* flex 子项默认 min-height:auto 会阻止收缩，导致 overflow 不生效 */
+    min-height: 0;
+    overflow-y: auto;
+    /* 滚动到底/顶时不把滚动链传给 document（否则仍会触发工具栏收展） */
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
