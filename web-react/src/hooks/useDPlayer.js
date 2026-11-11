@@ -6,6 +6,7 @@ import {
   setupStallRecovery,
   attachPlaybackEnhancements,
   optimizeVideoElement,
+  createProxyLoaderClass,
 } from "../hlsConfig";
 
 /**
@@ -66,6 +67,9 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
           import("hls.js")
             .then(({ default: Hls }) => {
               const hlsConfig = createHlsConfig();
+              // 播放流量走同源代理：部分站源 CDN 不返回 CORS 头，浏览器
+              // XHR 跨域直连直接被拒（manifestLoadError「能搜到却播不了」）。
+              hlsConfig.loader = createProxyLoaderClass(Hls.DefaultConfig.loader);
               const useNative = !Hls.isSupported();
 
               // setup 被两处调用：DPlayer 的 video.customType 回调（标准路径）、

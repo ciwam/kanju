@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -50,6 +51,31 @@ func resolveDBPath(dbPath string) string {
 
 // ---- proxy (SSRF-safe) ----
 
+// handleProxyMediaPath 是路径式媒体代理：/api/proxy/m/<scheme>/<host>/<path>?<query>
+// 与 query 式 /api/proxy/media?url= 相比，URL 的路径结构保持与上游一致，
+// hls.js 对播放列表里的相对分片引用（new URL(rel, manifestUrl)）会自然
+// 解析回代理路径，无需前端做引用重写。例如：
+//
+//	/api/proxy/m/https/a.com/dir/index.m3u8?a=1
+//	→ 上游 https://a.com/dir/index.m3u8?a=1
+//	相对引用 seg/1.ts → /api/proxy/m/https/a.com/dir/seg/1.ts ✓
+func (s *Server) handleProxyMediaPath(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/proxy/m/")
+	scheme, hostAndPath, ok := strings.Cut(rest, "/")
+	if !ok || (scheme != "http" && scheme != "https") || hostAndPath == "" {
+		http.Error(w, "bad proxy path", 400)
+		return
+	}
+	target := scheme + "://" + hostAndPath
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	s.handleProxyMedia(w, r.WithContext(context.WithValue(r.Context(), proxyTargetKey{}, target)))
+}
+
+// proxyTargetKey 供 handleProxyMediaPath 把上游目标 URL 传给 handleProxyMedia。
+type proxyTargetKey struct{}
+
 // allowedMediaTypes 是媒体代理允许透传的 Content-Type 白名单。
 // 拒绝非媒体类型（如 text/html）防止颊存资源站返回风控页被当作媒体流发给浏览器。
 var allowedMediaTypes = map[string]bool{
@@ -59,6 +85,8 @@ var allowedMediaTypes = map[string]bool{
 	"video/ogg":                     true,
 	"video/mp2t":                    true,
 	"application/x-mpegurl":         true,
+	"audio/mpegurl":                 true, // 部分 CDN 用 audio/mpegurl 标注 HLS 播放列表（如 GCS）
+	"audio/x-mpegurl":               true,
 	"application/vnd.apple.mpegurl": true,
 	"application/dash+xml":          true,
 	"application/octet-stream":      true,
@@ -269,7 +297,10 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 //
 // body 流式读取不受总时长限制，靠客户端断开（r.Context()）与字节上限终止。
 func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
-	rawURL := r.URL.Query().Get("url")
+	rawURL, ok := r.Context().Value(proxyTargetKey{}).(string)
+	if !ok || rawURL == "" {
+		rawURL = r.URL.Query().Get("url")
+	}
 	if !isURLSafeForFetch(rawURL) {
 		http.Error(w, "forbidden", 403)
 		return
@@ -779,6 +810,7 @@ func (s *Server) routes() *http.ServeMux {
 	reg("GET /api/proxy/page", s.handleProxyPage)
 	reg("GET /api/proxy/image", s.handleProxyImage)
 	reg("GET /api/proxy/media", s.handleProxyMedia)
+	reg("GET /api/proxy/m/", s.handleProxyMediaPath)
 	// health
 	reg("GET /actuator/health", s.handleHealth)
 	// 未知 /api/* 路径：明确返回 404 JSON，而非落入下方 SPA catch-all

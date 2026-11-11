@@ -74,6 +74,45 @@ export function createHlsConfig() {
   };
 }
 
+// proxyMediaURL 把上游媒体地址映射到同源路径式代理
+// /api/proxy/m/<scheme>/<host>/<path>?<query>。
+// 在线播放必须走代理：hls.js 用 XHR 跨域直连 CDN，而部分站源 CDN
+// （如 vip.lzcdn2.com）不返回 Access-Control-Allow-Origin，浏览器直接
+// 以 CORS 错误拒绝——「能搜到却播不了」。
+// 用路径式（而非 ?url= 查询式）是关键：hls.js 对播放列表里的相对分片
+// 引用按 new URL(rel, manifestUrl) 解析，路径式代理保持上游路径结构，
+// 相对引用自然落回代理，无需改写播放列表内容。
+export function proxyMediaURL(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return url;
+  const path = `/api/proxy/m/${u.protocol.slice(0, -1)}/${u.host}${u.pathname}`;
+  return u.search ? path + u.search : path;
+}
+
+/**
+ * createProxyLoaderClass 返回包装了 hls.js 默认 XHR loader 的类：
+ * 在 load() 入口把请求 URL 重写到同源代理，其余行为（重试/统计/abort）
+ * 全部继承默认 loader。kanju:// 离线地址由 OfflinePlayer 的专用 loader
+ * 处理，不经过这里。
+ *
+ * @param {class} DefaultLoader hls.js 的 Hls.DefaultConfig.loader
+ */
+export function createProxyLoaderClass(DefaultLoader) {
+  return class ProxyLoader extends DefaultLoader {
+    load(context, config, callbacks) {
+      if (context && context.url && /^https?:\/\//i.test(context.url)) {
+        context.url = proxyMediaURL(context.url);
+      }
+      super.load(context, config, callbacks);
+    }
+  };
+}
+
 // 注意：hls.js 是通过动态 import 加载的 ESM，不产生全局变量；此文件不可裸用
 // `Hls.`，必须由调用方把 Hls 命名空间传进来（历史 bug：裸用导致
 // ReferenceError: Hls is not defined，因 customType 曾未触发而长期未暴露）。
