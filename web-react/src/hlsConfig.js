@@ -233,14 +233,14 @@ export function setupStallRecovery(video, hls) {
       if (now - lastStallTime > 3000) {
         stallCount++;
         logWarn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`);
+        // 仅做轻量 seek 微调。绝不调 hls.recoverMediaError()——它重建
+        // MSE SourceBuffer，网络差的长缓冲会反复触发，而 Android Chrome
+        // 在 SourceBuffer 重建时会对全屏 video 重新加载 = 自动退出原生
+        // 全屏，形成「全屏播放→横屏缓冲→全屏播放」循环。MSE 恢复只应
+        // 由真实的 MEDIA_ERROR fatal 事件（setupHlsErrorRecovery）触发。
         if (stallCount <= 3) {
           try {
             video.currentTime += 0.1;
-          } catch {}
-        }
-        if (stallCount > 2 && hls) {
-          try {
-            hls.recoverMediaError();
           } catch {}
         }
         lastStallTime = now;
@@ -278,7 +278,7 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
   // 一律忽略暂停态事件，否则：暂停时黑罩+转圈误现、恢复播放瞬间消失
   // （表现为「闪一下」），且恢复瞬间的 waiting 累计 stallCount 导致
   // 误降码率、换档画面跳变。
-  const stats = { stallCount: 0 };
+  const stats = { stallCount: 0, lastDowngradeAt: 0 };
   const onStallAdaptive = () => {
     if (video.paused) return;
     stats.stallCount++;
@@ -286,11 +286,17 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
     // 目标上限抬到 300s / 600s，配合 maxBufferSize(300MB) 实际可缓存约 3~5 分钟
     hls.config.maxBufferLength = Math.min((hls.config.maxBufferLength || baseMaxBuf) + 10, 300);
     hls.config.maxMaxBufferLength = Math.min((hls.config.maxMaxBufferLength || baseMaxMaxBuf) + 20, 600);
-    // 连续两次以上卡顿，主动降一档码率，降低对带宽的瞬时需求
+    // 连续两次以上卡顿，主动降一档码率，降低对带宽的瞬时需求。
+    // 换档节流（≥15s）：换档会 flush 部分缓冲，网络差时密集换档反而
+    // 造成「缓冲→换档→缓冲」循环并放大画面跳变。
     if (stats.stallCount >= 2 && hls.currentLevel > 0) {
-      try {
-        hls.nextLevel = hls.currentLevel - 1;
-      } catch {}
+      const now = Date.now();
+      if (now - stats.lastDowngradeAt >= 15000) {
+        stats.lastDowngradeAt = now;
+        try {
+          hls.nextLevel = hls.currentLevel - 1;
+        } catch {}
+      }
     }
   };
   const onSmoothAdaptive = () => {
