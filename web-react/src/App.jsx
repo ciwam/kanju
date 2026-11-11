@@ -13,7 +13,6 @@ import {
   SearchIcon,
   MoonIcon,
   SunIcon,
-  SettingsIcon,
   HomeIcon,
   HistoryIcon,
   UserIcon,
@@ -73,7 +72,7 @@ function Header() {
   const searchInput = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [activeDownloads, setActiveDownloads] = useState(0);
 
   useEffect(() => {

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import OfflinePlayer from "../components/OfflinePlayer";
 import Cover from "../components/Cover";
-import { VideoIcon, PlayIcon, DownloadIcon } from "../components/icons";
+import { PlayIcon, DownloadIcon } from "../components/icons";
 import { api } from "../api";
 import {
   getAllDownloads,

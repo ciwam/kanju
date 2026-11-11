@@ -43,7 +43,6 @@ export default function Player() {
   const [playMode, setPlayMode] = useState("online");
   const progressiveStartPosRef = useRef(startPos);
   // 播放完成后自动删除已下载选集（仅边下边播生效），默认关闭。
-  const [autoDeletePlayed, setAutoDeletePlayed] = useState(false);
   const autoDeleteRef = useRef(false);
 
   useEffect(() => {
@@ -79,7 +78,6 @@ export default function Player() {
       try {
         const r = await api.getAutoDeletePlayed();
         if (r && r.isSuccess && typeof r.data.enabled === "boolean") {
-          setAutoDeletePlayed(r.data.enabled);
           autoDeleteRef.current = r.data.enabled;
         }
       } catch (e) {}

@@ -153,14 +153,12 @@ export default function SubjectDetail() {
   const currentLocRef = useRef(null); // { ep, sourceName, channelName, did }
   const currentStartPosRef = useRef(0); // 切换模式时续播位置
   // 播放完成后自动删除已下载选集（仅边下边播生效），默认关闭。
-  const [autoDeletePlayed, setAutoDeletePlayed] = useState(false);
   const autoDeleteRef = useRef(false);
   useEffect(() => {
     (async () => {
       try {
         const r = await api.getAutoDeletePlayed();
         if (r && r.isSuccess && typeof r.data.enabled === "boolean") {
-          setAutoDeletePlayed(r.data.enabled);
           autoDeleteRef.current = r.data.enabled;
         }
       } catch (e) {}
