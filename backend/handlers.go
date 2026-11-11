@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -136,6 +138,10 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 
 	send("meta", map[string]any{"total": len(sources), "keyword": keyword})
 
+	// 慢源探测期间连接可能长时间无数据，需心跳保活（见函数注释）。
+	stopHeartbeat := startSearchStreamHeartbeat(r.Context(), flusher, w)
+	defer stopHeartbeat()
+
 	type sres struct {
 		name         string
 		items        []map[string]any
@@ -238,6 +244,33 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send("done", map[string]any{})
+}
+
+// startSearchStreamHeartbeat 每 15s 向 SSE 写一行注释（": ping"）并 flush，
+// 保证慢源探测期间（单源最长 30s+，多慢源叠加可整分钟无数据）连接上
+// 始终有字节流动，避免代理（nginx 默认 60s 读超时）/中间设备掐断空闲
+// 连接导致剩余站源结果永远无法送达。SSE 注释行会被客户端自动忽略。
+// 返回停止函数，流结束时必须调用以防 goroutine 泄漏。
+func startSearchStreamHeartbeat(ctx context.Context, flusher http.Flusher, w io.Writer) (stop func()) {
+	done := make(chan struct{})
+	ticker := time.NewTicker(15 * time.Second)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
+	}()
+	return func() { close(done) }
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
