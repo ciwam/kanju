@@ -6,6 +6,7 @@ import OfflinePlayer from "../components/OfflinePlayer";
 import { downloadEpisode, resumeDownload } from "../utils/downloadManager";
 import { getDownload, deleteDownload } from "../utils/offlineDb";
 import BufferingOverlay from "../components/BufferingOverlay";
+import MobileFullscreenLock from "../components/MobileFullscreenLock";
 import useDPlayer from "../hooks/useDPlayer";
 import { useNetworkGuard } from "../components/NetworkGuard";
 
@@ -371,6 +372,8 @@ export default function Player() {
           </div>
         )}
       </div>
+      {/* 移动端全屏锁：锁定后拦截屏幕点击，防误触唤出控制栏 */}
+      <MobileFullscreenLock dpRef={dpRef} />
     </div>
   );
 }

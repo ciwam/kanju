@@ -9,6 +9,7 @@ import { getDownload, deleteDownload } from "../utils/offlineDb";
 import { useToast } from "../components/ToastContext";
 import OfflinePlayer from "../components/OfflinePlayer";
 import BufferingOverlay from "../components/BufferingOverlay";
+import MobileFullscreenLock from "../components/MobileFullscreenLock";
 import useDPlayer from "../hooks/useDPlayer";
 import { useNetworkGuard } from "../components/NetworkGuard";
 
@@ -1475,6 +1476,8 @@ export default function SubjectDetail() {
           </>
         )}
       </div>
+      {/* 移动端全屏锁：锁定后拦截屏幕点击，防误触唤出控制栏 */}
+      <MobileFullscreenLock dpRef={detailDpRef} />
     </div>
   );
 }
