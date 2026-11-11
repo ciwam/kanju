@@ -15,10 +15,21 @@ export default function Player() {
   const containerRef = useRef(null);
   const saveChainRef = useRef(Promise.resolve());
   const [playState, setPlayState] = useState(null);
+  const [fatalMsg, setFatalMsg] = useState("");
   const { ensurePlayable } = useNetworkGuard();
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef } = useDPlayer({
     containerRef,
     onState: setPlayState,
+    // hls 重试耗尽/不可恢复错误：结束缓冲转圈，显示明确提示（旧实现静默
+    // destroy，video 停在无数据状态，转圈永不解除——历史续播旧 URL 失效时
+    // 表现为「一直在缓冲中」）。
+    onFatal: (reasonType, details) => {
+      setFatalMsg(
+        reasonType === "network"
+          ? "播放源连接失败（链接可能已失效），请返回重新选择其他播放源"
+          : `播放出错：${details || "未知错误"}，请返回重新选择其他播放源`
+      );
+    },
   });
 
   const url = searchParams.get("url") || "";
@@ -103,6 +114,7 @@ export default function Player() {
       return;
     }
     setPlayerLoading(true);
+    setFatalMsg("");
     // 播放地址本身已是媒体（m3u8/mp4/flv）时，解析失败也不能降级 iframe——
     // 把视频地址塞进 /api/proxy/page 的 iframe 只会黑屏，应直接给出错误提示。
     const isMediaUrl = /\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(url);
@@ -299,7 +311,15 @@ export default function Player() {
         ) : (
           <div className="player-dp-wrap">
             <div ref={containerRef} className="dplayer-container" />
-            <BufferingOverlay state={playState} />
+            <BufferingOverlay state={fatalMsg ? null : playState} />
+            {fatalMsg && (
+              <div className="player-empty" style={{ position: "absolute", inset: 0, zIndex: 5 }}>
+                <p>{fatalMsg}</p>
+                <button className="back-btn" onClick={() => navigate(-1)}>
+                  返回
+                </button>
+              </div>
+            )}
           </div>
         )}
 

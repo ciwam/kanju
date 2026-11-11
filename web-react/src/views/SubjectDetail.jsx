@@ -136,10 +136,20 @@ export default function SubjectDetail() {
   // 重放整个流，该集合保证同一源不被重复处理（幂等）。
   const seenSourcesRef = useRef(new Set());
   const [playState, setPlayState] = useState(null);
+  const [fatalMsg, setFatalMsg] = useState("");
   const { ensurePlayable } = useNetworkGuard();
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef: detailDpRef } = useDPlayer({
     containerRef,
     onState: setPlayState,
+    // hls 重试耗尽/不可恢复错误：结束缓冲转圈，显示明确提示（历史续播的
+    // 旧选集 URL 失效时，旧实现静默 destroy，表现为「一直在缓冲中」）。
+    onFatal: (reasonType, details) => {
+      setFatalMsg(
+        reasonType === "network"
+          ? "播放源连接失败（该集链接可能已失效），请换一集或其他播放源"
+          : `播放出错：${details || "未知错误"}，请换一集或其他播放源`
+      );
+    },
   });
   const detailAbortRef = useRef(null);
   const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
@@ -693,6 +703,7 @@ export default function SubjectDetail() {
     setActiveEp(ep);
     setPlayerLoading(true);
     setPlayerUrl("");
+    setFatalMsg("");
     try {
       logInfo("[Player] calling api.getPlayUrl...");
       const res = await api.getPlayUrl(ep.url);
@@ -1162,7 +1173,12 @@ export default function SubjectDetail() {
           ) : playerUrl && !isIframe ? (
             <div className="detail-player-wrap">
               <div ref={containerRef} className="detail-dplayer" />
-              <BufferingOverlay state={playState} />
+              <BufferingOverlay state={fatalMsg ? null : playState} />
+              {fatalMsg && (
+                <div className="player-empty" style={{ position: "absolute", inset: 0, zIndex: 5 }}>
+                  <p>{fatalMsg}</p>
+                </div>
+              )}
             </div>
           ) : playerUrl ? (
             <iframe

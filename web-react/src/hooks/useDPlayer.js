@@ -22,7 +22,7 @@ import {
  * 页面专属接线（进度保存、全屏事件、iframe 降级等）通过 onReady 回调挂接，
  * 由调用方持有 dp 实例完成，保持与重构前一致的行为。
  */
-export default function useDPlayer({ containerRef, onState }) {
+export default function useDPlayer({ containerRef, onState, onFatal }) {
   const dpRef = useRef(null);
   const cleanupRef = useRef(null);
 
@@ -124,9 +124,10 @@ export default function useDPlayer({ containerRef, onState }) {
                       if (data?.fatal && data?.type !== Hls.ErrorTypes.NETWORK_ERROR && data?.type !== Hls.ErrorTypes.MEDIA_ERROR) {
                         try {
                           hls.destroy();
-                          video.src = url;
-                          if (video.load) video.load();
                         } catch (e) {}
+                        // 不可恢复（其它类型 fatal）：destroy 后 video 停在无数据
+                        // 状态，转圈永不解除，必须上抛让页面层提示。
+                        onFatal?.("other", data?.details);
                       }
                     });
 
@@ -134,7 +135,7 @@ export default function useDPlayer({ containerRef, onState }) {
                       logInfo("[HLS] Level switched:", data.level, data.auto);
                     });
 
-                    setupHlsErrorRecovery(Hls, hls, player);
+                    setupHlsErrorRecovery(Hls, hls, player, onFatal);
                     const stallCleanup = setupStallRecovery(video, hls);
                     const enhanceCleanup = attachPlaybackEnhancements({
                       Hls,

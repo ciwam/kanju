@@ -77,11 +77,25 @@ export function createHlsConfig() {
 // 注意：hls.js 是通过动态 import 加载的 ESM，不产生全局变量；此文件不可裸用
 // `Hls.`，必须由调用方把 Hls 命名空间传进来（历史 bug：裸用导致
 // ReferenceError: Hls is not defined，因 customType 曾未触发而长期未暴露）。
-export function setupHlsErrorRecovery(Hls, hls, player) {
+/**
+ * @param {Function} onFatal 可选。重试耗尽/不可恢复错误、hls 即将 destroy 时
+ *   回调 (reasonType: "network"|"media"|"other", details: string)。
+ *   不传则维持旧行为（静默 destroy）。调用方必须借此结束转圈并提示用户，
+ *   否则 video 停在无数据状态，缓冲遮罩永不解除（「一直在缓冲中」）。
+ */
+export function setupHlsErrorRecovery(Hls, hls, player, onFatal) {
   let mediaErrorRetryCount = 0;
   let networkErrorRetryCount = 0;
   const MAX_MEDIA_RETRIES = 3;
   const MAX_NETWORK_RETRIES = 5;
+
+  const die = (reasonType, details) => {
+    logError("[HLS] fatal:", reasonType, details);
+    try {
+      hls.destroy();
+    } catch (e) {}
+    onFatal?.(reasonType, details);
+  };
 
   hls.on(Hls.Events.ERROR, (event, data) => {
     if (!data.fatal) return;
@@ -99,10 +113,7 @@ export function setupHlsErrorRecovery(Hls, hls, player) {
           Math.min(1000 * networkErrorRetryCount, 8000)
         );
       } else {
-        logError("[HLS] Max network retries reached, switching to iframe fallback");
-        if (player?.video?.src) {
-          hls.destroy();
-        }
+        die("network", data.details);
       }
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       mediaErrorRetryCount++;
@@ -122,12 +133,10 @@ export function setupHlsErrorRecovery(Hls, hls, player) {
           }
         }
       } else {
-        logError("[HLS] Max media retries reached");
-        hls.destroy();
+        die("media", data.details);
       }
     } else {
-      logError("[HLS] Unrecoverable error:", data);
-      hls.destroy();
+      die("other", data.details);
     }
   });
 
