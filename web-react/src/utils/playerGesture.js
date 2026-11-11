@@ -44,8 +44,22 @@ export function installMobileTapGesture(container, getDp) {
   const onContainerClickCapture = (e) => {
     const dp = getDp();
     if (!dp?.template) return;
-    // 控制栏内的交互（按钮/进度条/设置面板）不接管，保持原生行为
-    if (dp.template.controller?.contains?.(e.target)) return;
+
+    // 【接管范围白名单】只接管「画面区域」的点击：
+    //   - videoWrap：视频画面
+    //   - controllerMask：控制栏底部的渐变遮罩（控制栏隐藏时覆盖底部）
+    //   - mobilePlayButton：画面中底部的透明播放按钮
+    // 其余一切（控制栏本体、设置面板、锁 UI、菜单等浮层）全部放行，
+    // 保持各自原生行为——黑名单式排除（只排除 controller）会误拦
+    // DPlayer 的浮层（设置面板点击失效、面板遮罩关不掉），也会拦掉
+    // 同在 container 内的全屏锁按钮/拦截层（锁失效、锁定态双击穿透）。
+    const t = e.target;
+    const tpl = dp.template;
+    const inVideoArea =
+      (tpl.videoWrap && tpl.videoWrap.contains(t)) ||
+      (tpl.controllerMask && tpl.controllerMask.contains(t)) ||
+      (tpl.mobilePlayButton && tpl.mobilePlayButton.contains(t));
+    if (!inVideoArea) return;
 
     // 阻断 DPlayer 对画面区域的原生单击绑定（mobilePlayButton 的播放
     // 切换、videoWrap/controllerMask 的控制栏 toggle）
