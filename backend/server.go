@@ -283,16 +283,31 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("User-Agent", desktopUA)
 	req.Header.Set("Referer", rawURL)
+	// 透传浏览器的 Range 头（hls.js 分片直链/直链 mp4 拖进度条时会发
+	// Range 请求）：不带 Range 时上游会从头发全量数据且不返回 206，
+	// 浏览器端 seek 表现为重新缓冲整个前缀。
+	if rng := r.Header.Get("Range"); rng != "" {
+		req.Header.Set("Range", rng)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, "not found", 404)
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		logWarn("[proxy-media] 上游返回非 200，已拒发 404: url=%s status=%d", rawURL, resp.StatusCode)
+	// 206 Partial Content 是对 Range 请求的正常应答，放行；
+	// 其余非 2xx 视为上游失败。
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		logWarn("[proxy-media] 上游返回非 200/206，已拒发 404: url=%s status=%d", rawURL, resp.StatusCode)
 		http.Error(w, "upstream error", 404)
 		return
+	}
+	if resp.StatusCode == http.StatusPartialContent {
+		w.WriteHeader(http.StatusPartialContent)
+	}
+	// 透传上游的 Content-Range（206 时浏览器靠它确定总长与切片位置）
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		w.Header().Set("Content-Range", cr)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" {
