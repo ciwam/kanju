@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils/offlineDb";
-import { createHlsConfig } from "../hlsConfig";
+import { createHlsConfig, optimizeVideoElement } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
 import { VideoIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
@@ -134,6 +134,10 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
     function attachPlayingListener(player) {
       const video = player && player.video;
       if (!video) return;
+      // 与在线播放器（useDPlayer）保持一致：补齐 playsinline/X5 等
+      // 移动端内核属性。DPlayer 模板自带 playsinline，但 X5 属性
+      // （微信/QQ 内核防强制全屏接管）只能在这里补。
+      optimizeVideoElement(video);
       const onPlaying = () => {
         if (cancelled) return;
         if (!startedPlaying) {
