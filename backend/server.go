@@ -975,7 +975,18 @@ func main() {
 	logPrint("============================================================")
 
 	mux := securityHeaders(gzipMiddleware(s.cors(s.authGate(s.routes()))))
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	// 生产必需的 Server 侧超时：不设超时的 Server 可被慢速攻击（Slowloris
+	// 缓慢发请求头）长期占用连接耗尽资源。WriteTimeout 不能太短——媒体代理
+	// (/api/proxy/media) 是长流式下载，整段视频可能持续数十分钟。
+	srv := &http.Server{
+		Addr:           addr,
+		Handler:        mux,
+		ReadTimeout:    15 * time.Second,
+		WriteTimeout:   0, // 流式媒体下载无固定时长，靠 ctx 取消与字节上限终止
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }
