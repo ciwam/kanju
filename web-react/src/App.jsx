@@ -72,6 +72,7 @@ function Header() {
   const [searchWord, setSearchWord] = useState("");
   const searchInput = useRef(null);
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
   const [activeDownloads, setActiveDownloads] = useState(0);
 
@@ -113,10 +114,11 @@ function Header() {
     const kw = searchWord.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
     if (!kw) return;
     const url = `/search?q=${encodeURIComponent(kw)}`;
-    if (
-      window.location.pathname === "/search" &&
-      window.location.search === `?q=${encodeURIComponent(kw)}`
-    ) {
+    // HashRouter \u4E0B\u771F\u5B9E\u8DEF\u7531\u5728 location\uFF08#/search?q=...\uFF09\uFF0Cwindow.location.search
+    // \u6052\u4E3A\u7A7A\uFF0C\u4E0D\u80FD\u7528\u5176\u5224\u65AD\u300C\u540C\u8BCD\u91CD\u590D\u641C\u7D22\u300D\u3002\u540C\u8BCD\u4E14\u540C\u53C2\u65F6\u5237\u65B0\u9875\u9762\u91CD\u8DD1\u641C\u7D22\u3002
+    if (location.pathname === "/search" && location.search === `?q=${encodeURIComponent(kw)}`) {
+      // setSearchParams \u4E0D\u4F1A\u91CD\u6302\u8F7D\u7EC4\u4EF6\uFF0C\u9700\u5F3A\u5236\u91CD\u8DD1\uFF1A\u5BFC\u822A\u5230\u81EA\u8EAB\u524D\u5148 replace \u4E00\u4E2A
+      // \u4E2D\u8F6C\u53C2\u6570\u4E0D\u53EF\u9760\uFF0C\u76F4\u63A5\u6574\u9875\u5237\u65B0\u6700\u7B80\u5355\u53EF\u9760\u3002
       window.location.reload();
       return;
     }
