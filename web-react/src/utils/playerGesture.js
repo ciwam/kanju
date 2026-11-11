@@ -7,13 +7,19 @@ import { logWarn } from "./logger";
  *   - 画面中央底部有一个 50x50 的透明按钮（dplayer-mobile-play），
  *     点中即播放/暂停切换（竖屏握持时拇指恰好落在该区域，表现为
  *     「单击一下就暂停」）；
- *   - 画面其余区域点击是控制栏显隐。
+ *   - 画面其余区域点击是控制栏显隐 toggle。
  * 两者无配置可改（preventClickToggle 只在桌面分支生效）。
  *
- * 本模块在容器捕获阶段接管移动端的 click：双击（300ms 内两击）在画面
- * 任意位置切换播放/暂停；单击只显隐控制栏。捕获阶段 stopPropagation
- * 依 DOM 规范终止事件流，DPlayer 绑在目标元素上的监听不会执行。
- * 桌面端不受影响。
+ * 本模块在容器捕获阶段接管移动端的点击：
+ *   - 双击（300ms 内两击）画面任意位置 → 播放/暂停切换；
+ *   - 单击 → **语义化显示控制栏**（show 而非 toggle）：
+ *     点击画面 = 「我想操作」，控制栏隐藏时立即显示（无延迟），
+ *     已显示时保持显示。隐藏控制栏交给 DPlayer 的自动隐藏/其它操作，
+ *     不由单击承担——避免 toggle 语义在状态不明时把刚显示的控制栏
+ *     又立即隐藏（「显示出来立马缩回」）。
+ *
+ * 捕获阶段 stopPropagation 依 DOM 规范终止事件流，DPlayer 绑在目标
+ * 元素上的监听不会执行。桌面端不受影响。
  *
  * @param {HTMLElement} container DPlayer 容器（.dplayer 元素）
  * @param {{ dp: () => object }} getDp 返回 DPlayer 实例（惰性，实例可能未就绪）
@@ -27,23 +33,37 @@ export function installMobileTapGesture(container, getDp) {
   if (!isMobile) return () => {};
 
   let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let singleTapTimer = null;
+
+  // 双击后短暂忽略后续单击（双击切换了播放状态，紧随的第三次点击
+  // 常是无意的，不应再触发显示/切换）
+  let suppressUntil = 0;
 
   const onContainerClickCapture = (e) => {
     const dp = getDp();
     if (!dp?.template) return;
     // 控制栏内的交互（按钮/进度条/设置面板）不接管，保持原生行为
     if (dp.template.controller?.contains?.(e.target)) return;
+
     // 阻断 DPlayer 对画面区域的原生单击绑定（mobilePlayButton 的播放
-    // 切换、videoWrap/controllerMask 的控制栏显隐）
+    // 切换、videoWrap/controllerMask 的控制栏 toggle）
     e.stopPropagation();
 
     const now = Date.now();
-    if (now - lastTapAt < 300) {
+    const x = e.clientX || 0;
+    const y = e.clientY || 0;
+    const nearLastTap =
+      Math.abs(x - lastTapX) < 60 && Math.abs(y - lastTapY) < 60;
+    const isDoubleTap = now - lastTapAt < 300 && nearLastTap;
+
+    if (isDoubleTap) {
       // 双击：切换播放/暂停
       clearTimeout(singleTapTimer);
       singleTapTimer = null;
       lastTapAt = 0;
+      suppressUntil = now + 400;
       try {
         dp.toggle();
       } catch (err) {
@@ -51,16 +71,24 @@ export function installMobileTapGesture(container, getDp) {
       }
       return;
     }
+
+    // 未构成双击：此次按单击处理（延迟确认是否双击）
     lastTapAt = now;
+    lastTapX = x;
+    lastTapY = y;
     clearTimeout(singleTapTimer);
     singleTapTimer = setTimeout(() => {
-      lastTapAt = 0;
       singleTapTimer = null;
-      // 单击：显隐控制栏（controller.toggle = show/hide）
+      if (Date.now() < suppressUntil) return;
+      // 单击：语义化显示控制栏（隐藏时立即显示；已显示时保持并重置
+      // 自动隐藏计时）。绝不 hide——隐藏不是单击的职责。
       try {
-        dp.controller?.toggle();
+        dp.controller?.show();
+        if (typeof dp.controller?.setAutoHide === "function") {
+          dp.controller.setAutoHide();
+        }
       } catch (err) {
-        logWarn("[gesture] 控制栏切换失败:", err);
+        logWarn("[gesture] 控制栏显示失败:", err);
       }
     }, 300);
   };
