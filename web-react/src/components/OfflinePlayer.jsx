@@ -309,6 +309,17 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
           // HLS offline (progressive-capable)
           import("hls.js").then(({ default: Hls }) => {
             if (cancelled) return;
+            // 旧 iOS（<17）/不支持 MSE 的浏览器上 hls.js 无法工作（在线播放器
+            // 有 native HLS 回退，但离线清单是 kanju:// 虚拟地址，原生 HLS
+            // 无法识别），必须给出明确提示而非晦涩的 hls 内部错误。
+            if (!Hls.isSupported()) {
+              opErr("Hls.isSupported()=false，浏览器不支持 MSE，无法离线播放 HLS");
+              setState({
+                loading: false,
+                error: "当前浏览器不支持离线 HLS 播放（iOS 需 17 及以上），请使用在线播放或更新系统",
+              });
+              return;
+            }
             const manifestUrl = `kanju://${encodeURIComponent(downloadId)}/manifest`;
             const hlsConfig = createHlsConfig();
             // Offline: the loader manages waiting for not-yet-downloaded
