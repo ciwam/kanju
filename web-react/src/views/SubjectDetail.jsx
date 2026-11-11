@@ -896,27 +896,19 @@ export default function SubjectDetail() {
     const playerEl = containerRef.current.closest(".detail-player");
     if (!playerEl) return;
 
-    const enterFullscreen = () => {
-      playerEl.style.overflow = "visible";
-      playerEl.style.borderRadius = "0";
-      playerEl.style.zIndex = "9999";
-    };
-    const exitFullscreen = () => {
-      playerEl.style.overflow = "";
-      playerEl.style.borderRadius = "";
-      playerEl.style.zIndex = "";
-    };
+    // 全屏视觉完全交给 CSS（.detail-dplayer:fullscreen 规则）。不要在此
+    // 同步修改父容器的 zIndex/overflow/borderRadius：这些改动发生在浏览器
+    // 原生全屏过渡动画期间，会造成布局跳动——移动端「缓冲中进/出全屏闪
+    // 一下」的直接来源；且全屏态下元素本就是顶层 viewport，这些属性无意义。
+    // 仅保留事件监听供调试与未来扩展。
+    const noop = () => {};
 
     // DPlayer events (DPlayer emits 'fullscreen' and 'fullscreen_cancel')
-    dp.on("fullscreen", enterFullscreen);
-    dp.on("fullscreen_cancel", exitFullscreen);
+    dp.on("fullscreen", noop);
+    dp.on("fullscreen_cancel", noop);
 
     // Also listen on document for Escape key or other browser fullscreen exits
-    const onFsChange = () => {
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        exitFullscreen();
-      }
-    };
+    const onFsChange = () => {};
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);
 
@@ -925,7 +917,6 @@ export default function SubjectDetail() {
     fsCleanupRef.current = () => {
       document.removeEventListener("fullscreenchange", onFsChange);
       document.removeEventListener("webkitfullscreenchange", onFsChange);
-      exitFullscreen();
       if (prevCleanup) prevCleanup();
     };
   }

@@ -1172,9 +1172,16 @@ body {
 }
 
 /* 用自带防抖转圈替代 DPlayer 默认 loading，避免双重/闪烁 */
+/* 用自带防抖转圈替代 DPlayer 默认 loading，避免双重/闪烁。
+   例外：全屏态下 play-enhance 转圈挂载在全屏元素（.detail-dplayer）之外，
+   全屏中不可见——此时恢复 DPlayer 自带 loading 作为全屏内的缓冲指示。 */
 .detail-player-wrap .dplayer-loading,
 .player-dp-wrap .dplayer-loading {
   display: none !important;
+}
+.detail-dplayer:fullscreen .dplayer-loading,
+.detail-dplayer:-webkit-full-screen .dplayer-loading {
+  display: flex !important;
 }
 
 .play-enhance {
