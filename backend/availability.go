@@ -131,10 +131,12 @@ func (s *Server) probeMedia(rawURL, mediaType string) mediaProbeResult {
 	}
 	req.Header.Set("User-Agent", desktopUA)
 	req.Header.Set("Referer", getBaseURL(rawURL))
-	// Ask for a tiny slice of direct media so we never pull a whole file just
-	// to confirm reachability.
+	// 直链媒体带 Range 请求一小段：既不会拉整个文件，又有足够字节
+	// 完成吞吐实测（供智能排序）。不能请求 bytes=0-0——那只会返回
+	// 1 个字节，后续测速循环读不到数据，SpeedKBps 恒为 0，导致
+	// mp4/flv 源在「智能排序」中被系统性排到最后。
 	if mediaType == "mp4" || mediaType == "flv" || mediaType == "mpd" {
-		req.Header.Set("Range", "bytes=0-0")
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", speedProbeBytes-1))
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -198,9 +200,14 @@ func (s *Server) probeMedia(rawURL, mediaType string) mediaProbeResult {
 			return finish(mediaProbeResult{Info: "media read failed"})
 		}
 		m := mediaMetrics{TTFBMs: int(firstByteAt.Sub(start).Milliseconds())}
-		if el := time.Since(start); el > 0 {
-			m.SpeedKBps = int(float64(total) / el.Seconds() / 1024)
+		// 吞吐按「扣除 TTFB 后的传输时间」计算，与 m3u8 分片测速
+		// （probeSegmentSpeed）同一口径——否则直链源含 TCP 握手时间
+		// 会被系统性低估，智能排序里两类源不可比。
+		transfer := time.Since(start) - time.Duration(m.TTFBMs)*time.Millisecond
+		if transfer <= 0 {
+			transfer = time.Since(start)
 		}
+		m.SpeedKBps = int(float64(total) / transfer.Seconds() / 1024)
 		return finish(mediaProbeResult{Playable: true, Downloadable: true, Info: "media reachable", Metrics: m})
 	}
 }
