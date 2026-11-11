@@ -632,19 +632,15 @@ func gzipMiddleware(next http.Handler) http.Handler {
 // ---- auth gate ----
 
 // isPublicAPI 返回无需登录即可访问的公开接口。
-// 包括：注册 / 登录 / 登出，三个代理端点（page/image/media），以及搜索流端点
-// search/stream。
-// 代理端点由浏览器 <img>/<video>/iframe 等资源请求直接拉取，无法携带 Authorization
-// 头；search/stream 由前端通过原生 EventSource(SSE) 调用，浏览器同样禁止为其设置
-// 自定义请求头，故二者必须公开。其安全性由 isURLSafeForFetch 的 SSRF 加固保证。
+// 仅注册 / 登录 / 登出三个端点匿名开放。
+// 代理端点（/api/proxy/*）与搜索流（/api/search/stream）虽由 <img>/<iframe>/
+// EventSource/fetch 等浏览器原生请求调用、无法携带 Authorization 头，但前端
+// 鉴权已迁移至 httpOnly Cookie（kanju_token），同源请求会自动携带，故均要求
+// 登录——否则任意匿名访客可把服务器当作免费 SSRF 代理 / 抓取器消耗带宽。
 // 其余 /api/ 接口在非调试模式下均强制要求登录。
 func isPublicAPI(path string) bool {
 	switch path {
 	case "/api/auth/register", "/api/auth/login", "/api/auth/logout":
-		return true
-	case "/api/proxy/page", "/api/proxy/image", "/api/proxy/media":
-		return true
-	case "/api/search/stream":
 		return true
 	}
 	return false
