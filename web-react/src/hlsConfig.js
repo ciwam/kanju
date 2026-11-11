@@ -139,6 +139,7 @@ export function createProxyLoaderClass(DefaultLoader) {
 export function setupHlsErrorRecovery(Hls, hls, player, onFatal) {
   let mediaErrorRetryCount = 0;
   let networkErrorRetryCount = 0;
+  let lastMediaRecoverAt = 0;
   const MAX_MEDIA_RETRIES = 3;
   const MAX_NETWORK_RETRIES = 5;
 
@@ -170,7 +171,13 @@ export function setupHlsErrorRecovery(Hls, hls, player, onFatal) {
       }
     } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
       mediaErrorRetryCount++;
-      if (mediaErrorRetryCount <= MAX_MEDIA_RETRIES) {
+      // 恢复节流（≥5s）：recoverMediaError 会重建 MSE SourceBuffer，
+      // Android Chrome 在重建时对全屏 video 重新加载 = 自动退出全屏。
+      // 网络差导致的 append 失败会连续报 MEDIA_ERROR，密集恢复只会
+      // 制造「全屏→横屏」循环；间隔足够长才给 hls.js 时间自行恢复。
+      const now = Date.now();
+      if (mediaErrorRetryCount <= MAX_MEDIA_RETRIES && now - lastMediaRecoverAt >= 5000) {
+        lastMediaRecoverAt = now;
         logWarn(
           `[HLS] Media error (${mediaErrorRetryCount}/${MAX_MEDIA_RETRIES}), recovering...`
         );
@@ -185,7 +192,7 @@ export function setupHlsErrorRecovery(Hls, hls, player, onFatal) {
             mediaErrorRetryCount = MAX_MEDIA_RETRIES;
           }
         }
-      } else {
+      } else if (mediaErrorRetryCount > MAX_MEDIA_RETRIES) {
         die("media", data.details);
       }
     } else {
@@ -273,36 +280,24 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
   const baseMaxBuf = hls.config.maxBufferLength || 30;
   const baseMaxMaxBuf = hls.config.maxMaxBufferLength || 60;
 
-  // ---- 1. 自适应：卡顿→放大缓冲 + 降码率；流畅→放行 ABR 升档 ----
+  // ---- 1. 自适应：卡顿→放大缓冲；流畅→放行 ABR 升档 ----
   // 移动端浏览器在 video 暂停/恢复时常发 stalled/waiting（非真实卡顿），
   // 一律忽略暂停态事件，否则：暂停时黑罩+转圈误现、恢复播放瞬间消失
-  // （表现为「闪一下」），且恢复瞬间的 waiting 累计 stallCount 导致
-  // 误降码率、换档画面跳变。
-  const stats = { stallCount: 0, lastDowngradeAt: 0 };
+  // （表现为「闪一下」）。
+  //
+  // 注意：这里**不做事件驱动的降码率**。换档会 flush 部分缓冲，网络差
+  // 缓冲期换档 = 主动制造缓冲清空，Android Chrome 对缓冲完全清空的
+  // 全屏 video 会自动退出原生全屏——「全屏播放→横屏缓冲」反复切换的
+  // 直接来源。降码率交给 hls.js 的 ABR：它基于实测分片速率估计带宽，
+  // 缓冲时自动降档且不洗已缓冲数据。
   const onStallAdaptive = () => {
     if (video.paused) return;
-    stats.stallCount++;
     // 放大预缓冲阈值，宁可多占内存也要缓存更多后续片段，切断反复加载循环
     // 目标上限抬到 300s / 600s，配合 maxBufferSize(300MB) 实际可缓存约 3~5 分钟
     hls.config.maxBufferLength = Math.min((hls.config.maxBufferLength || baseMaxBuf) + 10, 300);
     hls.config.maxMaxBufferLength = Math.min((hls.config.maxMaxBufferLength || baseMaxMaxBuf) + 20, 600);
-    // 连续两次以上卡顿，主动降一档码率，降低对带宽的瞬时需求。
-    // 换档节流（≥15s）：换档会 flush 部分缓冲，网络差时密集换档反而
-    // 造成「缓冲→换档→缓冲」循环并放大画面跳变。
-    if (stats.stallCount >= 2 && hls.currentLevel > 0) {
-      const now = Date.now();
-      if (now - stats.lastDowngradeAt >= 15000) {
-        stats.lastDowngradeAt = now;
-        try {
-          hls.nextLevel = hls.currentLevel - 1;
-        } catch {}
-      }
-    }
   };
-  const onSmoothAdaptive = () => {
-    // 流畅播放后缓慢回退计数，不主动收缩缓冲（高缓冲对点播有益）
-    stats.stallCount = Math.max(0, stats.stallCount - 1);
-  };
+  const onSmoothAdaptive = () => {};
   video.addEventListener("waiting", onStallAdaptive);
   video.addEventListener("playing", onSmoothAdaptive);
   cleanupFns.push(() => {
