@@ -224,13 +224,22 @@ export default function Player() {
     const interval = setInterval(() => {
       if (dpRef.current?.video) saveProgress();
     }, 15000);
+    // 移动端（iOS Safari）切后台/关闭标签页不触发 beforeunload，
+    // 必须监听 pagehide 与 visibilitychange 才能保住最后的播放进度。
     const handleBeforeUnload = () => {
       if (dpRef.current?.video) saveProgress();
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden" && dpRef.current?.video) saveProgress();
+    };
     window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handleBeforeUnload);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       clearInterval(interval);
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handleBeforeUnload);
+      document.removeEventListener("visibilitychange", handleVisibility);
       if (dpRef.current?.video) saveProgress();
     };
   }, []);
