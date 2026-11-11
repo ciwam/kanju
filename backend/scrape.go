@@ -189,6 +189,11 @@ func fetchPage(rawURL, ua, cs string, silent bool) (string, error) {
 	if debugEnabled() && !silent {
 		logInfo("fetch ✓ %s dur=%s status=%d bytes=%d", rawURL, time.Since(start), resp.StatusCode, len(raw))
 	}
+	// 非 2xx 视为抓取失败（资源下架时上游普遍返回 404 + 风格化错误页）。
+	// 调用方不应拿着错误页继续正则提取/iframe 兜底。
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
 	if cs == "" || cs == "utf-8" || cs == "UTF-8" {
 		return string(raw), nil
 	}
@@ -684,6 +689,44 @@ func isPlaylistBody(text string) bool {
 	return strings.HasPrefix(strings.TrimSpace(text), "#EXTM3U")
 }
 
+// validateMediaReachable 服务端校验解析出的直链是否真实可达：
+//   - m3u8：GET 读响应体首行确认是播放列表（#EXTM3U）；
+//   - 其它（mp4/flv/mpd）：带 Range 请求，状态 2xx 即视为可达。
+//
+// 背景：站源 share 页里嵌的 m3u8 带时效 sign（或缓存了旧 sign），服务端
+// 「解析成功」不代表「sign 仍有效」。不校验就把失效直链返回给浏览器，
+// hls.js 直连 CDN 撞 404（manifest fatal）只能靠前端错误兜底，表现为
+// 「一直在缓冲中」。校验失败返回 false，调用方按解析失败处理。
+func validateMediaReachable(rawURL string) bool {
+	if !isURLSafeForFetch(rawURL) {
+		return false
+	}
+	client := safeHTTPClient(8 * time.Second)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", desktopUA)
+	req.Header.Set("Referer", getBaseURL(rawURL))
+	if !strings.Contains(rawURL, ".m3u8") {
+		req.Header.Set("Range", "bytes=0-0")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return false
+	}
+	if strings.Contains(rawURL, ".m3u8") {
+		buf := make([]byte, 64)
+		n, _ := io.ReadFull(resp.Body, buf)
+		return strings.HasPrefix(strings.TrimSpace(string(buf[:n])), "#EXTM3U")
+	}
+	return true
+}
+
 func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 	logInfo("play resolve: url=%s", playURL)
 	// 站源聚合搜索（豆瓣降级）返回的 json_api://vod/<id> 伪协议地址：
@@ -711,6 +754,11 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 		return nil, fmt.Errorf("站源未找到可播放地址")
 	}
 	if strings.Contains(playURL, ".m3u8") || strings.Contains(playURL, ".mp4") || strings.Contains(playURL, ".flv") {
+		// 直链也校验：历史续播/缓存可能携带已失效的带 sign 地址。
+		if !validateMediaReachable(playURL) {
+			logInfo("play resolve: direct url unreachable, fail: %s", playURL)
+			return nil, fmt.Errorf("播放地址已失效")
+		}
 		logInfo("play resolved: url=%s type=%s", playURL, playType(playURL))
 		return map[string]any{"isSuccess": true, "url": playURL, "type": playType(playURL)}, nil
 	}
@@ -728,6 +776,12 @@ func (s *Server) getPlayUrl(playURL string) (map[string]any, error) {
 	if u, ok := extractPlayURL(htmlText); ok {
 		if !strings.HasPrefix(u, "http") {
 			u = resolveURL(playURL, baseURL, u)
+		}
+		// 校验解析出的直链真实可达（sign 时效/资源下架场景），不可达按
+		// 解析失败处理——绝不把必然 404 的地址交给浏览器去撞。
+		if !validateMediaReachable(u) {
+			logInfo("play resolve: extracted url unreachable, fail: %s", u)
+			return nil, fmt.Errorf("播放地址已失效")
 		}
 		logInfo("play resolved: url=%s type=%s", u, playType(u))
 		return map[string]any{"isSuccess": true, "url": u, "type": playType(u)}, nil
