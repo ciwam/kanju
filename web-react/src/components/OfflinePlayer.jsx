@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils/offlineDb";
 import { createHlsConfig, optimizeVideoElement } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
+import { installMobileTapGesture } from "../utils/playerGesture";
 import { VideoIcon, PlayIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
 
@@ -56,6 +57,7 @@ async function swReady() {
 
 export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onProgress }) {
   const containerRef = useRef(null);
+  const gestureCleanupRef = useRef(null);
   const objectUrlRef = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
   const [cache, setCache] = useState(null); // { status, downloaded, total }
@@ -270,6 +272,10 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
             dp = null;
           }
           container.replaceChildren();
+          // 移动端统一手势：双击=播放/暂停，单击=控制栏显隐（惰性读 dp，
+          // 对下面三种 DPlayer 创建路径统一生效）
+          if (gestureCleanupRef.current) gestureCleanupRef.current();
+          gestureCleanupRef.current = installMobileTapGesture(container, () => dp);
           opLog("start: DPlayer 模块已加载，rec.type=", rec.type, "useStream=", useStream);
 
           if (rec.type === "file") {
@@ -549,6 +555,10 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
     return () => {
       cancelled = true;
       if (unsub) unsub();
+      if (gestureCleanupRef.current) {
+        gestureCleanupRef.current();
+        gestureCleanupRef.current = null;
+      }
       cleanup();
     };
   }, [downloadId, startPos]);

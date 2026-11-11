@@ -1,5 +1,6 @@
 import { useRef, useCallback } from "react";
 import { logInfo, logWarn, logError } from "../utils/logger";
+import { installMobileTapGesture } from "../utils/playerGesture";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -26,15 +27,15 @@ import {
 export default function useDPlayer({ containerRef, onState, onFatal }) {
   const dpRef = useRef(null);
   const cleanupRef = useRef(null);
-  const clickCaptureRef = useRef(null);
+  const gestureCleanupRef = useRef(null);
 
   function teardown() {
     // 移除移动端双击手势的捕获监听
-    if (clickCaptureRef.current && containerRef.current) {
+    if (gestureCleanupRef.current) {
       try {
-        containerRef.current.removeEventListener("click", clickCaptureRef.current, true);
+        gestureCleanupRef.current();
       } catch (e) {}
-      clickCaptureRef.current = null;
+      gestureCleanupRef.current = null;
     }
     if (cleanupRef.current) {
       try {
@@ -69,45 +70,10 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
     teardown();
     container.replaceChildren();
 
-    // 移动端单击/双击手势改造：DPlayer 模板里有一个覆盖画面中央的透明
-    // 按钮（dplayer-mobile-play，50x50 不可见），移动端点击即触发
-    // player.toggle()（播放/暂停）——表现为「单击就暂停」。DPlayer 无配置
-    // 可关闭。在容器捕获阶段拦截该按钮的点击：双击（300ms 内两击）才
-    // 切换播放/暂停，单击只显隐控制栏（复刻 videoWrap 的原生行为）。
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    let lastTapAt = 0;
-    let singleTapTimer = null;
-    const onContainerClickCapture = (e) => {
-      if (!isMobile) return;
-      const dp = dpRef.current;
-      if (!dp?.template?.mobilePlayButton) return;
-      if (!dp.template.mobilePlayButton.contains(e.target)) return;
-      // 阻断 DPlayer 对 mobilePlayButton 的原生 toggle 绑定
-      e.stopPropagation();
-      const now = Date.now();
-      if (now - lastTapAt < 300) {
-        // 双击：切换播放/暂停（若单击定时器未触发先撤销）
-        clearTimeout(singleTapTimer);
-        singleTapTimer = null;
-        lastTapAt = 0;
-        dp.toggle();
-      } else {
-        lastTapAt = now;
-        // 单击：等 300ms 确认没有第二击后，只显隐控制栏
-        clearTimeout(singleTapTimer);
-        singleTapTimer = setTimeout(() => {
-          lastTapAt = 0;
-          singleTapTimer = null;
-          try {
-            dp.controller.toggle();
-          } catch (err) {
-            logWarn("[DPlayer] controller.toggle 失败:", err);
-          }
-        }, 300);
-      }
-    };
-    container.addEventListener("click", onContainerClickCapture, true);
-    clickCaptureRef.current = onContainerClickCapture;
+    // 移动端统一手势（见 utils/playerGesture.js）：双击任意处=播放/暂停，
+    // 单击=控制栏显隐。覆盖 DPlayer 的原生单击行为（其画面中底部 50x50
+    // 透明按钮点击即播放切换，无配置可关闭）。
+    gestureCleanupRef.current = installMobileTapGesture(container, () => dpRef.current);
 
     import("dplayer")
       .then(({ default: DPlayer }) => {
