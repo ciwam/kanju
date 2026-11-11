@@ -103,8 +103,14 @@ func scanUser(rows *sql.Rows) (*User, error) {
 }
 
 func (s *Server) registerUser(username, password string) (*User, error) {
-	if len(username) < 2 {
+	// 长度按字符计（多字节中文安全）：下限 2 与前端一致，上限 20 防止
+	// 超长用户名刷库/破坏 UI 布局（前端 maxLength=20 可被绕过，服务端强制）。
+	uLen := utf8.RuneCountInString(username)
+	if uLen < 2 {
 		return nil, fmt.Errorf("用户名至少2个字符")
+	}
+	if uLen > 20 {
+		return nil, fmt.Errorf("用户名最多20个字符")
 	}
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("用户名只能包含字母、数字、下划线或中文")

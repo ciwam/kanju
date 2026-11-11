@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"sync"
 	"time"
 )
@@ -16,8 +14,7 @@ const (
 	TokenExpiry = 168 * time.Hour
 
 	// Douban / scraping timeouts.
-	fetchConnectTimeout = 10 * time.Second
-	fetchReadTimeout    = 15 * time.Second
+	fetchReadTimeout = 15 * time.Second
 
 	// Source-availability probing (filters dead "searchable but unplayable"
 	// sources before they are shown to the user). See backend/availability.go.
@@ -107,11 +104,4 @@ func (c *TokenCache) delete(token string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.m, token)
-}
-
-// generateSalt returns a random 16-byte Base64 salt.
-func generateSalt() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	return base64.StdEncoding.EncodeToString(b)
 }

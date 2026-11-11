@@ -97,7 +97,6 @@ func safeHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// safeHTTPClientWithRedirect 与 safeHTTPClient 相同，但限制最多跟随 5 次重定向。
 // safeHTTPClientNoRedirect 与 safeHTTPClient 相同，但不跟随重定向
 // （仅返回首个响应的状态码，用于连通性检查）。
 func safeHTTPClientNoRedirect(timeout time.Duration) *http.Client {
