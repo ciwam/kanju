@@ -62,6 +62,10 @@ func isUrlReachable(rawURL string) bool {
 	return resp.StatusCode == 200 || resp.StatusCode == 301 || resp.StatusCode == 302
 }
 
+// maxFetchBodyBytes 限制从上游抓取的响应体大小（豆瓣接口/网页/远端配置）。
+// 恶意或异常上游返回超大 body 时防止内存耗尽；正常页面/JSON 远小于该值。
+const maxFetchBodyBytes = 8 << 20 // 8 MiB
+
 func fetchURLContent(rawURL string) (string, error) {
 	client := safeHTTPClient(10 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
@@ -77,7 +81,7 @@ func fetchURLContent(rawURL string) (string, error) {
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	if err != nil {
 		return "", err
 	}
@@ -341,7 +345,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
 		return
 	}
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var obj struct {
 		Subjects []map[string]any `json:"subjects"`
 	}
@@ -431,7 +435,7 @@ func doubanSuggest(keyword string) ([]map[string]any, bool) {
 	if resp.StatusCode != 200 {
 		return nil, false
 	}
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var items []map[string]any
 	if err := json.Unmarshal(b, &items); err != nil {
 		// 风控挑战页 / 空响应：非 JSON 视为失败（触发降级）
@@ -480,7 +484,7 @@ func doubanSearchHTML(keyword string) ([]map[string]any, bool) {
 	if resp.StatusCode != 200 {
 		return nil, false
 	}
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(b)))
 	if err != nil {
 		return nil, false
@@ -628,7 +632,7 @@ func doubanCoverViaSuggest(id, title string) string {
 	if resp.StatusCode != 200 {
 		return ""
 	}
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var items []map[string]any
 	if err := json.Unmarshal(b, &items); err != nil {
 		return ""
@@ -689,7 +693,7 @@ func (s *Server) handleDoubanSubject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var obj struct {
 		R       int            `json:"r"`
 		Subject map[string]any `json:"subject"`
@@ -772,7 +776,7 @@ func fetchDoc(rawURL string) (*goquery.Document, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	if err != nil {
 		return nil, err
 	}

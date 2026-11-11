@@ -178,7 +178,9 @@ func fetchPage(rawURL, ua, cs string, silent bool) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	// 上限保护：站点抓取（搜索/详情/播放页）的页面远小于该值，
+	// 恶意/异常上游返回超大 body 时防止内存耗尽。
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	if err != nil {
 		if debugEnabled() && !silent {
 			logInfo("fetch ✗ %s dur=%s readErr=%v", rawURL, time.Since(start), err)
