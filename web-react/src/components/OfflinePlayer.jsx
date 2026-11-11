@@ -63,28 +63,29 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
   // 周期进度上报（父组件用于写入观看历史）：每 15s 用当前 video 的
   // 实际播放位置回调一次 onProgress({ currentTime, duration })。播放器
   // 实例/视频元素由本组件持有，父组件无法直接读取，故必须经此回调。
+  // 回调经 ref 间接调用：父组件常以普通函数传入（每次渲染新身份），
+  // 若直接放进依赖数组会导致 15s 定时器随父渲染反复重启、清理分支用旧闭包。
+  const onProgressRef = useRef(onProgress);
   useEffect(() => {
-    if (!onProgress) return;
-    const timer = setInterval(() => {
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
+
+  useEffect(() => {
+    const report = () => {
       const video = containerRef.current?.querySelector("video");
       if (!video) return;
-      onProgress({
+      onProgressRef.current?.({
         currentTime: video.currentTime || 0,
         duration: video.duration || 0,
       });
-    }, 15000);
+    };
+    const timer = setInterval(report, 15000);
     // 卸载时（切换选集/离开页面）补一次最终进度，避免周期上报漏掉尾部
     return () => {
       clearInterval(timer);
-      const video = containerRef.current?.querySelector("video");
-      if (video) {
-        onProgress({
-          currentTime: video.currentTime || 0,
-          duration: video.duration || 0,
-        });
-      }
+      report();
     };
-  }, [onProgress]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
