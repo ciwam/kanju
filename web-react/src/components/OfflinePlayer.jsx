@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils/offlineDb";
 import { createHlsConfig, optimizeVideoElement } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
-import { VideoIcon } from "./icons";
+import { VideoIcon, PlayIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -143,7 +143,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
         if (!startedPlaying) {
           startedPlaying = true;
           opLog("video playing → 结束加载动画");
-          setState({ loading: false, error: "" });
+          setState({ loading: false, error: "", autoplayBlocked: false });
         }
       };
       const onVideoError = () => {
@@ -159,9 +159,13 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
       });
       if (!stallTimeout) {
         stallTimeout = setTimeout(() => {
+          // 已进入「点击播放」态（自动播放被拒）时不覆盖该提示
           if (cancelled || startedPlaying) return;
-          opWarn("长时间未开始播放（下载过慢或源异常）→ 结束动画并提示");
-          setState({ loading: false, error: "播放源加载缓慢，请切换在线播放或稍后重试" });
+          setState((prev) => {
+            if (prev.autoplayBlocked) return prev;
+            opWarn("长时间未开始播放（下载过慢或源异常）→ 结束动画并提示");
+            return { loading: false, error: "播放源加载缓慢，请切换在线播放或稍后重试" };
+          });
         }, 120000);
       }
     }
@@ -492,7 +496,15 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
                 data && data.levels && data.levels[0] ? { height: data.levels[0].height, bitrate: data.levels[0].bitrate } : null
               );
               if (dp && dp.video) applyStartPos(dp.video);
-              if (dp && dp.video) dp.video.play().catch((p) => opWarn("video.play 被拒绝:", p));
+              if (dp && dp.video) {
+                dp.video.play().catch(() => {
+                  // 自动播放被拒（Android Chrome 对无手势/手势过期的
+                  // unmuted 播放会拒绝）：转圈会一直转到 120s 超时。
+                  // 结束动画并进入「点击播放」态，用户点一下即带手势播放。
+                  opWarn("video.play 被拒绝（自动播放策略）→ 等待用户手势");
+                  setState({ loading: false, error: "", autoplayBlocked: true });
+                });
+              }
             });
             hls.on(Hls.Events.LEVEL_LOADED, (e, data) => {
               opLog("hls LEVEL_LOADED:", data && data.details ? data.details.type : "?", "分片数=", data && data.details ? (data.details.fragments || []).length : 0);
@@ -609,6 +621,23 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
         <div className="player-empty">
           <VideoIcon size={32} color="var(--text3)" strokeWidth={1.5} />
           <p>{state.error}</p>
+        </div>
+      )}
+      {!state.loading && state.autoplayBlocked && (
+        <div
+          className="player-empty"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            const video = containerRef.current?.querySelector("video");
+            if (!video) return;
+            video
+              .play()
+              .then(() => setState({ loading: false, error: "", autoplayBlocked: false }))
+              .catch((e) => opWarn("手动播放仍被拒绝:", e));
+          }}
+        >
+          <PlayIcon size={32} color="var(--accent)" />
+          <p>点击播放</p>
         </div>
       )}
     </div>
