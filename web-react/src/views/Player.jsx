@@ -103,6 +103,9 @@ export default function Player() {
       return;
     }
     setPlayerLoading(true);
+    // 播放地址本身已是媒体（m3u8/mp4/flv）时，解析失败也不能降级 iframe——
+    // 把视频地址塞进 /api/proxy/page 的 iframe 只会黑屏，应直接给出错误提示。
+    const isMediaUrl = /\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(url);
     try {
       const res = await api.getPlayUrl(url);
       if (res.isSuccess) {
@@ -114,13 +117,16 @@ export default function Player() {
           setPlayerLoading(false);
           return;
         }
+      } else if (isMediaUrl) {
+        setPlayerUrl(url);
+        setIsIframe(false);
       } else {
         setPlayerUrl(url);
         setIsIframe(true);
       }
     } catch {
       setPlayerUrl(url);
-      setIsIframe(true);
+      setIsIframe(!isMediaUrl);
     }
     setPlayerLoading(false);
   }
@@ -191,6 +197,12 @@ export default function Player() {
       if (dpRef.current?.video) saveProgress();
     });
     dpRef.current.on("error", () => {
+      // 媒体地址（m3u8/mp4/flv）播放失败不降级 iframe（只会黑屏），
+      // 仅当原始地址本身是网页播放页时才回退 iframe。
+      if (/\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(url)) {
+        logWarn("[Player] 媒体播放失败，不降级 iframe（媒体地址 iframe 无意义）");
+        return;
+      }
       setIsIframe(true);
       setPlayerUrl(url);
     });
