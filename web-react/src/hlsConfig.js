@@ -274,8 +274,13 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
   const baseMaxMaxBuf = hls.config.maxMaxBufferLength || 60;
 
   // ---- 1. 自适应：卡顿→放大缓冲 + 降码率；流畅→放行 ABR 升档 ----
+  // 移动端浏览器在 video 暂停/恢复时常发 stalled/waiting（非真实卡顿），
+  // 一律忽略暂停态事件，否则：暂停时黑罩+转圈误现、恢复播放瞬间消失
+  // （表现为「闪一下」），且恢复瞬间的 waiting 累计 stallCount 导致
+  // 误降码率、换档画面跳变。
   const stats = { stallCount: 0 };
   const onStallAdaptive = () => {
+    if (video.paused) return;
     stats.stallCount++;
     // 放大预缓冲阈值，宁可多占内存也要缓存更多后续片段，切断反复加载循环
     // 目标上限抬到 300s / 600s，配合 maxBufferSize(300MB) 实际可缓存约 3~5 分钟
@@ -371,13 +376,18 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
     }
     emit(true);
   };
-  // 停滞达 600ms 才显示转圈，过滤掉几十毫秒的瞬时重缓冲，避免闪转圈
+  // 停滞达 600ms 才显示转圈，过滤掉几十毫秒的瞬时重缓冲，避免闪转圈。
+  // 暂停态的 waiting/stalled 直接忽略：移动端暂停/恢复时常误发这些事件，
+  // 否则黑罩会盖上整个暂停期间、恢复播放瞬间消失（「闪一下」）。
   const onWait = () => {
+    if (video.paused) return;
     if (stallTimer) clearTimeout(stallTimer);
     stallTimer = setTimeout(showBuffering, 600);
   };
   const onPlay = () => hideBuffering();
-  const onCanPlay = () => hideBuffering();
+  const onCanPlay = () => {
+    if (!video.paused) hideBuffering();
+  };
   const onStalled = () => onWait();
 
   video.addEventListener("waiting", onWait);
