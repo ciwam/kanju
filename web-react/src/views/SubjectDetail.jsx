@@ -103,6 +103,8 @@ export default function SubjectDetail() {
   const [coverSrc, setCoverSrc] = useState("");
   const [sourceEntries, setSourceEntries] = useState([]); // 渐进展示：按到达顺序的站源盒子
   const [streamStarted, setStreamStarted] = useState(false);
+  // 本次搜索的站源总数（meta 事件）：用于流结束后判断是否有源结果丢失。
+  const [totalSourceCount, setTotalSourceCount] = useState(0);
   const [streamDone, setStreamDone] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   // 搜索成功但播放/下载链接失效、已被后端自动过滤的站源计数
@@ -130,6 +132,9 @@ export default function SubjectDetail() {
   const fsCleanupRef = useRef(null);
   const containerRef = useRef(null);
   const esRef = useRef(null);
+  // 本次搜索已收到结果的站源名集合：EventSource 断线自动重连后后端会
+  // 重放整个流，该集合保证同一源不被重复处理（幂等）。
+  const seenSourcesRef = useRef(new Set());
   const [playState, setPlayState] = useState(null);
   const { ensurePlayable } = useNetworkGuard();
   const { init: initDPlayer, destroy: destroyDPlayer, dpRef: detailDpRef } = useDPlayer({
@@ -444,6 +449,7 @@ export default function SubjectDetail() {
     setStreamDone(false);
     setPendingCount(0);
     setFilteredCount(0);
+    seenSourcesRef.current = new Set();
 
     const url = `/api/search/stream?keyword=${encodeURIComponent(cjkTitle)}&fallback=${encodeURIComponent(cleanTitle)}`;
     logInfo("[Detail] opening EventSource:", url);
@@ -455,6 +461,7 @@ export default function SubjectDetail() {
         const d = JSON.parse(ev.data);
         logInfo("[Detail] stream meta total=", d.total);
         setPendingCount(d.total || 0);
+        setTotalSourceCount(d.total || 0);
       } catch (e) {
         logError("[Detail] stream meta parse error:", e);
       }
@@ -478,6 +485,15 @@ export default function SubjectDetail() {
         d.error ? "error=" + d.error : ""
       );
       setPendingCount((c) => Math.max(0, c - 1));
+
+      // 幂等防护：EventSource 断线自动重连后，后端会从头重放整个流，
+      // 同一站源的 search 事件会再次到达。已出现过的源直接跳过，
+      // 避免重放产生重复站源盒子/重复详情请求。
+      if (seenSourcesRef.current.has(d.sourceName)) {
+        logInfo("[Detail] stream search replay (reconnect), skip source=", d.sourceName);
+        return;
+      }
+      seenSourcesRef.current.add(d.sourceName);
 
       // 后端已校验：该站源能搜索到但播放/下载链接全部失效，已被自动过滤。
       // 不渲染该站源盒子，仅计入已过滤计数（在流结束后统一提示）。
@@ -599,11 +615,19 @@ export default function SubjectDetail() {
     });
 
     es.onerror = () => {
-      logWarn("[Detail] stream error (EventSource)");
-      setStreamDone(true);
-      setPendingCount(0);
-      es.close();
-      esRef.current = null;
+      // 连接中断（代理空闲超时/网络抖动）：不立即 close。EventSource 自带
+      // 自动重连（默认 ~3s），后端流会从头重放 meta/search/done —— search
+      // 按源名幂等合并（重复结果覆盖同源条目），不会产生重复站源。
+      // 仅当浏览器放弃重连（readyState=CLOSED，通常因鉴权失效/服务重启）
+      // 才收尾，避免剩余站源被静默标记为「已完成」而永远不出现。
+      logWarn("[Detail] stream error (EventSource), readyState=", es.readyState);
+      if (es.readyState === EventSource.CLOSED) {
+        setStreamDone(true);
+        setPendingCount(0);
+        es.close();
+        esRef.current = null;
+      }
+      // readyState=CONNECTING：保持流开启等自动重连，不置 streamDone
     };
   }
 
@@ -1419,6 +1443,20 @@ export default function SubjectDetail() {
                 </button>
               </div>
             )}
+            {/* 搜索完成但有源既未到达也未标记失败（连接中断且重连放弃）：
+                说明部分站源结果可能丢失，提供重搜入口，避免静默缺源。 */}
+            {streamDone &&
+              sourceEntries.length > 0 &&
+              sourceEntries.filter((e) => e.status === "ready" || e.status === "error" || e.status === "empty").length <
+                totalSourceCount && (
+                <div className="ep-filtered-note">
+                  <ErrorIcon size={14} color="var(--text3)" strokeWidth={1.5} />
+                  <span>部分站源搜索未完成（连接中断），结果可能不全</span>
+                  <button type="button" className="ep-tool-btn" onClick={() => searchSources(displayTitle)}>
+                    重新搜索
+                  </button>
+                </div>
+              )}
             {streamDone && filteredCount > 0 && (
               <div className="ep-filtered-note">
                 <ErrorIcon size={14} color="var(--text3)" strokeWidth={1.5} />
