@@ -1662,6 +1662,19 @@ body {
   width: 100%;
   height: 100%;
 }
+
+/* ===== 移动端播放器内禁用浏览器触摸手势接管 =====
+   html/body 的 touch-action: pan-x pan-y（禁双指缩放）会让浏览器把播放器
+   内的触摸拖动当作页面滚动接管：DPlayer 进度条的 dragMove/dragEnd 绑在
+   document 上，浏览器接管后手指位移被滚动消费，进度条拖不动/跳变。
+   播放器内部一律 touch-action: none——所有触摸交给播放器自己处理，
+   页面其它区域的滚动不受影响。 */
+.detail-dplayer,
+.offline-player .detail-dplayer,
+.detail-dplayer .dplayer-bar-wrap,
+.detail-dplayer .dplayer-controller {
+  touch-action: none;
+}
 .toast {
   position: fixed;
   top: calc(var(--header-h) + var(--safe-top) + 16px);
