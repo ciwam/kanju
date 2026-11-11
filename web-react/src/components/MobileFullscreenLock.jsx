@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { LockIcon, UnlockIcon } from "./icons";
 
 /**
@@ -8,25 +9,27 @@ import { LockIcon, UnlockIcon } from "./icons";
  * 时误触屏幕会唤出控制栏/进度条，需要真正的锁：锁定态下拦截播放器上的
  * 一切点击（唤控制栏、暂停、拖进度），仅保留解锁按钮可点。
  *
- * 行为：
- *   - 仅全屏时显示锁按钮（小屏才需要；桌面全屏不误触）；
- *   - 点击锁 → 锁定：控制栏立即隐藏，播放器覆盖透明拦截层，
- *     锁按钮缩小为半透明角标（每 3s 短暂高亮提示位置）；
- *   - 点击锁按钮 → 解锁，恢复一切交互。
+ * 关键实现细节：原生全屏只渲染全屏元素及其后代，本组件在组件树里位于
+ * 页面顶层（全屏元素之外），因此锁 UI 必须经 React Portal 挂进全屏元素
+ * （document.fullscreenElement）内部，否则全屏中完全不可见、锁功能失效。
  *
- * 挂载在 useDPlayer 的 dp 实例上工作；dp 为空（未初始化）时不渲染。
+ * 行为：
+ *   - 仅全屏时显示锁按钮（挂在全屏元素内，右上角避开底部控制栏）；
+ *   - 点击锁 → 锁定：控制栏立即隐藏，全屏内覆盖透明拦截层吞掉一切
+ *     点击/手势，锁按钮转半透明角标并在锁定瞬间高亮 3s 提示位置；
+ *   - 点击锁按钮 → 解锁，恢复一切交互；退出全屏自动解锁。
  */
 export default function MobileFullscreenLock({ dpRef }) {
-  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenEl, setFullscreenEl] = useState(null);
   const [locked, setLocked] = useState(false);
   const [hintVisible, setHintVisible] = useState(false);
   const hintTimerRef = useRef(null);
 
-  // 跟踪全屏态：全屏元素可能是 .detail-dplayer（DPlayer container）。
+  // 跟踪全屏态并记录全屏元素（portal 挂载目标）
   useEffect(() => {
     const onFsChange = () => {
       const el = document.fullscreenElement || document.webkitFullscreenElement;
-      setFullscreen(!!el);
+      setFullscreenEl(el || null);
       if (!el) setLocked(false); // 退出全屏自动解锁
     };
     document.addEventListener("fullscreenchange", onFsChange);
@@ -72,57 +75,63 @@ export default function MobileFullscreenLock({ dpRef }) {
     };
   }, [locked]);
 
-  if (!fullscreen) return null;
+  if (!fullscreenEl) return null;
 
-  return (
+  // Portal 进全屏元素：原生全屏只渲染该子树，锁 UI 必须在其内才可见。
+  // 层级用全屏元素内部相对值：DPlayer 控制器约 z-index 40 级，拦截层取
+  // 99990/99991 足够覆盖且不与页面其它 fixed 层冲突（它们在全屏外不可见）。
+  const shield = locked ? (
+    <div
+      className="mobile-fs-lock-shield"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 99990,
+        background: "transparent",
+      }}
+    />
+  ) : null;
+
+  const lockBtn = (
+    <button
+      type="button"
+      className={`mobile-fs-lock-btn${locked ? " locked" : ""}${hintVisible ? " hint" : ""}`}
+      aria-label={locked ? "解锁屏幕" : "锁定屏幕"}
+      onClick={(e) => {
+        e.stopPropagation();
+        setLocked((v) => !v);
+      }}
+      style={{
+        position: "absolute",
+        top: 12,
+        right: 12,
+        zIndex: 99991,
+        width: 40,
+        height: 40,
+        borderRadius: "50%",
+        border: "none",
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: locked ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.5)",
+        color: "#fff",
+        opacity: locked && !hintVisible ? 0.25 : 1,
+        transition: "opacity 0.3s ease, background 0.3s ease",
+      }}
+    >
+      {locked ? <LockIcon size={20} /> : <UnlockIcon size={20} />}
+    </button>
+  );
+
+  return createPortal(
     <>
-      {locked && (
-        /* 透明拦截层：盖住整个全屏元素，吞掉一切点击/手势（含 DPlayer 的
-           控制栏唤出）。zIndex 高于 DPlayer 内部所有层（控制器为 40 级）。 */
-        <div
-          className="mobile-fs-lock-shield"
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 2147483000,
-            background: "transparent",
-          }}
-        />
-      )}
-      {/* 锁按钮：fixed 定位保证在全屏元素之上（全屏元素是顶层 viewport，
-          fixed 子元素若在其中有 viewport 行为差异，故挂在组件顶层）。 */}
-      <button
-        type="button"
-        className={`mobile-fs-lock-btn${locked ? " locked" : ""}${hintVisible ? " hint" : ""}`}
-        aria-label={locked ? "解锁屏幕" : "锁定屏幕"}
-        onClick={(e) => {
-          e.stopPropagation();
-          setLocked((v) => !v);
-        }}
-        style={{
-          position: "fixed",
-          left: 12,
-          bottom: 64,
-          zIndex: 2147483001,
-          width: 40,
-          height: 40,
-          borderRadius: "50%",
-          border: "none",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: locked ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.5)",
-          color: "#fff",
-          opacity: locked && !hintVisible ? 0.25 : 1,
-          transition: "opacity 0.3s ease, background 0.3s ease",
-        }}
-      >
-        {locked ? <LockIcon size={20} /> : <UnlockIcon size={20} />}
-      </button>
-    </>
+      {shield}
+      {lockBtn}
+    </>,
+    fullscreenEl
   );
 }
