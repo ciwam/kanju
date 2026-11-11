@@ -463,17 +463,18 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 	probed := 0
 	lastInfo := ""
 	best := mediaMetrics{} // 取速度最高的一次测量作为该源的质量代表
-	for _, ch := range channels {
-		if probed >= maxChannelsToCheck {
+loop:
+	for ci, ch := range channels {
+		// 最多采样 maxChannelsToCheck 个线路（每线路取其首个选集），
+		// 再叠加全局 maxProbeTotal 上限与每线路选集数上限。
+		if ci >= maxChannelsToCheck {
 			break
 		}
 		chName := getStr(ch, "name")
 		eps := episodesOf(ch)
+		probedInChannel := 0
 		for _, ep := range eps {
-			if probed >= maxChannelsToCheck {
-				break
-			}
-			if probed >= maxEpisodesPerChannelToCheck {
+			if probed >= maxProbeTotal || probedInChannel >= maxEpisodesPerChannelToCheck {
 				break
 			}
 			epURL := getMapStr(ep, "url")
@@ -490,6 +491,7 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 			pr, perr := s.getPlayUrl(epURL)
 			if perr != nil {
 				probed++
+				probedInChannel++
 				lastInfo = "play url resolve failed: " + perr.Error()
 				logInfo("avail: source=%q ch=%q ep=%q epURL=%s resolve FAILED dur=%s err=%v",
 					source.Name, chName, epTitle, epURL, time.Since(pStart), perr)
@@ -499,6 +501,7 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 			mediaType := getStr(pr, "type")
 			probe := s.probeMedia(mediaURL, mediaType)
 			probed++
+			probedInChannel++
 			lastInfo = probe.Info
 			logInfo("avail: source=%q ch=%q ep=%q epURL=%s -> media=%s type=%s dur=%s play=%v down=%v info=%q",
 				source.Name, chName, epTitle, epURL, mediaURL, mediaType, time.Since(pStart), probe.Playable, probe.Downloadable, probe.Info)
@@ -520,14 +523,8 @@ func (s *Server) checkSourceAvailability(source *SiteSource, items []map[string]
 				return availResult{Available: true, Playable: true, Downloadable: true, Reason: "ok", Metrics: best}
 			}
 			if probed >= maxProbeTotal {
-				break
+				break loop
 			}
-		}
-		if played && downed {
-			break
-		}
-		if probed >= maxProbeTotal {
-			break
 		}
 	}
 
