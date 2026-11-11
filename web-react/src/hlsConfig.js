@@ -83,6 +83,20 @@ export function createHlsConfig() {
 // 引用按 new URL(rel, manifestUrl) 解析，路径式代理保持上游路径结构，
 // 相对引用自然落回代理，无需改写播放列表内容。
 export function proxyMediaURL(url) {
+  // 已是同源代理地址（hls.js 把 m3u8 里的相对 KEY/分片引用按代理 URL
+  // 解析成绝对地址后再交给 loader）：原样返回，绝不二次包装——二次包装
+  // 会产生 /api/proxy/m/http/<本站>/api/proxy/m/... 的嵌套地址，后端解析
+  // 出的目标是自己 → 404 → keyLoadError（AES key 加载失败，视频无法解密）。
+  // 同源绝对 URL（http://host/api/proxy/m/...）与相对路径两种形态都要识别。
+  if (url.startsWith("/api/proxy/m/")) return url;
+  if (url.includes("/api/proxy/m/")) {
+    try {
+      const u = new URL(url);
+      if (u.pathname.startsWith("/api/proxy/m/")) return u.pathname + u.search;
+    } catch {
+      /* 非 URL 形态，继续走常规包装 */
+    }
+  }
   let u;
   try {
     u = new URL(url);
