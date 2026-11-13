@@ -32,6 +32,8 @@ type ServeOptions struct {
 	NoAuth bool
 	// TrustProxy 信任 X-Forwarded-For。
 	TrustProxy bool
+	// Public 使 Serve 监听全部接口（部署场景）；Start（内嵌）恒为 127.0.0.1。
+	Public bool
 	// LogOutput 接收启动横幅等运营日志；nil 用标准 log。
 	LogOutput *log.Logger
 }
@@ -59,42 +61,61 @@ func (o *ServeOptions) apply() {
 // Serve 以阻塞方式启动 HTTP 服务（等价原命令行行为的库形态）。
 // 返回时说明服务已因错误退出。
 func Serve(opts ServeOptions) error {
-	srv, err := startServer(opts)
+	r, err := bind(opts)
 	if err != nil {
 		return err
 	}
-	err = srv.Wait()
-	if err == http.ErrServerClosed {
-		return nil
+	// 命令行场景监听 0.0.0.0（与历史部署一致）；内嵌场景用 Start（127.0.0.1）。
+	if opts.Port == "" || opts.Public {
+		pub, perr := net.Listen("tcp", ":"+strconv.Itoa(mustPort(r)))
+		if perr != nil {
+			r.stop()
+			return fmt.Errorf("listen: %w", perr)
+		}
+		r.ln = pub
+		r.addr = pub.Addr().String()
 	}
-	return err
+	r.serve()
+	return nil
+}
+
+// mustPort 从已绑定地址取端口。
+func mustPort(r *running) int {
+	_, port, _ := net.SplitHostPort(r.addr)
+	n, _ := strconv.Atoi(port)
+	return n
 }
 
 // Start 在后台 goroutine 启动服务并立即返回。
 // Addr 是实际监听的 "127.0.0.1:<port>"（Port 为空时自动选端口）。
 // Stop 优雅关停（关闭数据库）；重复调用安全。
 func Start(opts ServeOptions) (addr string, stop func(), err error) {
-	srv, err := startServer(opts)
+	r, err := bind(opts)
 	if err != nil {
 		return "", func() {}, err
 	}
-	go func() { _ = srv.Wait() }()
-	return srv.addr, srv.stop, nil
+	go r.serve()
+	return r.addr, r.stop, nil
 }
 
-// running 是 startServer 的产物：已监听、待服务的实例。
+// running 是一次已绑定、待服务的实例。
 type running struct {
+	ln   net.Listener
 	http *http.Server
 	addr string
 	db   *Server
 	stop func()
 }
 
-// Wait 阻塞直到服务退出。
-func (r *running) Wait() error { return r.http.ListenAndServe() }
+// serve 开始 Accept 并阻塞到关停。
+func (r *running) serve() {
+	if err := r.http.Serve(r.ln); err != nil && err != http.ErrServerClosed {
+		log.Printf("kanju server error: %v", err)
+	}
+}
 
-// startServer 打开数据库、装配路由并完成监听（不开始 Accept）。
-func startServer(opts ServeOptions) (*running, error) {
+// bind 打开数据库、装配路由并绑定 127.0.0.1 监听（不开始 Accept）。
+func bind(opts ServeOptions) (*running, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
@@ -115,15 +136,8 @@ func startServer(opts ServeOptions) (*running, error) {
 
 	port := opts.Port
 	if port == "" {
-		// 预占一个随机端口再释放，避免探测竞态：最终以 Listener 实际地址为准。
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return nil, fmt.Errorf("分配端口: %w", err)
-		}
-		port = strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
-		_ = l.Close()
+		port = "0" // 交给内核分配；实际端口以 Listener 地址为准
 	}
-	_ = port
 
 	s := &Server{
 		tokens:   newTokenCache(),
@@ -163,6 +177,7 @@ func startServer(opts ServeOptions) (*running, error) {
 
 	stopOnce := false
 	r := &running{
+		ln:   ln,
 		http: srv,
 		addr: listenAddr,
 		db:   s,
@@ -177,11 +192,5 @@ func startServer(opts ServeOptions) (*running, error) {
 			_ = s.db.Close()
 		},
 	}
-		// 用 Serve(ln) 让实际端口与监听地址严格一致（端口竞态下 srv.Addr 可能失效）。
-	go func() {
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			logger.Printf("kanju server error: %v", err)
-		}
-	}()
 	return r, nil
 }

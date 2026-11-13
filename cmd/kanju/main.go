@@ -89,6 +89,7 @@ func main() {
 		AvailabilityCheck: &avail,
 		NoAuth:            noAuthArg,
 		TrustProxy:        trustProxyArg,
+		Public:            true, // 命令行部署场景监听全部接口（与历史行为一致）
 	})
 	if err != nil {
 		log.Fatalf("server error: %v", err)
