@@ -1,4 +1,4 @@
-package main
+package backend
 
 // network.go — 出口网络区域检测。
 //

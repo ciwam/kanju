@@ -117,7 +117,7 @@ build_backend() {
     git_commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
     ldflags="-X main.buildTime=${build_time} -X main.gitCommit=${git_commit}"
 
-    CGO_ENABLED=0 go build -ldflags "${ldflags}" -o "${out}" ./backend 2>&1
+    CGO_ENABLED=0 go build -ldflags "${ldflags}" -o "${out}" ./cmd/kanju 2>&1
     if [ ${PIPESTATUS[0]} -ne 0 ]; then
         log_error "go build 失败"
         return 1

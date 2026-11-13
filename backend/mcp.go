@@ -1,4 +1,4 @@
-package main
+package backend
 
 // mcp.go — kanju 的 MCP (Model Context Protocol) stdio 服务端。
 //
@@ -80,7 +80,8 @@ func mcpLogf(format string, args ...any) {
 
 // mcpServe 阻塞读取逐行 JSON-RPC 请求并写响应，EOF 时正常返回。
 // out 必须是真实 os.Stdout（协议通道），不要注入测试 writer 后再当生产用。
-func mcpServe(in io.Reader, out io.Writer) error {
+// MCPServe 以 stdio JSON-RPC 提供 MCP 诊断服务（原 mcpServe，导出供 cmd/kanju 调用）。
+func MCPServe(in io.Reader, out io.Writer) error {
 	var mu sync.Mutex // 保护 out 的并发写
 	write := func(v any) {
 		b, err := json.Marshal(v)
