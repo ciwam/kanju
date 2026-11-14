@@ -309,7 +309,6 @@ func toMap(ss *SiteSource) map[string]any {
 // ---- douban ----
 
 func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
-	logPrint("handleDouban: enter type=%q tag=%q start=%q", r.URL.Query().Get("type"), r.URL.Query().Get("tag"), r.URL.Query().Get("start"))
 	q := r.URL.Query()
 	// keyword search: reuse the homepage's douban-subject detail flow by
 	// returning one card per unique film (deduplicated by douban id), so the
@@ -345,9 +344,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
-	logPrint("handleDouban: 主请求开始 u=%s", u)
 	resp, err := safeHTTPClient(10 * time.Second).Do(req)
-	logPrint("handleDouban: 主请求返回 err=%v", err)
 	if err != nil {
 		// j/search_subjects 被风控/超时：走移动端 rexxar 通道。
 		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
@@ -407,7 +404,6 @@ var rexxarCollection = map[string]string{
 // doubanRexxarList 从 m.douban.com 的 rexxar API 抓榜单（字段与
 // j/search_subjects 对齐）。rexxar 的 collection 不支持 sort 参数。
 func doubanRexxarList(dType, tag, limit, start string) ([]map[string]any, bool) {
-	logPrint("doubanRexxarList: enter tag=%q", tag)
 	col := rexxarCollection[tag]
 	if col == "" {
 		// 类型级默认榜单：综艺/高分/冷门等无映射时回退到类型热门。
