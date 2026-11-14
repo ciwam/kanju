@@ -327,6 +327,14 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	if start == "" {
 		start = "0"
 	}
+	// 豆瓣榜单缓存：5 分钟 TTL。豆瓣对高频抓取会风控（持续 10s 超时），
+	// 缓存让重复访问同一分类直接命中，也把上游压力降到最低。
+	cacheKey := dType + "|" + tag + "|" + sort + "|" + limit + "|" + start
+	if cached, ok := doubanListCacheGet(cacheKey); ok {
+		logInfo("douban list: key=%q cache HIT %d items", cacheKey, len(cached))
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": cached})
+		return
+	}
 	u := "https://movie.douban.com/j/search_subjects?type=" + url.QueryEscape(dType) +
 		"&tag=" + url.QueryEscape(tag) + "&page_limit=" + limit + "&page_start=" + start
 	if sort != "" {
@@ -363,6 +371,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 			"episodesInfo": getMapStr(v, "episodes_info"),
 		})
 	}
+	doubanListCachePut(cacheKey, list)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
 }
 
@@ -583,6 +592,33 @@ var (
 
 const doubanCacheTTL = 10 * time.Minute
 const doubanCacheMaxSize = 200
+
+// doubanListCache 豆瓣榜单缓存：key 为 type|tag|sort|limit|start。
+var doubanListCache = struct {
+	sync.RWMutex
+	m map[string]doubanCacheEntry
+}{m: map[string]doubanCacheEntry{}}
+
+const doubanListCacheTTL = 5 * time.Minute
+
+func doubanListCacheGet(key string) ([]map[string]any, bool) {
+	doubanListCache.RLock()
+	defer doubanListCache.RUnlock()
+	e, ok := doubanListCache.m[key]
+	if !ok || time.Since(e.exp) > doubanListCacheTTL {
+		return nil, false
+	}
+	return e.items, true
+}
+
+func doubanListCachePut(key string, items []map[string]any) {
+	doubanListCache.Lock()
+	defer doubanListCache.Unlock()
+	if len(doubanListCache.m) > 200 {
+		doubanListCache.m = map[string]doubanCacheEntry{} // 简单清空重建
+	}
+	doubanListCache.m[key] = doubanCacheEntry{exp: time.Now(), items: items}
+}
 
 func doubanSearchCacheGet(keyword string) ([]map[string]any, bool) {
 	doubanCacheMu.Lock()

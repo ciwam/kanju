@@ -7,10 +7,13 @@ package backend
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
@@ -34,8 +37,9 @@ type ServeOptions struct {
 	TrustProxy bool
 	// Public 使 Serve 监听全部接口（部署场景）；Start（内嵌）恒为 127.0.0.1。
 	Public bool
-	// LogOutput 接收启动横幅等运营日志；nil 用标准 log。
-	LogOutput *log.Logger
+	// LogOutput 接收全部服务日志（横幅、错误、--debug 计时）；nil 用标准 stderr。
+	// 进程内嵌场景传自定义 Writer 即可把日志收进宿主的缓冲。
+	LogOutput io.Writer
 }
 
 // validate 检查端口合法性。
@@ -114,16 +118,26 @@ func (r *running) serve() {
 	}
 }
 
+// logWriterOf 把 nil Writer 还原为 stderr。
+func logWriterOf(w io.Writer) io.Writer {
+	if w == nil {
+		return os.Stderr
+	}
+	return w
+}
+
 // bind 打开数据库、装配路由并绑定 127.0.0.1 监听（不开始 Accept）。
 func bind(opts ServeOptions) (*running, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
 	opts.apply()
-	logger := opts.LogOutput
-	if logger == nil {
-		logger = log.Default()
+	if opts.LogOutput != nil {
+		// 全部日志（logPrint/logInfo/logWarn/logError 走 defaultLogger）
+		// 重定向到调用方的 Writer。并发场景由调用方保证 Writer 安全。
+		defaultLogger = slog.New(slog.NewTextHandler(opts.LogOutput, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
+	logger := log.New(logWriterOf(opts.LogOutput), "", log.LstdFlags)
 
 	staticFS := opts.StaticFS
 	if staticFS == nil {
