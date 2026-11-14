@@ -326,3 +326,16 @@ func bearerToken(r *http.Request) string {
 	}
 	return t
 }
+
+// isDigits 报告 s 是否非空且全为数字（json_api 的 vod_id 校验）。
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}

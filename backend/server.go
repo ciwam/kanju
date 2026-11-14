@@ -567,6 +567,31 @@ func (s *Server) handlePoster(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"poster": poster})
 }
 
+// fallbackKeywords 生成站源搜索的渐进关键词：完整标题 → 去掉「-…-」
+// 副标题段 → 主标题。TMDB/豆瓣的完整标题常带副标题与外文名，站源
+// 搜不到，简化后能命中；titlesMatch 仍然把关，不会聚错剧。
+func fallbackKeywords(title string) []string {
+	kws := []string{title}
+	// 去掉「-…-」副标题段（TMDB 中文标题的常见格式：主标题 -副标题-）。
+	if idx := strings.Index(title, " -"); idx > 0 {
+		kws = append(kws, strings.TrimSpace(title[:idx]))
+	}
+	// 「主标题 第N季」再降为主标题。
+	if idx := strings.LastIndex(title, " 第"); idx > 0 {
+		kws = append(kws, strings.TrimSpace(title[:idx]))
+	}
+	// 去重（保持顺序）。
+	seen := map[string]bool{}
+	var out []string
+	for _, k := range kws {
+		if k != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"status": "UP"})
 }

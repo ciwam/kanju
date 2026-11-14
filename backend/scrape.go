@@ -483,6 +483,13 @@ func (s *Server) getDetailViaHtml(source *SiteSource, detailURL string) (map[str
 }
 
 func (s *Server) getDetailViaJsonApi(source *SiteSource, vodID string) (map[string]any, error) {
+	// vodID 必须是纯数字：json_api 的 ids 参数按数字解析。把豆瓣 URL 等
+	// 非法值透传时，部分站源会从 URL 里抽出数字片段（如 subject/36837352/
+	// 的 36837352），返回站内同 ID 的无关影片（几百上千集）冒充详情，
+	// 聚合层无法分辨。这里直接失败，交给上层 title fallback 正确处理。
+	if vodID == "" || !isDigits(vodID) {
+		return fail("详情获取失败"), nil
+	}
 	detailURL := source.ApiDetailURL
 	if detailURL == "" {
 		detailURL = strings.Replace(source.SearchURL, "ac=list&wd={search}", "ac=detail&ids={id}", 1)

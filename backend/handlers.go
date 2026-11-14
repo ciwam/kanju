@@ -353,21 +353,26 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if title != "" && source.SourceType == "json_api" {
 			// Fallback: this source had no direct detail match, try searching by
-			// title and fetching the best matching result's detail. 搜索结果
-			// 必须与片名匹配（titlesMatch）——站源常返回同名/前作/无关影片
-			// （第一季只有 5-8 集、无关影片上千集），盲取第一条会把错的剧
-			// 聚合进来。
+			// title and fetching the best matching result's detail.
+			//
+			// 两个坑都要防：
+			//   1. 盲取搜索第一条——站源模糊搜索常返回同名前作/无关影片
+			//      （第一季只有几集、无关剧上千集），必须 titlesMatch 把关；
+			//   2. 关键词太长——豆瓣/TMDB 的完整标题（带副标题、外文名）
+			//      在站源搜不到任何匹配，需要渐进简化：完整标题 →
+			//      去掉「-…-」副标题段 → 主标题，每级仍过 titlesMatch。
 			sst := time.Now()
-			sres, se := s.search(source, title)
-			logPrint("[fixprobe] %s search keyword=%q got=%d", source.Name, title, len(dataArray(sres)))
-			if se == nil {
+			for _, kw := range fallbackKeywords(title) {
+				sres, se := s.search(source, kw)
+				if se != nil {
+					break // 站源搜索本身失败，不再换关键词重试
+				}
+				found := false
 				for _, item := range dataArray(sres) {
 					if !titlesMatch(getMapStr(item, "title"), title) {
 						continue
 					}
-					logPrint("[fixprobe] %s matched %q", source.Name, getMapStr(item, "title"))
-					firstURL := getMapStr(item, "url")
-					dres, de := s.getDetail(source, firstURL)
+					dres, de := s.getDetail(source, getMapStr(item, "url"))
 					if de == nil && dres != nil {
 						for _, cm := range channelsOf(dres) {
 							cm["_sourceName"] = source.Name
@@ -386,7 +391,11 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 							}
 						}
 					}
+					found = true
 					break // 取第一个标题匹配的条目即可
+				}
+				if found {
+					break // 本级关键词已命中，不再简化
 				}
 			}
 			logInfo("detail source=%q fallback(title→detail) dur=%s channels=%d", source.Name, time.Since(sst), cnt)

@@ -253,10 +253,10 @@ func tmdbTrendingPage(path string, page int, dType string) ([]map[string]any, bo
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var obj struct {
 		Results []struct {
-			ID          int    `json:"id"`
-			Title       string `json:"title"`
-			Name        string `json:"name"`
-			PosterPath  string `json:"poster_path"`
+			ID          int     `json:"id"`
+			Title       string  `json:"title"`
+			Name        string  `json:"name"`
+			PosterPath  string  `json:"poster_path"`
 			VoteAverage float64 `json:"vote_average"`
 		} `json:"results"`
 	}
