@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -308,6 +309,7 @@ func toMap(ss *SiteSource) map[string]any {
 // ---- douban ----
 
 func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
+	logPrint("handleDouban: enter type=%q tag=%q start=%q", r.URL.Query().Get("type"), r.URL.Query().Get("tag"), r.URL.Query().Get("start"))
 	q := r.URL.Query()
 	// keyword search: reuse the homepage's douban-subject detail flow by
 	// returning one card per unique film (deduplicated by douban id), so the
@@ -343,13 +345,26 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
+	logPrint("handleDouban: 主请求开始 u=%s", u)
 	resp, err := safeHTTPClient(10 * time.Second).Do(req)
+	logPrint("handleDouban: 主请求返回 err=%v", err)
 	if err != nil {
+		// j/search_subjects 被风控/超时：走移动端 rexxar 通道。
+		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
+			doubanListCachePut(cacheKey, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+			return
+		}
 		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
+			doubanListCachePut(cacheKey, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+			return
+		}
 		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
 		return
 	}
@@ -373,6 +388,88 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	}
 	doubanListCachePut(cacheKey, list)
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+}
+
+// rexxarCollection 映射首页分类 tag → m.douban.com rexxar 的榜单集合 id。
+// j/search_subjects 被风控时的备用通道（m.douban.com 域名独立限流）。
+var rexxarCollection = map[string]string{
+	"热门":   "tv_hot",
+	"国产剧":  "tv_domestic",
+	"美剧":   "tv_american",
+	"日剧":   "tv_japanese",
+	"韩剧":   "tv_korean",
+	"日本动画": "tv_animation",
+	"动漫":   "tv_animation",
+	"纪录片":  "tv_documentary",
+	"动画":   "tv_animation",
+}
+
+// doubanRexxarList 从 m.douban.com 的 rexxar API 抓榜单（字段与
+// j/search_subjects 对齐）。rexxar 的 collection 不支持 sort 参数。
+func doubanRexxarList(dType, tag, limit, start string) ([]map[string]any, bool) {
+	logPrint("doubanRexxarList: enter tag=%q", tag)
+	col := rexxarCollection[tag]
+	if col == "" {
+		// 类型级默认榜单：综艺/高分/冷门等无映射时回退到类型热门。
+		if dType == "tv" {
+			col = "tv_hot"
+		} else {
+			col = "movie_hot"
+		}
+	}
+	u := "https://m.douban.com/rexxar/api/v2/subject_collection/" + col + "/items?start=" + start + "&limit=" + limit
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15")
+	req.Header.Set("Referer", "https://m.douban.com/")
+	resp, err := safeHTTPClient(8 * time.Second).Do(req)
+	if err != nil {
+		logPrint("douban rexxar fallback failed: %v", err)
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		logPrint("douban rexxar fallback: status %d", resp.StatusCode)
+		return nil, false
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
+	var obj struct {
+		Items []struct {
+			ID           string `json:"id"`
+			Title        string `json:"title"`
+			EpisodesInfo string `json:"episodes_info"`
+			Rating       struct {
+				Value float64 `json:"value"`
+			} `json:"rating"`
+			Pic struct {
+				Normal string `json:"normal"`
+				Large  string `json:"large"`
+			} `json:"pic"`
+			URI string `json:"uri"`
+		} `json:"subject_collection_items"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		logPrint("douban rexxar fallback: 解析失败 %v", err)
+		return nil, false
+	}
+	list := []map[string]any{}
+	for _, v := range obj.Items {
+		if v.ID == "" || v.Title == "" {
+			continue
+		}
+		rate := ""
+		if v.Rating.Value > 0 {
+			rate = strconv.FormatFloat(v.Rating.Value, 'f', 1, 64)
+		}
+		list = append(list, map[string]any{
+			"title":        v.Title,
+			"cover":        v.Pic.Normal,
+			"url":          "https://movie.douban.com/subject/" + v.ID + "/",
+			"rate":         rate,
+			"episodesInfo": v.EpisodesInfo,
+		})
+	}
+	logPrint("douban rexxar fallback: tag=%q %d items", tag, len(list))
+	return list, len(list) > 0
 }
 
 // handleDoubanSearch performs a free-text keyword search against Douban and
