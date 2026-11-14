@@ -37,6 +37,8 @@ type ServeOptions struct {
 	TrustProxy bool
 	// Public 使 Serve 监听全部接口（部署场景）；Start（内嵌）恒为 127.0.0.1。
 	Public bool
+	// TMDBKey TMDB API key（豆瓣风控时的第二数据源）；空则 TMDB 通道禁用。
+	TMDBKey string
 	// LogOutput 接收全部服务日志（横幅、错误、--debug 计时）；nil 用标准 stderr。
 	// 进程内嵌场景传自定义 Writer 即可把日志收进宿主的缓冲。
 	LogOutput io.Writer
@@ -132,6 +134,9 @@ func bind(opts ServeOptions) (*running, error) {
 		return nil, err
 	}
 	opts.apply()
+	if opts.TMDBKey != "" {
+		SetTMDBKey(opts.TMDBKey)
+	}
 	if opts.LogOutput != nil {
 		// 全部日志（logPrint/logInfo/logWarn/logError 走 defaultLogger）
 		// 重定向到调用方的 Writer。并发场景由调用方保证 Writer 安全。

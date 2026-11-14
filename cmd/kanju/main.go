@@ -42,6 +42,7 @@ func main() {
 		availArg      bool
 		noAuthArg     bool
 		trustProxyArg bool
+		tmdbKeyArg    string
 		showHelp      bool
 		showVersion   bool
 	)
@@ -52,6 +53,7 @@ func main() {
 	flagSet.BoolVar(&availArg, "availability-check", true, "站源可用性探测（默认开启；--availability-check=false 关闭）")
 	flagSet.BoolVar(&noAuthArg, "no-auth", false, "调试模式：跳过所有 API 接口鉴权校验（默认关闭，仅本地接口调试用）")
 	flagSet.BoolVar(&trustProxyArg, "trust-proxy", false, "信任反向代理的 X-Forwarded-For / X-Real-IP（仅部署在可信反代之后时开启）")
+	flagSet.StringVar(&tmdbKeyArg, "tmdb-key", "", "TMDB API key（豆瓣风控时的第二数据源；也可用环境变量 TMDB_API_KEY）")
 	flagSet.BoolVar(&showHelp, "help", false, "显示帮助信息")
 	flagSet.BoolVar(&showHelp, "h", false, "显示帮助信息 (同 --help)")
 	flagSet.BoolVar(&showVersion, "version", false, "显示版本信息 (构建时间 / Git 提交)")
@@ -80,6 +82,13 @@ func main() {
 	if len(os.Args) == 1 {
 		printUsage(os.Stdout)
 	}
+
+	// TMDB key：参数优先，环境变量兜底。
+	tmdbKey := tmdbKeyArg
+	if tmdbKey == "" {
+		tmdbKey = os.Getenv("TMDB_API_KEY")
+	}
+	backend.SetTMDBKey(tmdbKey)
 
 	avail := availArg
 	err := backend.Serve(backend.ServeOptions{

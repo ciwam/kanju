@@ -344,25 +344,28 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", "https://movie.douban.com/")
+	// fallbackOnce 依次尝试 rexxar → TMDB，任一成功即返回（响应带 source 标记）。
+	fallback := func() {
+		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
+			doubanListCachePut(cacheKey, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "rexxar"})
+			return
+		}
+		if list, ok := tmdbList(dType, tag, limit, start); ok {
+			doubanListCachePut(cacheKey, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "tmdb"})
+			return
+		}
+	}
 	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		// j/search_subjects 被风控/超时：走移动端 rexxar 通道。
-		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
-			doubanListCachePut(cacheKey, list)
-			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
-			return
-		}
-		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
+		fallback()
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
-			doubanListCachePut(cacheKey, list)
-			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
-			return
-		}
-		writeJSON(w, 200, fail(fmt.Sprintf("豆瓣接口返回异常，状态码: %d", resp.StatusCode)))
+		fallback()
 		return
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
@@ -370,7 +373,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 		Subjects []map[string]any `json:"subjects"`
 	}
 	if err := json.Unmarshal(b, &obj); err != nil {
-		writeJSON(w, 200, fail("查询豆瓣失败，请稍后重试"))
+		fallback()
 		return
 	}
 	list := []map[string]any{}
