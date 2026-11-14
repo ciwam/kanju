@@ -83,6 +83,10 @@ func tmdbDiscover(dType, tag string) (path string, query url.Values) {
 
 // tmdbList 从 TMDB 拉取榜单，字段与豆瓣卡片对齐
 // （title/cover/url/rate/episodesInfo）。ok=false 表示未配置 key 或请求失败。
+//
+// TMDB 每页固定 20 条，而客户端请求的 limit/start 是条数偏移；一次
+// 请求可能横跨多页（如 start=30&limit=30 → 第 2、3 页各取一部分），
+// 这里自动拼接补齐。结果不足 limit 说明榜单真的到头了。
 func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 	if !tmdbEnabled() {
 		return nil, false
@@ -98,28 +102,61 @@ func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 		return tmdbTrending(trendPath, dType, limit, start)
 	}
 	path, q := tmdbDiscover(dType, tag)
-	page := 1
-	if s, err := strconv.Atoi(start); err == nil && s > 0 {
-		// start 是条数偏移；TMDB 按页（每页 20）。
-		page = s/20 + 1
+	s, _ := strconv.Atoi(start)
+	if s < 0 {
+		s = 0
 	}
-	q.Set("page", strconv.Itoa(page))
 	n, _ := strconv.Atoi(limit)
-	if n <= 0 || n > 20 {
+	if n <= 0 || n > 60 {
 		n = 20
 	}
+	// 条数偏移 → TMDB 页区间（每页 20）。
+	firstPage := s/20 + 1
+	lastPage := (s + n + 19) / 20
+	if lastPage-firstPage > 4 {
+		lastPage = firstPage + 4 // 防御：最多拉 5 页
+	}
 
-	u := "https://api.tmdb.org" + path + "?api_key=" + tmdbAPIKey + "&" + q.Encode()
+	var list []map[string]any
+	for page := firstPage; page <= lastPage && len(list) < n; page++ {
+		items, ok := tmdbDiscoverPage(path, q, page, dType)
+		if !ok {
+			break // 上游失败：返回已拿到的部分
+		}
+		if len(items) == 0 {
+			break // 榜单到头
+		}
+		list = append(list, items...)
+	}
+	// 裁掉 firstPage 里 start 之前的部分，超出 limit 的尾部。
+	if skip := s - (firstPage-1)*20; skip > 0 && len(list) > skip {
+		list = list[skip:]
+	}
+	if len(list) > n {
+		list = list[:n]
+	}
+	logPrint("tmdb list: tag=%q start=%d %d items", tag, s, len(list))
+	return list, len(list) > 0
+}
+
+// tmdbDiscoverPage 拉一页 discover 结果，解析成与豆瓣卡片对齐的条目。
+func tmdbDiscoverPage(path string, q url.Values, page int, dType string) ([]map[string]any, bool) {
+	qq := url.Values{}
+	for k, v := range q {
+		qq[k] = v
+	}
+	qq.Set("page", strconv.Itoa(page))
+	u := "https://api.tmdb.org" + path + "?api_key=" + tmdbAPIKey + "&" + qq.Encode()
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("Accept", "application/json")
 	resp, err := safeHTTPClient(8 * time.Second).Do(req)
 	if err != nil {
-		logPrint("tmdb list: %v", err)
+		logPrint("tmdb discover page %d: %v", page, err)
 		return nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		logPrint("tmdb list: status %d", resp.StatusCode)
+		logPrint("tmdb discover page %d: status %d", page, resp.StatusCode)
 		return nil, false
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
@@ -135,7 +172,7 @@ func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(b, &obj); err != nil {
-		logPrint("tmdb list: 解析失败 %v", err)
+		logPrint("tmdb discover page %d: 解析失败 %v", page, err)
 		return nil, false
 	}
 	mediaType := "tv"
@@ -151,53 +188,76 @@ func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 		if title == "" || v.PosterPath == "" {
 			continue
 		}
-		year := v.FirstAirDate
-		if year == "" {
-			year = v.ReleaseDate
-		}
-		_ = year
 		list = append(list, map[string]any{
 			"title": title,
 			"cover": "https://image.tmdb.org/t/p/w300" + v.PosterPath,
 			"url":   fmt.Sprintf("https://www.themoviedb.org/%s/%d", mediaType, v.ID),
 			"rate":  strconv.FormatFloat(v.VoteAverage, 'f', 1, 64),
 		})
-		if len(list) >= n {
-			break
-		}
 	}
-	logPrint("tmdb list: tag=%q %d items", tag, len(list))
-	return list, len(list) > 0
+	return list, true
 }
 
 // tmdbTrending 拉取 TMDB 周趋势榜单（tvtrend/movietrend tag）。
 func tmdbTrending(path, dType, limit, start string) ([]map[string]any, bool) {
 	s, _ := strconv.Atoi(start)
-	page := s/20 + 1
-	if page < 1 {
-		page = 1
+	if s < 0 {
+		s = 0
 	}
+	n, _ := strconv.Atoi(limit)
+	if n <= 0 || n > 60 {
+		n = 20
+	}
+	firstPage := s/20 + 1
+	lastPage := (s + n + 19) / 20
+	if lastPage-firstPage > 4 {
+		lastPage = firstPage + 4
+	}
+
+	var list []map[string]any
+	for page := firstPage; page <= lastPage && len(list) < n+20; page++ {
+		items, ok := tmdbTrendingPage(path, page, dType)
+		if !ok {
+			break
+		}
+		if len(items) == 0 {
+			break
+		}
+		list = append(list, items...)
+	}
+	if skip := s - (firstPage-1)*20; skip > 0 && len(list) > skip {
+		list = list[skip:]
+	}
+	if len(list) > n {
+		list = list[:n]
+	}
+	logPrint("tmdb trending: %s start=%d %d items", path, s, len(list))
+	return list, len(list) > 0
+}
+
+// tmdbTrendingPage 拉一页周趋势结果。
+func tmdbTrendingPage(path string, page int, dType string) ([]map[string]any, bool) {
 	u := "https://api.tmdb.org" + path + "?api_key=" + tmdbAPIKey + "&language=zh-CN&page=" + strconv.Itoa(page)
 	req, _ := http.NewRequest(http.MethodGet, u, nil)
 	req.Header.Set("Accept", "application/json")
 	resp, err := safeHTTPClient(8 * time.Second).Do(req)
 	if err != nil {
-		logPrint("tmdb trending: %v", err)
+		logPrint("tmdb trending page %d: %v", page, err)
 		return nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		logPrint("tmdb trending: status %d", resp.StatusCode)
+		logPrint("tmdb trending page %d: status %d", page, resp.StatusCode)
 		return nil, false
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
 	var obj struct {
 		Results []struct {
-			ID           int    `json:"id"`
-			Title        string `json:"title"`
-			Name         string `json:"name"`
-			PosterPath   string `json:"poster_path"`
-			VoteAverage  float64 `json:"vote_average"`
+			ID          int    `json:"id"`
+			Title       string `json:"title"`
+			Name        string `json:"name"`
+			PosterPath  string `json:"poster_path"`
+			VoteAverage float64 `json:"vote_average"`
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(b, &obj); err != nil {
@@ -226,10 +286,6 @@ func tmdbTrending(path, dType, limit, start string) ([]map[string]any, bool) {
 			"url":   fmt.Sprintf("https://www.themoviedb.org/%s/%d", mediaType, v.ID),
 			"rate":  rate,
 		})
-		if len(list) >= 20 {
-			break
-		}
 	}
-	logPrint("tmdb trending: %s %d items", path, len(list))
-	return list, len(list) > 0
+	return list, true
 }
