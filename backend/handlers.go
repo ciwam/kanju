@@ -353,12 +353,20 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if title != "" && source.SourceType == "json_api" {
 			// Fallback: this source had no direct detail match, try searching by
-			// title and fetching the first result's detail.
+			// title and fetching the best matching result's detail. 搜索结果
+			// 必须与片名匹配（titlesMatch）——站源常返回同名/前作/无关影片
+			// （第一季只有 5-8 集、无关影片上千集），盲取第一条会把错的剧
+			// 聚合进来。
 			sst := time.Now()
 			sres, se := s.search(source, title)
+			logPrint("[fixprobe] %s search keyword=%q got=%d", source.Name, title, len(dataArray(sres)))
 			if se == nil {
-				if arr := dataArray(sres); len(arr) > 0 {
-					firstURL := getMapStr(arr[0], "url")
+				for _, item := range dataArray(sres) {
+					if !titlesMatch(getMapStr(item, "title"), title) {
+						continue
+					}
+					logPrint("[fixprobe] %s matched %q", source.Name, getMapStr(item, "title"))
+					firstURL := getMapStr(item, "url")
 					dres, de := s.getDetail(source, firstURL)
 					if de == nil && dres != nil {
 						for _, cm := range channelsOf(dres) {
@@ -378,6 +386,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 							}
 						}
 					}
+					break // 取第一个标题匹配的条目即可
 				}
 			}
 			logInfo("detail source=%q fallback(title→detail) dur=%s channels=%d", source.Name, time.Since(sst), cnt)
