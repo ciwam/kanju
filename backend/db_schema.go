@@ -233,6 +233,11 @@ func (s *Server) migrate() error {
 			value TEXT NOT NULL,
 			PRIMARY KEY (user_id, key)
 		)`,
+		`CREATE TABLE IF NOT EXISTS douban_list (
+			cache_key TEXT PRIMARY KEY,
+			items TEXT NOT NULL,
+			fetched_at TEXT NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS avail_cache (
 			source_name TEXT NOT NULL,
 			base_url TEXT NOT NULL,

@@ -169,6 +169,8 @@ func bind(opts ServeOptions) (*running, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	s.startDBCleanupLoop()
+	// 榜单预热：首次启动拉全分类进 SQLite，之后按 TTL 巡检刷新。
+	s.startDoubanWarmLoop()
 
 	mux := securityHeaders(gzipMiddleware(s.cors(s.authGate(s.routes()))))
 	srv := &http.Server{

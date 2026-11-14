@@ -230,7 +230,6 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 	// 豆瓣图床命中风控时，轮换到其它 imgN 主机重试（路径一致），并交替带/不带 Referer；
 	// 部分边缘节点只对其中一种放行。仅在确有候选时才重试，普通站点原样请求。
 	attempts := buildImageAttempts(rawURL, 4)
-	// 优先尝试最近一次成功的图床主机，避免每次都从被风控的主机重新开始（见 lastGoodImageHost）。
 	imageHostMu.Lock()
 	good := lastGoodImageHost
 	imageHostMu.Unlock()
@@ -280,7 +279,44 @@ func (s *Server) handleProxyImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logWarn("[proxy-image] 全部图床尝试失败，已拒发 404: url=%s err=%v", rawURL, lastErr)
+	// 豆瓣图床全挂：按片名（客户端随请求带 t= 参数）到 TMDB 检索替代海报。
+	if title := strings.TrimSpace(r.URL.Query().Get("t")); title != "" {
+		poster, ok := s.tmdbPosterFallback(title)
+		if ok {
+			posterReq, err := http.NewRequest(http.MethodGet, poster, nil)
+			if err == nil {
+				posterReq.Header.Set("User-Agent", desktopUA)
+				pResp, err := (&http.Client{Timeout: 5 * time.Second, Transport: ssrfSafeTransport}).Do(posterReq)
+				if err == nil && pResp.StatusCode == http.StatusOK &&
+					strings.HasPrefix(pResp.Header.Get("Content-Type"), "image/") {
+					defer pResp.Body.Close()
+					w.Header().Set("Content-Type", pResp.Header.Get("Content-Type"))
+					w.Header().Set("Cache-Control", "public, max-age=86400")
+					_, _ = io.Copy(w, io.LimitReader(pResp.Body, 10*1024*1024))
+					logInfo("[proxy-image] 豆瓣图挂，TMDB 海报顶上: %q", title)
+					return
+				}
+				if pResp != nil {
+					pResp.Body.Close()
+				}
+			}
+		}
+	}
 	http.Error(w, "not an image", 404)
+}
+
+// tmdbPosterFallback 带缓存的按片名 TMDB 海报检索（结果正负都缓存 6h，
+// 风控期间不反复打 TMDB）。
+func (s *Server) tmdbPosterFallback(title string) (string, bool) {
+	if poster, ok := cachedTMDBPoster(title); ok {
+		return poster, poster != ""
+	}
+	poster, ok := tmdbPosterByTitle(title)
+	putTMDBPosterCache(title, poster)
+	if !ok {
+		logInfo("[proxy-image] TMDB 海报检索无结果: %q", title)
+	}
+	return poster, ok
 }
 
 // handleProxyMedia streams arbitrary media (m3u8 playlists, .ts segments, mp4,

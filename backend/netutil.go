@@ -329,75 +329,43 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	if start == "" {
 		start = "0"
 	}
-	// 豆瓣榜单缓存：15 分钟 TTL。豆瓣对高频抓取会域名级封锁，
-	// 缓存 + 熔断 + 请求合并把上游压力压到最低。
+	// 两级缓存命中即返回（毫秒级，不再等上游）：
+	//   1. 进程内存缓存（15 分钟 TTL，扛并发与突发）；
+	//   2. SQLite 持久缓存（预热循环维护，应用冷启动即有全量数据）。
 	cacheKey := dType + "|" + tag + "|" + sort + "|" + limit + "|" + start
 	if cached, ok := doubanListCacheGet(cacheKey); ok {
 		logInfo("douban list: key=%q cache HIT %d items", cacheKey, len(cached))
 		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": cached})
 		return
 	}
-	// prefer=tmdb：用户设置 TMDB 优先（豆瓣通道仅作兜底）。
-	if prefer == "tmdb" && tmdbEnabled() {
+	if cached, ok := s.doubanStoreGet(cacheKey); ok {
+		logInfo("douban list: key=%q store HIT %d items", cacheKey, len(cached))
+		doubanListCachePut(cacheKey, cached)
+		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": cached})
+		// 顺手把旧数据回填上游链路刷新（stale-while-revalidate）。
+		go s.refreshDoubanCategory(dType, tag, sort, limit, start, prefer)
+		return
+	}
+	// 无任何缓存（首次使用 / 预热未跑完）：同步走上游，避免首屏空转。
+	res := fetchDoubanListDirect(dType, tag, sort, limit, start)
+	if prefer == "tmdb" && res.source != "tmdb" && tmdbEnabled() {
+		// 用户设置 TMDB 优先：上游结果若非 TMDB（说明豆瓣通了），仍按
+		// 偏好回源 TMDB 一次；TMDB 拿不到就用豆瓣结果兜底。
 		if list, ok := tmdbList(dType, tag, limit, start); ok {
-			doubanListCachePut(cacheKey, list)
-			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "tmdb"})
-			return
-		}
-		// TMDB 失败再走豆瓣通道（下方原有逻辑）。
-	}
-	u := "https://movie.douban.com/j/search_subjects?type=" + url.QueryEscape(dType) +
-		"&tag=" + url.QueryEscape(tag) + "&page_limit=" + limit + "&page_start=" + start
-	if sort != "" {
-		u += "&sort=" + url.QueryEscape(sort)
-	}
-	req, _ := http.NewRequest(http.MethodGet, u, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-	req.Header.Set("Referer", "https://movie.douban.com/")
-	// fallbackOnce 依次尝试 rexxar → TMDB，任一成功即返回（响应带 source 标记）。
-	fallback := func() {
-		if list, ok := doubanRexxarList(dType, tag, limit, start); ok {
-			doubanListCachePut(cacheKey, list)
-			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "rexxar"})
-			return
-		}
-		if list, ok := tmdbList(dType, tag, limit, start); ok {
-			doubanListCachePut(cacheKey, list)
-			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "tmdb"})
-			return
+			res = fetchResult{list: list, source: "tmdb"}
 		}
 	}
-	resp, err := safeHTTPClient(10 * time.Second).Do(req)
-	if err != nil {
-		// j/search_subjects 被风控/超时：走移动端 rexxar 通道。
-		fallback()
+	if len(res.list) == 0 {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "豆瓣与备用数据源均不可用，请稍后重试"})
 		return
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		fallback()
-		return
+	doubanListCachePut(cacheKey, res.list)
+	s.doubanStorePut(cacheKey, res.list)
+	resp := map[string]any{"isSuccess": true, "data": res.list}
+	if res.source != "" {
+		resp["source"] = res.source
 	}
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
-	var obj struct {
-		Subjects []map[string]any `json:"subjects"`
-	}
-	if err := json.Unmarshal(b, &obj); err != nil {
-		fallback()
-		return
-	}
-	list := []map[string]any{}
-	for _, v := range obj.Subjects {
-		list = append(list, map[string]any{
-			"title":        getMapStr(v, "title"),
-			"cover":        getMapStr(v, "cover"),
-			"url":          getMapStr(v, "url"),
-			"rate":         getMapStr(v, "rate"),
-			"episodesInfo": getMapStr(v, "episodes_info"),
-		})
-	}
-	doubanListCachePut(cacheKey, list)
-	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list})
+	writeJSON(w, 200, resp)
 }
 
 // rexxarCollection 映射首页分类 tag → m.douban.com rexxar 的榜单集合 id。
