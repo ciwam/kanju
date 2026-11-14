@@ -87,6 +87,16 @@ func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 	if !tmdbEnabled() {
 		return nil, false
 	}
+	// 热门 tag 走 trending 接口（全局趋势）。
+	trendPath := ""
+	if tag == "tvtrend" {
+		trendPath = "/3/trending/tv/week"
+	} else if tag == "movietrend" {
+		trendPath = "/3/trending/movie/week"
+	}
+	if trendPath != "" {
+		return tmdbTrending(trendPath, dType, limit, start)
+	}
 	path, q := tmdbDiscover(dType, tag)
 	page := 1
 	if s, err := strconv.Atoi(start); err == nil && s > 0 {
@@ -157,5 +167,69 @@ func tmdbList(dType, tag, limit, start string) ([]map[string]any, bool) {
 		}
 	}
 	logPrint("tmdb list: tag=%q %d items", tag, len(list))
+	return list, len(list) > 0
+}
+
+// tmdbTrending 拉取 TMDB 周趋势榜单（tvtrend/movietrend tag）。
+func tmdbTrending(path, dType, limit, start string) ([]map[string]any, bool) {
+	s, _ := strconv.Atoi(start)
+	page := s/20 + 1
+	if page < 1 {
+		page = 1
+	}
+	u := "https://api.tmdb.org" + path + "?api_key=" + tmdbAPIKey + "&language=zh-CN&page=" + strconv.Itoa(page)
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("Accept", "application/json")
+	resp, err := safeHTTPClient(8 * time.Second).Do(req)
+	if err != nil {
+		logPrint("tmdb trending: %v", err)
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		logPrint("tmdb trending: status %d", resp.StatusCode)
+		return nil, false
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxFetchBodyBytes))
+	var obj struct {
+		Results []struct {
+			ID           int    `json:"id"`
+			Title        string `json:"title"`
+			Name         string `json:"name"`
+			PosterPath   string `json:"poster_path"`
+			VoteAverage  float64 `json:"vote_average"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return nil, false
+	}
+	mediaType := "tv"
+	if dType != "tv" {
+		mediaType = "movie"
+	}
+	list := []map[string]any{}
+	for _, v := range obj.Results {
+		title := v.Title
+		if title == "" {
+			title = v.Name
+		}
+		if title == "" || v.PosterPath == "" {
+			continue
+		}
+		rate := ""
+		if v.VoteAverage > 0 {
+			rate = strconv.FormatFloat(v.VoteAverage, 'f', 1, 64)
+		}
+		list = append(list, map[string]any{
+			"title": title,
+			"cover": "https://image.tmdb.org/t/p/w300" + v.PosterPath,
+			"url":   fmt.Sprintf("https://www.themoviedb.org/%s/%d", mediaType, v.ID),
+			"rate":  rate,
+		})
+		if len(list) >= 20 {
+			break
+		}
+	}
+	logPrint("tmdb trending: %s %d items", path, len(list))
 	return list, len(list) > 0
 }

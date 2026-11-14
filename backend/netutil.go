@@ -322,6 +322,7 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	limit := q.Get("limit")
 	start := q.Get("start")
 	sort := q.Get("sort")
+	prefer := q.Get("prefer") // 数据源偏好：tmdb=优先 TMDB（需已配置 key）
 	if limit == "" {
 		limit = "20"
 	}
@@ -335,6 +336,15 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 		logInfo("douban list: key=%q cache HIT %d items", cacheKey, len(cached))
 		writeJSON(w, 200, map[string]any{"isSuccess": true, "data": cached})
 		return
+	}
+	// prefer=tmdb：用户设置 TMDB 优先（豆瓣通道仅作兜底）。
+	if prefer == "tmdb" && tmdbEnabled() {
+		if list, ok := tmdbList(dType, tag, limit, start); ok {
+			doubanListCachePut(cacheKey, list)
+			writeJSON(w, 200, map[string]any{"isSuccess": true, "data": list, "source": "tmdb"})
+			return
+		}
+		// TMDB 失败再走豆瓣通道（下方原有逻辑）。
 	}
 	u := "https://movie.douban.com/j/search_subjects?type=" + url.QueryEscape(dType) +
 		"&tag=" + url.QueryEscape(tag) + "&page_limit=" + limit + "&page_start=" + start
