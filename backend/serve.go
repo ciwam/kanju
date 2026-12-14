@@ -67,29 +67,14 @@ func (o *ServeOptions) apply() {
 // Serve 以阻塞方式启动 HTTP 服务（等价原命令行行为的库形态）。
 // 返回时说明服务已因错误退出。
 func Serve(opts ServeOptions) error {
+	// Public（命令行部署）时 bind 直接绑 0.0.0.0；内嵌场景绑 127.0.0.1。
+	// 不再二次 listen——同端口二次绑定会 EADDRINUSE。
 	r, err := bind(opts)
 	if err != nil {
 		return err
 	}
-	// 命令行场景监听 0.0.0.0（与历史部署一致）；内嵌场景用 Start（127.0.0.1）。
-	if opts.Port == "" || opts.Public {
-		pub, perr := net.Listen("tcp", ":"+strconv.Itoa(mustPort(r)))
-		if perr != nil {
-			r.stop()
-			return fmt.Errorf("listen: %w", perr)
-		}
-		r.ln = pub
-		r.addr = pub.Addr().String()
-	}
 	r.serve()
 	return nil
-}
-
-// mustPort 从已绑定地址取端口。
-func mustPort(r *running) int {
-	_, port, _ := net.SplitHostPort(r.addr)
-	n, _ := strconv.Atoi(port)
-	return n
 }
 
 // Start 在后台 goroutine 启动服务并立即返回。
@@ -182,8 +167,16 @@ func bind(opts ServeOptions) (*running, error) {
 		MaxHeaderBytes: 1 << 20,
 	}
 
-	// 在独立 Listener 上监听，绑定 127.0.0.1：进程内嵌场景只服务本进程/本机。
-	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
+	// 在独立 Listener 上监听。命令行部署场景（Public）此处绑定 0.0.0.0；
+	// 进程内嵌场景（Start）绑 127.0.0.1 只服务本机。
+	// 注意：Serve（Public）会先 bind 127.0.0.1、再在同一端口绑 0.0.0.0，
+	// 后者会因端口已被本进程第一个 listener 占用而 EADDRINUSE——因此
+	// Public 场景这里直接绑全接口，不再二次绑定。
+	bindAddr := "127.0.0.1:" + port
+	if opts.Public {
+		bindAddr = ":" + port
+	}
+	ln, err := net.Listen("tcp", bindAddr)
 	if err != nil {
 		_ = s.db.Close()
 		return nil, fmt.Errorf("listen: %w", err)
