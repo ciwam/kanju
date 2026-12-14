@@ -41,6 +41,25 @@ check_prereqs() {
     return $missing
 }
 
+# clean_build_cache 清理构建中间产物（缓存），不动最终产物与依赖：
+#   - web-react/node_modules/.vite : Vite 依赖预构建缓存
+#   - backend/ui/dist              : embed 中转目录（每次构建重新生成）
+# 保留：dist/kanju（构建产物）、web-react/dist、node_modules
+# （重装代价大且不影响正确性）。
+clean_build_cache() {
+    log_info "清理构建缓存..."
+    local dirs=(
+        "web-react/node_modules/.vite"
+        "backend/ui/dist"
+    )
+    for d in "${dirs[@]}"; do
+        if [ -e "$d" ]; then
+            rm -rf "$d"
+            log_info "已删除: $d"
+        fi
+    done
+}
+
 build_frontend() {
     log_info "开始构建前端 (React / Vite)..."
 
@@ -134,9 +153,18 @@ build_backend() {
 build_release() {
     log_info "======== 开始构建 Kanju 发布包 (Go + React) ========"
     check_prereqs || return 1
+    # 构建前清理：缓存 + 上一次构建的旧二进制，确保干净构建
+    clean_build_cache
+    if [ -f dist/kanju ]; then
+        rm -f dist/kanju
+        log_info "已删除旧产物: dist/kanju"
+    fi
     build_frontend || return 1
     build_backend dist/kanju || return 1
+    # 构建后清理缓存（embed 中转目录等），产物 dist/kanju 保留
+    clean_build_cache
     log_info "======== 构建成功 ========"
+    log_info "产物: ./dist/kanju"
     log_info "启动: deploy/kanju.sh start   或   ./dist/kanju -p 28088"
 }
 
@@ -146,20 +174,25 @@ run_dev() {
     #   --debug            → 后端（Go）打印全链路计时日志
     #   前端（React）调试日志由 Vite 开发服务器（import.meta.env.DEV）开启，
     #   release 构建（deploy/deploy.sh 部署产物）不含调试日志。
-    # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
-    clean
+
+    check_prereqs || return 1
+    # 构建前清理缓存，确保干净构建
+    clean_build_cache
     build_frontend || return 1
     build_backend dist/kanju || return 1
     log_info "======== 启动应用 → http://localhost:28088 (DEBUG 日志已开启) ========"
-    exec ./dist/kanju -p 28088 --debug
+
+    # 前台运行：Ctrl+C（SIGINT）或正常退出时清理构建缓存（保留可执行的
+    # dist/kanju，方便手动重启）。trap 覆盖 INT/TERM/EXIT。
+    trap 'log_info "应用已退出，清理构建缓存..."; clean_build_cache; trap - EXIT' INT TERM EXIT
+    ./dist/kanju -p 28088 --debug
 }
 
 clean() {
     log_info "开始清理构建缓存..."
     local dirs=(
-        "web-react/node_modules"
-        "web-react/dist"
-        ".vite"
+        "web-react/node_modules/.vite"
+        "backend/ui/dist"
         "dist"
     )
     for d in "${dirs[@]}"; do
@@ -175,8 +208,9 @@ show_help() {
     echo "用法: $0 {release|run|clean}"
     echo ""
     echo "  release    构建发布包（前端 React + 后端 Go）→ dist/kanju"
-    echo "  run        构建并直接启动（开发模式，服务 web-react/dist）"
-    echo "  clean      清理构建缓存（node_modules、dist 等）"
+    echo "             构建前后各清理一次缓存（中间产物），保留最终产物"
+    echo "  run        构建并前台启动（开发模式）；Ctrl+C 退出时自动清理缓存"
+    echo "  clean      深度清理（含 dist 产物与 Vite 缓存；不删 node_modules）"
 }
 
 case "${1}" in
