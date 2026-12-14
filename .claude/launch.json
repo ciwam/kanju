@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kanju-dev",
+      "runtimeExecutable": "./deploy/build.sh",
+      "runtimeArgs": ["run"],
+      "port": 28088
+    }
+  ]
+}
