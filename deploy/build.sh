@@ -137,7 +137,7 @@ build_release() {
     build_frontend || return 1
     build_backend dist/kanju || return 1
     log_info "======== 构建成功 ========"
-    log_info "启动: ./kanju.sh start   或   ./dist/kanju -p 28088"
+    log_info "启动: deploy/kanju.sh start   或   ./dist/kanju -p 28088"
 }
 
 run_dev() {
@@ -145,7 +145,7 @@ run_dev() {
     # 开发模式：开启全量链路日志。
     #   --debug            → 后端（Go）打印全链路计时日志
     #   前端（React）调试日志由 Vite 开发服务器（import.meta.env.DEV）开启，
-    #   release 构建（release/deploy/kanju.sh）不含调试日志。
+    #   release 构建（deploy/deploy.sh 部署产物）不含调试日志。
     # 先清理旧的构建产物，再从零开始构建，确保每次 run 都是干净构建
     clean
     build_frontend || return 1
