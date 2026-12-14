@@ -69,13 +69,13 @@ export function useOrientationFullscreen(dpRef) {
       document.removeEventListener("fullscreenchange", apply);
       document.removeEventListener("webkitfullscreenchange", apply);
       clearInterval(iv);
-      // 卸载时确保移除
-      const container = dpRef?.current?.container;
-      if (container && appliedRef.current) {
-        container.classList.remove("dplayer-fulled");
-        document.body.classList.remove("dplayer-web-fullscreen-fix");
-        appliedRef.current = false;
-      }
+      // 卸载兜底：无条件移除 body 锁滚动类。不能依赖 dpRef——播放页
+      // 路由切换时组件卸载顺序里播放器实例的 cleanup 先执行（销毁并把
+      // 实例引用置 null），此处再读 container 已是 null，类会残留在
+      // body 上（position:fixed）→ 返回后页面顶部被 Header 遮住、
+      // 滚动锁死。直接清 body 与标记即可，container 类随播放器销毁。
+      document.body.classList.remove("dplayer-web-fullscreen-fix");
+      appliedRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
