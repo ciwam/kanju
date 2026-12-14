@@ -1675,6 +1675,19 @@ body {
 .detail-dplayer .dplayer-controller {
   touch-action: none;
 }
+
+/* ===== 移动端横屏自动 CSS 全屏（useOrientationFullscreen） =====
+   DPlayer 内置 .dplayer-fulled 是 position:fixed + width/height 100%，
+   但 iOS Safari 横屏时 100vh ≠ 可视高度（工具栏），且刘海屏需要安全区
+   让位。这里用 dvh + 100vw 补强，并把视频铺满（横屏视频 contain 已由
+   DPlayer 处理）。 */
+@media (max-width: 768px) {
+  .dplayer.dplayer-fulled {
+    width: 100vw !important;
+    height: 100dvh !important;
+    background: #000;
+  }
+}
 .toast {
   position: fixed;
   top: calc(var(--header-h) + var(--safe-top) + 16px);

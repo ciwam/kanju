@@ -3,6 +3,7 @@ import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils
 import { createHlsConfig, optimizeVideoElement } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
 import { installMobileTapGesture } from "../utils/playerGesture";
+import { useOrientationFullscreen } from "../hooks/useOrientationFullscreen";
 import { VideoIcon, PlayIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
 
@@ -58,6 +59,9 @@ async function swReady() {
 export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onProgress }) {
   const containerRef = useRef(null);
   const gestureCleanupRef = useRef(null);
+  const dpInstanceRef = useRef(null); // 组件级引用：横屏全屏 hook 读取播放器状态
+  // 移动端横屏自动 CSS 全屏（与在线播放器一致的行为）
+  useOrientationFullscreen(dpInstanceRef);
   const objectUrlRef = useRef(null);
   const [state, setState] = useState({ loading: true, error: "" });
   const [cache, setCache] = useState(null); // { status, downloaded, total }
@@ -121,6 +125,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
           dp.destroy();
         } catch (e) {}
         dp = null;
+        dpInstanceRef.current = null;
       }
       if (hls) {
         try {
@@ -270,6 +275,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
               dp.destroy();
             } catch (e) {}
             dp = null;
+            dpInstanceRef.current = null;
           }
           container.replaceChildren();
           // 移动端统一手势：双击=播放/暂停，单击=控制栏显隐（惰性读 dp，
@@ -292,6 +298,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
                 video: { url: "/__kanju_local__/" + encodeURIComponent(downloadId), type: "auto" },
                 autoplay: true,
               });
+              dpInstanceRef.current = dp;
               dp.on("ended", handleEnded);
               apply();
               attachPlayingListener(dp);
@@ -313,6 +320,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
                 video: { url, type: "auto" },
                 autoplay: true,
               });
+              dpInstanceRef.current = dp;
               dp.on("ended", handleEnded);
               apply();
               attachPlayingListener(dp);
@@ -483,6 +491,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
                 video: { url: "", type: "customHls" },
                 autoplay: true,
               });
+              dpInstanceRef.current = dp;
               dp.on("ended", handleEnded);
               opLog("DPlayer 已创建，手动 hls.attachMedia(dp.video)…");
               hls.loadSource(manifestUrl);

@@ -1,6 +1,7 @@
 import { useRef, useCallback } from "react";
 import { logInfo, logWarn, logError } from "../utils/logger";
 import { installMobileTapGesture } from "../utils/playerGesture";
+import { useOrientationFullscreen } from "./useOrientationFullscreen";
 import {
   createHlsConfig,
   setupHlsErrorRecovery,
@@ -215,6 +216,10 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
       .catch((e) => logError("Failed to load DPlayer:", e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 移动端横屏自动 CSS 全屏（iPhone 无原生 container 全屏，系统播放器
+  // 会接管导致自建控制栏/手势/锁失效）
+  useOrientationFullscreen(dpRef);
 
   return { init, destroy, dpRef };
 }
