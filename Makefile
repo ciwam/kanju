@@ -16,7 +16,7 @@ run: release-backend
 	./$(BINARY) -p 28088
 
 dev:
-	./build.sh run
+	./deploy/build.sh run
 
 fmt:
 	gofmt -w backend/

@@ -11,19 +11,23 @@
 #    "Text file busy"(ETXTBSY) 拒绝覆盖正在执行的可执行文件。
 #  - 上传前会自动把旧二进制备份到临时目录（/opt/kanju/tmp/kanju.年月日时分秒），便于回滚。
 #
-# 用法：export SSHPASS=<远程密码> && ./deploy.sh deploy
+# 用法：export SSHPASS=<远程密码> && ./deploy/deploy.sh deploy
 #
 set -euo pipefail
 
 # ============================================================
 # 配置
 # ============================================================
+# 脚本可能从仓库根或 deploy/ 目录执行：以脚本自身位置为基准定位仓库根。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
 SSH_HOST="qing@10.66.66.1"
 SSH_PORT="22"
 REMOTE_DIR="/opt/kanju"
 REMOTE_TMP="/opt/kanju/tmp"
-SERVICE_SCRIPT="kanju.sh"          # 服务管理脚本（仓库内）
-LOCAL_BUILD="./build.sh"           # 本地构建脚本
+SERVICE_SCRIPT="$SCRIPT_DIR/kanju.sh"   # 服务管理脚本（仓库内 deploy/）
+LOCAL_BUILD="$SCRIPT_DIR/build.sh"      # 本地构建脚本
 REMOTE_HEALTH_URL="http://localhost:28088/actuator/health"
 
 # ============================================================

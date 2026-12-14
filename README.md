@@ -24,9 +24,11 @@
 │
 ├── data/                # SQLite 数据库 (data/kanju.db，自动创建)
 ├── go.mod / go.sum      # Go 模块 (module 根)
-├── build.sh / Makefile  # 本地构建 (前端 + 后端) / Make 快捷指令
-├── deploy.sh            # 远程部署 (SSH/SCP)
-├── kanju.sh              # 进程管理 (start|stop|status|restart)
+├── deploy/             # 构建、部署与服务管理脚本
+│   ├── build.sh       # 本地构建 (前端 + 后端)
+│   ├── deploy.sh      # 远程部署 (SSH/SCP)
+│   └── kanju.sh       # 进程管理 (start|stop|status|restart)
+├── Makefile            # Make 快捷指令
 ├── .editorconfig / .golangci.yml   # 编辑器与 Go lint 规范
 └── dist/kanju     # 编译产物 (Go 单文件二进制)
 ```
@@ -36,14 +38,14 @@
 ### 1. 一键构建并启动
 
 ```bash
-./build.sh release   # 构建前端 + 后端发布包 → dist/kanju
-./kanju.sh start     # 启动服务 → http://localhost:28088
+./deploy/build.sh release  # 构建前端 + 后端发布包 → dist/kanju
+deploy/kanju.sh start   # 启动服务 → http://localhost:28088
 ```
 
 或开发模式（自动构建前端并在改动后启动）：
 
 ```bash
-./build.sh run
+./deploy/build.sh run
 ```
 
 ### 2. 仅启动已构建的服务
@@ -73,14 +75,14 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 
 ## 代码规范
 
-项目按 Go / 前端社区惯例统一了配置文件，`build.sh` 与 `Makefile` 已固化检查：
+项目按 Go / 前端社区惯例统一了配置文件，`deploy/build.sh` 与 `Makefile` 已固化检查：
 
 - **Go**：`gofmt`（Tab 缩进）、`go vet`；可选 `golangci-lint`（见 `.golangci.yml`，启用 gofmt/govet/ineffassign/unused/staticcheck）。
   ```bash
   make fmt      # gofmt -w backend/
   make vet      # go vet ./backend/...
   make lint     # fmt + vet + (若已装) golangci-lint
-  make release  # 构建前端 + 后端（等价 ./build.sh release）
+  make release  # 构建前端 + 后端（等价 ./deploy/build.sh release）
   ```
 - **前端**：`web-react` 下提供 ESLint + Prettier 配置，格式化不改动业务逻辑。
   ```bash
@@ -124,10 +126,10 @@ npm run dev          # Vite 开发服务器，/api 代理到 http://localhost:28
 
 ```bash
 export SSHPASS=<服务器密码>   # 也可用兼容别名 SSH_PASS
-./deploy.sh deploy            # 自动构建 release → 上传 → 校验 kanju.sh → 重启 → 健康检查
+./deploy/deploy.sh deploy     # 自动构建 release → 上传 → 校验 kanju.sh → 重启 → 健康检查
 ```
 
-`deploy.sh` 部署流程：SSH 密码检查 → 服务器连通性 → **自动 `./build.sh release` 构建（交叉编译 linux/amd64，前端已 embed 进二进制）** → 上传二进制 `kanju` + `kanju.sh` 到远程 → 校验并（按需）替换远程 `kanju.sh`（sha256 比对，不一致才覆盖）→ `kanju.sh restart` 重启 → 轮询 `/actuator/health` 健康检查。服务默认监听 `28088`。
+`deploy/deploy.sh` 部署流程：SSH 密码检查 → 服务器连通性 → **自动 `./deploy/build.sh release` 构建（交叉编译 linux/amd64，前端已 embed 进二进制）** → 上传二进制 `kanju` + `kanju.sh` 到远程 → 校验并（按需）替换远程 `kanju.sh`（sha256 比对，不一致才覆盖）→ `kanju.sh restart` 重启 → 轮询 `/actuator/health` 健康检查。服务默认监听 `28088`。
 
 远程目录布局（极简，前端已编译进二进制，无需静态目录）：
 ```
@@ -138,4 +140,4 @@ export SSHPASS=<服务器密码>   # 也可用兼容别名 SSH_PASS
 ├── kanju.pid / kanju.log
 └── tmp/
 ```
-前端静态资源在编译期由 `//go:embed` 打包进 `kanju` 二进制；运行时直接由二进制托管，远程无需 `static/` 目录。前端改动后需重新构建（`make release` / `./build.sh release`）才会生效。
+前端静态资源在编译期由 `//go:embed` 打包进 `kanju` 二进制；运行时直接由二进制托管，远程无需 `static/` 目录。前端改动后需重新构建（`make release` / `./deploy/build.sh release`）才会生效。

@@ -1,6 +1,11 @@
 #!/bin/bash
 set -eo pipefail
 
+# 以脚本自身位置为基准定位仓库根（deploy/ 的上一级），
+# 支持从仓库任意目录调用。
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -29,7 +34,7 @@ check_prereqs() {
     fi
 
     if [ ! -d "web-react" ]; then
-        log_error "未找到 web-react/ 目录，请在项目根目录运行此脚本"
+        log_error "未找到 web-react/ 目录（应以 deploy/build.sh 相对仓库根定位，检查仓库完整性）"
         missing=1
     fi
 

@@ -14,7 +14,7 @@ LOG_FILE="./kanju.log"
 # 仅 start / restart 需要二进制就绪
 require_binary() {
     if [ ! -x "$BIN" ]; then
-        echo ">>> kanju 不存在或不可执行，先构建: ./build.sh release"
+        echo ">>> kanju 不存在或不可执行，先构建: ./deploy/build.sh release"
         exit 1
     fi
 }
