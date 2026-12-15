@@ -22,8 +22,12 @@ export function useOrientationFullscreen(dpRef) {
   const appliedRef = useRef(false);
 
   useEffect(() => {
-    // 仅窄屏设备（手机）启用；桌面旋转窗口无需此行为
-    const isPhone = () => window.matchMedia("(max-width: 768px)").matches;
+    // 仅窄屏设备（手机）启用；桌面旋转窗口无需此行为。
+    // 判定用「较小边 ≤ 768」而非宽度——手机横屏时宽度必然 >768，
+    // 若按宽度判定则横屏永远不会触发（实测复现的 bug）。
+    const isPhone = () =>
+      Math.min(window.innerWidth, window.innerHeight) <= 768 &&
+      ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
     const videoPlaying = () => {
       const v = dpRef?.current?.video;
