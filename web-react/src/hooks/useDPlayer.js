@@ -1,6 +1,7 @@
 import { useRef, useCallback } from "react";
 import { logInfo, logWarn, logError } from "../utils/logger";
 import { installMobileTapGesture } from "../utils/playerGesture";
+import { installFullscreenFallback } from "../utils/fullscreenFallback";
 import { useOrientationFullscreen } from "./useOrientationFullscreen";
 import {
   createHlsConfig,
@@ -29,6 +30,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
   const dpRef = useRef(null);
   const cleanupRef = useRef(null);
   const gestureCleanupRef = useRef(null);
+  const fsFallbackCleanupRef = useRef(null);
 
   function teardown() {
     // 移除移动端双击手势的捕获监听
@@ -37,6 +39,13 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
         gestureCleanupRef.current();
       } catch (e) {}
       gestureCleanupRef.current = null;
+    }
+    // 移除全屏按钮回退监听
+    if (fsFallbackCleanupRef.current) {
+      try {
+        fsFallbackCleanupRef.current();
+      } catch (e) {}
+      fsFallbackCleanupRef.current = null;
     }
     if (cleanupRef.current) {
       try {
@@ -75,6 +84,9 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
     // 单击=控制栏显隐。覆盖 DPlayer 的原生单击行为（其画面中底部 50x50
     // 透明按钮点击即播放切换，无配置可关闭）。
     gestureCleanupRef.current = installMobileTapGesture(container, () => dpRef.current);
+    // 全屏按钮回退：原生 requestFullscreen 被拒（iPhone Safari / 受限环境）
+    // 时回退 CSS web 全屏，避免「点全屏没反应」。
+    fsFallbackCleanupRef.current = installFullscreenFallback(container, () => dpRef.current);
 
     import("dplayer")
       .then(({ default: DPlayer }) => {

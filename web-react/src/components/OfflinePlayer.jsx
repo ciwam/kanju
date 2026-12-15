@@ -3,6 +3,7 @@ import { getDownload, getSegment, formatBytes, assembleFileBlob } from "../utils
 import { createHlsConfig, optimizeVideoElement } from "../hlsConfig";
 import { subscribe } from "../utils/downloadManager";
 import { installMobileTapGesture } from "../utils/playerGesture";
+import { installFullscreenFallback } from "../utils/fullscreenFallback";
 import { useOrientationFullscreen } from "../hooks/useOrientationFullscreen";
 import { VideoIcon, PlayIcon } from "./icons";
 import { logInfo, logWarn, logError } from "../utils/logger";
@@ -59,6 +60,7 @@ async function swReady() {
 export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onProgress }) {
   const containerRef = useRef(null);
   const gestureCleanupRef = useRef(null);
+  const fsFallbackCleanupRef = useRef(null);
   const dpInstanceRef = useRef(null); // 组件级引用：横屏全屏 hook 读取播放器状态
   // 移动端横屏自动 CSS 全屏（与在线播放器一致的行为）
   useOrientationFullscreen(dpInstanceRef);
@@ -282,6 +284,7 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
           // 对下面三种 DPlayer 创建路径统一生效）
           if (gestureCleanupRef.current) gestureCleanupRef.current();
           gestureCleanupRef.current = installMobileTapGesture(container, () => dp);
+          fsFallbackCleanupRef.current = installFullscreenFallback(container, () => dp);
           opLog("start: DPlayer 模块已加载，rec.type=", rec.type, "useStream=", useStream);
 
           if (rec.type === "file") {
@@ -567,6 +570,10 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
       if (gestureCleanupRef.current) {
         gestureCleanupRef.current();
         gestureCleanupRef.current = null;
+      }
+      if (fsFallbackCleanupRef.current) {
+        fsFallbackCleanupRef.current();
+        fsFallbackCleanupRef.current = null;
       }
       cleanup();
     };
