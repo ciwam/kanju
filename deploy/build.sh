@@ -43,14 +43,14 @@ check_prereqs() {
 
 # clean_build_cache 清理构建中间产物（缓存），不动最终产物与依赖：
 #   - web-react/node_modules/.vite : Vite 依赖预构建缓存
-#   - backend/ui/dist              : embed 中转目录（每次构建重新生成）
-# 保留：dist/kanju（构建产物）、web-react/dist、node_modules
-# （重装代价大且不影响正确性）。
+# 注意：backend/ui/dist（embed 中转）**不能删**——构建后删除会让后续
+# go build / go test 因 //go:embed 找不到文件而失败；它在每次构建时
+# 会被重新覆盖生成，保留即可。
+# 保留：dist/kanju（构建产物）、web-react/dist、node_modules。
 clean_build_cache() {
     log_info "清理构建缓存..."
     local dirs=(
         "web-react/node_modules/.vite"
-        "backend/ui/dist"
     )
     for d in "${dirs[@]}"; do
         if [ -e "$d" ]; then
