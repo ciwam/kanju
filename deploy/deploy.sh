@@ -27,6 +27,7 @@ SSH_PORT="22"
 REMOTE_DIR="/opt/kanju"
 REMOTE_TMP="/opt/kanju/tmp"
 SERVICE_SCRIPT="$SCRIPT_DIR/kanju.sh"   # 服务管理脚本（仓库内 deploy/）
+REMOTE_SCRIPT="kanju.sh"                # 远程侧固定文件名（/opt/kanju/kanju.sh）
 LOCAL_BUILD="$SCRIPT_DIR/build.sh"      # 本地构建脚本
 REMOTE_HEALTH_URL="http://localhost:28088/actuator/health"
 
@@ -159,7 +160,7 @@ stop_remote_service() {
     log_info "停止远程运行中的 kanju 服务（避免覆盖运行中的二进制）..."
     # 优先用远程 kanju.sh stop；脚本不存在（首次部署）则 pkill 兜底。
     # pkill 正则 [./]kanju$ 匹配 ./kanju 与 /opt/kanju/kanju，且不误伤 kanju.sh 自身。
-    $SSH_CMD "cd ${REMOTE_DIR} && { [ -x ./${SERVICE_SCRIPT} ] && ./${SERVICE_SCRIPT} stop || pkill -f '[./]kanju\$' || true; }" 2>/dev/null || true
+    $SSH_CMD "cd ${REMOTE_DIR} && { [ -x ./${REMOTE_SCRIPT} ] && ./${REMOTE_SCRIPT} stop || pkill -f '[./]kanju\$' || true; }" 2>/dev/null || true
     # 留时间让进程退出并释放可执行文件锁
     sleep 2
     log_ok "远程服务已停止（或原本未运行）"
@@ -222,19 +223,19 @@ sync_service_script() {
     fi
 
     # 远程脚本是否存在
-    if ! $SSH_CMD "test -f ${REMOTE_DIR}/${SERVICE_SCRIPT}"; then
+    if ! $SSH_CMD "test -f ${REMOTE_DIR}/${REMOTE_SCRIPT}"; then
         log_info "远程不存在 ${SERVICE_SCRIPT}，直接上传"
         if ! transfer "$SERVICE_SCRIPT" "${REMOTE_DIR}"; then
             log_error "上传 ${SERVICE_SCRIPT} 失败"
             exit 1
         fi
-        $SSH_CMD "chmod +x ${REMOTE_DIR}/${SERVICE_SCRIPT}"
+        $SSH_CMD "chmod +x ${REMOTE_DIR}/${REMOTE_SCRIPT}"
         log_ok "${SERVICE_SCRIPT} 已上传"
         return 0
     fi
 
     # 远程哈希（Linux 自带 sha256sum）
-    remote_hash=$($SSH_CMD "sha256sum ${REMOTE_DIR}/${SERVICE_SCRIPT} 2>/dev/null | awk '{print \$1}'" || true)
+    remote_hash=$($SSH_CMD "sha256sum ${REMOTE_DIR}/${REMOTE_SCRIPT} 2>/dev/null | awk '{print \$1}'" || true)
     if [ -z "$remote_hash" ]; then
         log_error "读取远程 ${SERVICE_SCRIPT} 哈希失败"
         exit 1
@@ -246,7 +247,7 @@ sync_service_script() {
             log_error "覆盖上传 ${SERVICE_SCRIPT} 失败"
             exit 1
         fi
-        $SSH_CMD "chmod +x ${REMOTE_DIR}/${SERVICE_SCRIPT}"
+        $SSH_CMD "chmod +x ${REMOTE_DIR}/${REMOTE_SCRIPT}"
         log_ok "${SERVICE_SCRIPT} 已更新 ($local_hash)"
     else
         log_ok "${SERVICE_SCRIPT} 已是最新，无需更新 ($local_hash)"
@@ -257,8 +258,8 @@ sync_service_script() {
 # 8. 自动重启服务
 # ============================================================
 do_restart() {
-    log_info "重启远程服务 (${REMOTE_DIR}/${SERVICE_SCRIPT} restart) ..."
-    if ! $SSH_CMD "cd ${REMOTE_DIR} && ./${SERVICE_SCRIPT} restart"; then
+    log_info "重启远程服务 (${REMOTE_DIR}/${REMOTE_SCRIPT} restart) ..."
+    if ! $SSH_CMD "cd ${REMOTE_DIR} && ./${REMOTE_SCRIPT} restart"; then
         log_error "远程服务重启命令执行失败"
         exit 1
     fi
