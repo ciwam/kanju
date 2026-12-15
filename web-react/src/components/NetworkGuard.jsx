@@ -46,6 +46,8 @@ export function NetworkGuardProvider({ children }) {
   const [notice, setNotice] = useState(null); // { country, ip, provider, ... }
   const [blocked, setBlocked] = useState(false); // true = 播放拦截模式
   const [checking, setChecking] = useState(false);
+  const [guardEnabled, setGuardEnabled] = useState(true); // 用户级开关（默认开启）
+  const guardEnabledRef = useRef(true); // 同步标记：ensurePlayable 立即可读
   // 并发去重：同一时刻多个播放请求只探一次
   const inflightRef = useRef(null);
 
@@ -64,8 +66,25 @@ export function NetworkGuardProvider({ children }) {
     return p;
   }, []);
 
-  // 播放前守卫：不可达则弹窗并返回 false 由调用方中止播放
+  // 读取用户级开关（登录后一次；失败保持默认开启，宁可多拦不漏放）
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.getNetworkGuard();
+        if (res?.isSuccess && typeof res.data?.enabled === "boolean") {
+          guardEnabledRef.current = res.data.enabled;
+          setGuardEnabled(res.data.enabled);
+        }
+      } catch {
+        /* 读取失败保持默认开启 */
+      }
+    })();
+  }, []);
+
+  // 播放前守卫：不可达则弹窗并返回 false 由调用方中止播放。
+  // 用户在设置里关闭该功能时直接放行（不检测、不弹窗）。
   const ensurePlayable = useCallback(async () => {
+    if (!guardEnabledRef.current) return true;
     setChecking(true);
     try {
       const resp = await query(false);
@@ -82,8 +101,9 @@ export function NetworkGuardProvider({ children }) {
     }
   }, [query]);
 
-  // 登录后自动检测一次（仅提示模式）
+  // 登录后自动检测一次（仅提示模式）；开关关闭时不检测
   useEffect(() => {
+    if (!guardEnabled) return;
     (async () => {
       const resp = await query(false);
       const data = resp?.data;
@@ -92,7 +112,23 @@ export function NetworkGuardProvider({ children }) {
         setNotice(data);
       }
     })();
-  }, [query]);
+  }, [query, guardEnabled]);
+
+  // 供设置页切换：同步 ref 与远端
+  const setGuardEnabledWithSync = useCallback(async (enabled) => {
+    guardEnabledRef.current = enabled;
+    setGuardEnabled(enabled);
+    if (!enabled) {
+      // 关闭时清掉现有提示/拦截
+      setNotice(null);
+      setBlocked(false);
+    }
+    try {
+      await api.setNetworkGuard(enabled);
+    } catch (e) {
+      logWarn("[NetworkGuard] 保存开关失败:", e?.message);
+    }
+  }, []);
 
   const dismiss = useCallback(() => {
     const wasBlocked = blocked;
@@ -143,7 +179,7 @@ export function NetworkGuardProvider({ children }) {
     : "";
 
   return (
-    <NetworkGuardContext.Provider value={{ ensurePlayable }}>
+    <NetworkGuardContext.Provider value={{ ensurePlayable, guardEnabled, setGuardEnabled: setGuardEnabledWithSync }}>
       {children}
       {notice && (
         <div className="network-modal-overlay" role="dialog" aria-modal="true">

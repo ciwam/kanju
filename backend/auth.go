@@ -569,3 +569,42 @@ func (s *Server) handleSetAutoDeletePlayed(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"enabled": enabled}})
 }
+
+// ---- 播放前网络出口拦截开关（用户级偏好，默认开启） ----
+// NetworkGuard：播放前探测资源站 CDN 可达性，海外出口时拦截并弹窗。
+// 海外/代理用户可在设置里关闭该拦截（关闭后不再检测、不弹窗、不中止播放）。
+
+func (s *Server) getUserNetworkGuard(userID int64) bool {
+	return s.getUserPref(userID, "network_guard", "on") == "on"
+}
+
+func (s *Server) handleGetNetworkGuard(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"enabled": s.getUserNetworkGuard(u.ID)}})
+}
+
+func (s *Server) handleSetNetworkGuard(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	m, err := readJSONMap(w, r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	enabled := true
+	if raw, ok := m["enabled"].(bool); ok {
+		enabled = raw
+	}
+	if err := s.setUserPref(u.ID, "network_guard", map[bool]string{true: "on", false: "off"}[enabled]); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": map[string]any{"enabled": enabled}})
+}

@@ -834,6 +834,9 @@ func (s *Server) routes() *http.ServeMux {
 	// settings (播放完成后自动删除已下载选集：用户级偏好，默认关闭)
 	reg("GET /api/settings/autoDeletePlayed", s.handleGetAutoDeletePlayed)
 	reg("POST /api/settings/autoDeletePlayed", s.handleSetAutoDeletePlayed)
+	// settings (播放前网络出口拦截开关：用户级偏好，默认开启)
+	reg("GET /api/settings/networkGuard", s.handleGetNetworkGuard)
+	reg("POST /api/settings/networkGuard", s.handleSetNetworkGuard)
 	// network (出口区域检测：供前端海外网络弹窗；登录后调用)
 	reg("GET /api/network/region", s.handleNetworkRegion)
 	// admin

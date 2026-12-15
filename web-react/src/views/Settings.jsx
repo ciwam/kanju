@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../components/AuthContext";
+import { useNetworkGuard } from "../components/NetworkGuard";
 
 export default function Settings() {
   const [sources, setSources] = useState([]);
@@ -15,6 +16,7 @@ export default function Settings() {
   const [autoDeletePlayed, setAutoDeletePlayedState] = useState(false);
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
+  const { guardEnabled: networkGuard, setGuardEnabled: setNetworkGuard } = useNetworkGuard();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -146,6 +148,17 @@ export default function Settings() {
     }
   }
 
+  async function toggleNetworkGuard() {
+    const next = !networkGuard;
+    try {
+      await setNetworkGuard(next);
+      showToast(next ? "播放前网络检测：已开启" : "播放前网络检测：已关闭（海外/代理用户适用）");
+    } catch (e) {
+      console.error("Set networkGuard failed:", e);
+      showToast("设置失败");
+    }
+  }
+
   if (loading) return <div className="loading">加载中...</div>;
 
   return (
@@ -267,6 +280,26 @@ export default function Settings() {
               </button>
             </div>
           )}
+
+          {/* 播放前网络出口拦截开关：海外/代理用户可关闭（默认开启） */}
+          <div className="setting-row">
+            <div className="setting-row-info">
+              <div className="setting-row-title">播放前网络检测</div>
+              <div className="setting-row-desc">
+                播放前检测资源站 CDN 可达性，海外出口时弹窗并中止播放（默认开启）。
+                使用代理/加速软件或长期在海外观看的用户可关闭
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`switch ${networkGuard ? "on" : ""}`}
+              role="switch"
+              aria-checked={networkGuard}
+              onClick={toggleNetworkGuard}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
         </div>
       )}
 

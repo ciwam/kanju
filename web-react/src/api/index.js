@@ -279,6 +279,20 @@ export const api = {
     });
   },
 
+  // 播放前网络出口拦截开关（NetworkGuard）。按登录用户独立存储，默认开启。
+  // 关闭后：播放前不再检测出口、不弹窗、不中止播放。
+  getNetworkGuard(signal) {
+    return request("/settings/networkGuard", { signal });
+  },
+
+  setNetworkGuard(enabled, signal) {
+    return request("/settings/networkGuard", {
+      method: "POST",
+      body: JSON.stringify({ enabled: !!enabled }),
+      signal,
+    });
+  },
+
   // 出口网络区域检测（服务端视角）：cn / overseas / unknown。
   // 登录后前端调用一次，overseas 时弹窗提示资源站需国内网络。
   // silent：检测失败（上游不可达等）静默，不打扰用户。
