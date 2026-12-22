@@ -119,9 +119,13 @@ func (s *Server) registerUser(username, password string) (*User, error) {
 	if pwLen < 4 {
 		return nil, fmt.Errorf("密码至少4个字符")
 	}
-	// 上限提高至 64 字符（bcrypt 内部限制 72 字节，64 字符覆盖多字节编码的安全范围）
-	if pwLen > 64 {
-		return nil, fmt.Errorf("密码最多64个字符")
+	// 上限按【字节数】校验：bcrypt 内部只处理前 72 字节。按字符数（64）
+	// 校验时，中文密码（每字符 3 字节）24~64 字符区间会超 72 字节——
+	// bcrypt 对超长输入静默截断，用户实际可用密码与设置的 differs；
+	// 部分版本 GenerateFromPassword 直接报错 → hashPassword 返回空串
+	// → 插入空哈希，账号注册成功但永远无法登录。
+	if len(password) > 72 {
+		return nil, fmt.Errorf("密码过长（最多72字节，中文每字占3字节）")
 	}
 	var cnt int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM app_user WHERE username = ?", username).Scan(&cnt)
@@ -129,6 +133,11 @@ func (s *Server) registerUser(username, password string) (*User, error) {
 		return nil, fmt.Errorf("用户名已存在")
 	}
 	hash := hashPassword(password) // bcrypt 自带 salt，不再需要外部 salt
+	if hash == "" {
+		// bcrypt 失败时 hashPassword 返回空串——插入空哈希会让账号注册
+		// 成功但永远无法登录。失败直接报错，让用户重试。
+		return nil, fmt.Errorf("密码处理失败，请重试")
+	}
 	token := newUUID()
 	res, err := s.db.Exec(
 		`INSERT INTO app_user (username, password_hash, salt, role, token, token_expires_at, created_at)
@@ -176,6 +185,12 @@ func (s *Server) loginUser(username, password string) (*User, error) {
 		newToken, expiry.Format(time.RFC3339), u.ID)
 	if err != nil {
 		return nil, err
+	}
+	// token 轮换：旧 token 的内存缓存条目必须同步失效——DB 里已更新为新
+	// token，但内存缓存仍持有旧 token 的映射，旧会话经缓存旁路继续有效
+	// 直至过期（token 泄漏场景下重新登录无法止损）。
+	if u.Token.Valid && u.Token.String != "" && u.Token.String != newToken {
+		s.tokens.delete(u.Token.String)
 	}
 	s.tokens.put(newToken, tokenEntry{userID: u.ID, role: u.Role, expiresAt: expiry})
 	u.Token = sql.NullString{String: newToken, Valid: true}

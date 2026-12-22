@@ -31,7 +31,7 @@ func buildWarmCategories() []warmCategory {
 	// 豆瓣体系（movieTabs / tvTabs）。
 	doubanTV := []warmCategory{
 		{"tv", "热门", ""}, {"tv", "国产剧", ""}, {"tv", "美剧", ""},
-		{"tv", "日剧", ""}, {"tv", "韩剧", ""}, {"tv", "动漫", ""},
+		{"tv", "日剧", ""}, {"tv", "韩剧", ""}, {"tv", "日本动画", ""},
 		{"tv", "纪录片", ""},
 		{"tv", "综艺", ""}, {"tv", "综艺", "time"},
 	}
@@ -63,8 +63,10 @@ const (
 	warmStartDelay = 30 * time.Second
 	// warmInterval 巡检间隔。
 	warmInterval = 30 * time.Minute
-	// warmLimit 每分类拉取条数（与客户端首屏 pageLimit 一致）。
-	warmLimit = "30"
+	// warmLimit 每分类拉取条数。必须与前端实际请求一致（Home.jsx 首屏
+	// getDouban(type, tag, 20, 0)）——缓存 key 含 limit，不一致则预热写
+	// 入的 key 前端永远查不到（实测发现的 bug）。
+	warmLimit = "20"
 )
 
 // startDoubanWarmLoop 启动预热/巡检 goroutine（bind 成功后调用一次）。

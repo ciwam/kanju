@@ -508,6 +508,13 @@ export async function downloadEpisode(opts) {
     logWarn("[download] 已在下载中 id=", id);
     return;
   }
+  // 批量队列场景：排队期间用户可能已「取消」该集（记录被删除）。此时
+  // 不应重新开始下载——重查一次持久化记录，已不存在（被取消）则跳过。
+  const persisted = await getDownload(id);
+  if (!persisted) {
+    logInfo("[download] 排队期间已被取消，跳过 id=", id);
+    return;
+  }
 
   const baseMeta = {
     id,

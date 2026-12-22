@@ -25,19 +25,33 @@ export default function MobileFullscreenLock({ dpRef }) {
   const [hintVisible, setHintVisible] = useState(false);
   const hintTimerRef = useRef(null);
 
-  // 跟踪全屏态并记录全屏元素（portal 挂载目标）
+  // 跟踪全屏态并记录全屏元素（portal 挂载目标）。
+  // 两种全屏形态都要识别：
+  //   1. 原生全屏：document.fullscreenElement（Android/桌面）；
+  //   2. CSS web 全屏：容器带 dplayer-fulled（iPhone Safari 走这条，
+  //      fullscreenElement 恒为 null——原生全屏 API 对容器不可用）。
+  // 若只查 fullscreenElement，iPhone 上锁 UI 完全不渲染（功能缺失）。
   useEffect(() => {
     const onFsChange = () => {
-      const el = document.fullscreenElement || document.webkitFullscreenElement;
+      const el =
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        (dpRef?.current?.container?.classList.contains("dplayer-fulled")
+          ? dpRef.current.container
+          : null);
       setFullscreenEl(el || null);
       if (!el) setLocked(false); // 退出全屏自动解锁
     };
     document.addEventListener("fullscreenchange", onFsChange);
     document.addEventListener("webkitfullscreenchange", onFsChange);
+    // CSS 全屏不走 fullscreenchange，轮询兜底捕捉类切换
+    const iv = setInterval(onFsChange, 500);
     return () => {
       document.removeEventListener("fullscreenchange", onFsChange);
       document.removeEventListener("webkitfullscreenchange", onFsChange);
+      clearInterval(iv);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 锁定态下保持控制栏隐藏：DPlayer 可能因内部逻辑重新显示，周期压制。

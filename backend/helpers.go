@@ -52,10 +52,10 @@ func logInfo(format string, args ...any) {
 	defaultLogger.Info(fmt.Sprintf(format, args...))
 }
 
+// logWarn 不受 --debug 门控：WARN 级是运维必须可见的异常信号（上游失败、
+// 代理拒绝、持久化失败等），生产环境静默吞掉会让故障不可诊断。详细
+// 链路计时仍由 logInfo（--debug）控制。
 func logWarn(format string, args ...any) {
-	if !debugMode {
-		return
-	}
 	defaultLogger.Warn(fmt.Sprintf(format, args...))
 }
 

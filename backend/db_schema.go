@@ -278,13 +278,20 @@ func (s *Server) migrate() error {
 	// 收藏按用户查询；UNIQUE(user_id, detail_url) 已建索引，单独 user_id 索引加速列表查询
 	_, _ = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_favorite_user_id ON favorite(user_id)")
 
-	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com")
-	// 方案 C（2026-08-01）：移除「量子M3U8资源」「豆瓣M3U8资源」两个冗余 from 过滤行。
-	// 它们与「量子资源」「豆瓣资源」同 host，仅多 from 过滤；子源(线路)选择已由前端运行时完成
-	// （详情返回的 vod_play_from 即按 liangzi/lzm3u8/dbm3u8 等线路分组），合并还可减少搜索结果重复。
-	// 清理旧库中已 seed 的这两行（seed 仅 insert-if-not-exists，不会自动删除）。
-	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/")
-	_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/")
+	// 方案 C 的历史行清理：仅执行一次（settings 表记 migration flag）。
+	// 每次启动无条件 DELETE 会在管理员有意重建同地址站源后重启时将其
+	// 静默删除——用标记判断该清理是否已做过。
+	var cleanupDone int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'seed_cleanup_v1'").Scan(&cleanupDone)
+	if cleanupDone == 0 {
+		_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lzcaiji.com")
+		// 方案 C（2026-08-01）：移除「量子M3U8资源」「豆瓣M3U8资源」两个冗余 from 过滤行。
+		// 它们与「量子资源」「豆瓣资源」同 host，仅多 from 过滤；子源(线路)选择已由前端运行时完成
+		// （详情返回的 vod_play_from 即按 liangzi/lzm3u8/dbm3u8 等线路分组），合并还可减少搜索结果重复。
+		_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/josn/")
+		_, _ = s.db.Exec("DELETE FROM site_source WHERE base_url = ?", "https://caiji.dbzy5.com/api.php/provide/vod/from/dbm3u8/at/josn/")
+		_, _ = s.db.Exec("INSERT INTO settings (key, value) VALUES ('seed_cleanup_v1', 'done') ON CONFLICT(key) DO NOTHING")
+	}
 	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'http://cj.ffzyapi.com' WHERE base_url = 'http://api.ffzyapi.com' AND (backup_base_url IS NULL OR backup_base_url = '')")
 	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'https://dbzy.tv' WHERE base_url = 'https://caiji.dbzy5.com' AND (backup_base_url IS NULL OR backup_base_url = '')")
 

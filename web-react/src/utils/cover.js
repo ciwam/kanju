@@ -30,13 +30,28 @@ export function coverURL(url) {
 // 对同源代理路径（img1/2/3）有效；跨站的 img9 直连因 canvas 跨域污染无法读字节，
 // 只能依赖浏览器自身 HTTP 缓存（生产环境足够，dev 关掉 Disable cache 即可）。
 const coverCache = new Map(); // original(douban URL) -> 可用 src (dataURL 或原始直连地址)
+// 上限：dataURL 是完整图片字节（base64，单张几十~几百 KB），无限缓存
+// 在移动端长会话（首页无限滚动翻页）下内存持续增长直至崩溃。
+// 淘汰用 LRU：每次命中把 key 移到末尾，超限时淘汰最旧。
+const COVER_CACHE_MAX = 200;
 
 export function getCachedCover(original) {
-  return coverCache.get(original);
+  if (!coverCache.has(original)) return undefined;
+  // LRU touch：删除再插入，把该 key 移到插入顺序末尾
+  const v = coverCache.get(original);
+  coverCache.delete(original);
+  coverCache.set(original, v);
+  return v;
 }
 
 export function cacheCover(original, dataURL) {
-  if (original) coverCache.set(original, dataURL);
+  if (!original) return;
+  if (coverCache.has(original)) coverCache.delete(original);
+  coverCache.set(original, dataURL);
+  while (coverCache.size > COVER_CACHE_MAX) {
+    const oldest = coverCache.keys().next().value;
+    coverCache.delete(oldest);
+  }
 }
 
 // 解析实际要用的 src：命中缓存直接返回 dataURL（零网络），否则走代理/直连网络地址。

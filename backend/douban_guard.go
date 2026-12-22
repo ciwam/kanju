@@ -37,8 +37,10 @@ func (c *doubanCircuit) Allow() (allowed bool, probing bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if time.Now().Before(c.openUntil) {
-		// 熔断打开中：窗口过半后放行一次探测。
-		if time.Since(c.openUntil) > c.openFor/2 && !c.probingSwap() {
+		// 熔断打开中：窗口剩余不足一半（即已过半）后放行一次探测。
+		// 用 time.Until 判剩余——原实现 time.Since(openUntil) 恒为负，
+		// 半开分支永假（死代码），熔断只能干等整个窗口过期。
+		if time.Until(c.openUntil) < c.openFor/2 && !c.probingSwap() {
 			return true, true
 		}
 		return false, false

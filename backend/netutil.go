@@ -336,6 +336,19 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	if start == "" {
 		start = "0"
 	}
+	// limit/start 白名单校验：任意数值会 (1) 造出无限个不同的缓存 key
+	// 击穿两级缓存并放大上游请求；(2) 超大 limit 直接透传给豆瓣/TMDB。
+	// 前端实际只用 20/页；校验为合法数字并夹紧边界，非法值回默认。
+	if n, err := strconv.Atoi(limit); err != nil || n < 1 {
+		limit = "20"
+	} else if n > 50 {
+		limit = "50"
+	}
+	if n, err := strconv.Atoi(start); err != nil || n < 0 {
+		start = "0"
+	} else if n > 9900 {
+		start = "9900"
+	}
 	// 两级缓存命中即返回（毫秒级，不再等上游）：
 	//   1. 进程内存缓存（15 分钟 TTL，扛并发与突发）；
 	//   2. SQLite 持久缓存（预热循环维护，应用冷启动即有全量数据）。

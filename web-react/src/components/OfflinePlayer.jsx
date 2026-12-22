@@ -392,6 +392,13 @@ export default function OfflinePlayer({ downloadId, startPos = 0, onEnded, onPro
                     opErr("loader._waitSegment 终止：下载状态=", r && r.status, "key=", key);
                     throw new Error("下载已停止或失败");
                   }
+                  if (r.status === "paused") {
+                    // 下载被用户暂停：不再空转轮询 10 分钟（画面静默卡死
+                    // 且持续耗电），立即上抛让 UI 显示暂停原因，恢复下载
+                    // 后用户重新点播即可。
+                    opWarn("loader._waitSegment 下载已暂停 key=", key);
+                    throw new Error("下载已暂停，恢复下载后重新播放");
+                  }
                   iter++;
                   if (iter % 20 === 0) {
                     opLog("loader._waitSegment 轮询中 key=", key, "已等待(s)=", ((Date.now() - t0) / 1000).toFixed(1), "下载状态=", r.status, "sizeBytes=", r.sizeBytes);

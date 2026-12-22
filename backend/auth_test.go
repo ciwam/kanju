@@ -3,6 +3,7 @@ package backend
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -77,7 +78,8 @@ func TestVerifyAndMigratePasswordLegacy(t *testing.T) {
 	}
 }
 
-// TestRegisterPasswordPolicy 验证注册时的密码长度约束（4-64 字符）。
+// TestRegisterPasswordPolicy 验证注册时的密码长度约束（4-72 字节，
+// bcrypt 内部限制；中文每字 3 字节，按字节校验避免静默截断）。
 func TestRegisterPasswordPolicy(t *testing.T) {
 	s := newTestServer(t)
 	if _, err := s.registerUser("shortpw", "123"); err == nil {
@@ -86,7 +88,16 @@ func TestRegisterPasswordPolicy(t *testing.T) {
 	if _, err := s.registerUser("okuser", "abcd"); err != nil {
 		t.Fatalf("4 字符密码应通过: %v", err)
 	}
-	if _, err := s.registerUser("longpw", "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz123456789"); err == nil {
-		t.Fatal("65 字符密码应被拒绝")
+	// 71 字节 ASCII：合法（≤72 字节）
+	if _, err := s.registerUser("asciipw", "abcdefghijklmnopqrstuvwxyz1234567890abcdefghijklmnopqrstuvwxyz12345678"); err != nil {
+		t.Fatalf("71 字节密码应通过: %v", err)
+	}
+	// 73 字节 ASCII：超 bcrypt 限制，应拒绝
+	if _, err := s.registerUser("longpw", strings.Repeat("a", 73)); err == nil {
+		t.Fatal("73 字节密码应被拒绝")
+	}
+	// 30 个中文 = 90 字节 > 72：按字符数(30≤64)合法但按字节超限，应拒绝
+	if _, err := s.registerUser("cjkpw", strings.Repeat("密", 30)); err == nil {
+		t.Fatal("30 个中文字符（90 字节）密码应被拒绝")
 	}
 }
