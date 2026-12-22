@@ -16,27 +16,43 @@
 set -euo pipefail
 
 # ============================================================
+# 日志函数（先定义，配置校验要用）
+# ============================================================
+log_info()  { echo ">>> [INFO]  $*"; }
+log_ok()    { echo ">>> [OK]    $*"; }
+log_error() { echo ">>> [ERROR] $*" >&2; }
+
+# ============================================================
 # 配置
 # ============================================================
 # 脚本可能从仓库根或 deploy/ 目录执行：以脚本自身位置为基准定位仓库根。
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-SSH_HOST="qing@10.66.66.1"
-SSH_PORT="22"
+# 服务器信息从 deploy/deploy.env 读取（本地私有文件，不入库）：
+#   SSH_HOST=qing@10.66.66.1
+#   SSH_PORT=22
+# 环境变量 SSH_HOST/SSH_PORT 优先于 env 文件。
+ENV_FILE="$SCRIPT_DIR/deploy.env"
+if [ -f "$ENV_FILE" ]; then
+    # shellcheck disable=SC1091
+    source "$ENV_FILE"
+fi
+SSH_HOST="${SSH_HOST:-}"
+SSH_PORT="${SSH_PORT:-22}"
+if [ -z "$SSH_HOST" ]; then
+    log_error "未配置服务器地址！"
+    log_error "请创建 $ENV_FILE（不入库）并写入："
+    log_error '  SSH_HOST=<user@host>'
+    log_error '  SSH_PORT=<port>'
+    exit 1
+fi
 REMOTE_DIR="/opt/kanju"
 REMOTE_TMP="/opt/kanju/tmp"
 SERVICE_SCRIPT="$SCRIPT_DIR/kanju.sh"   # 服务管理脚本（仓库内 deploy/）
 REMOTE_SCRIPT="kanju.sh"                # 远程侧固定文件名（/opt/kanju/kanju.sh）
 LOCAL_BUILD="$SCRIPT_DIR/build.sh"      # 本地构建脚本
 REMOTE_HEALTH_URL="http://localhost:28088/actuator/health"
-
-# ============================================================
-# 日志
-# ============================================================
-log_info()  { echo ">>> [INFO]  $*"; }
-log_ok()    { echo ">>> [OK]    $*"; }
-log_error() { echo ">>> [ERROR] $*" >&2; }
 
 show_help() {
     echo "用法: $0 {deploy}"

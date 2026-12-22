@@ -16,6 +16,7 @@ kanju.log
 
 # Tooling
 .claude/settings.local.json
+deploy/deploy.env
 .workbuddy
 .agents
 
