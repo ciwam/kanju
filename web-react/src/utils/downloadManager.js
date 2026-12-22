@@ -169,18 +169,22 @@ function parseMediaPlaylist(text) {
 // Rewrite a media playlist into the `kanju://` virtual scheme so playback can
 // serve every piece from IndexedDB offline.
 function buildLocalPlaylist(text, segments, key, map, downloadId) {
+  // downloadId 含 "::"（dlId 分隔符）与可能的任意字符：嵌入 kanju:// URL
+  // 必须编码，否则 hls.js 的 URL 解析会把 :: 当非法 scheme 分隔破坏整条
+  // 清单。读侧（OfflinePlayer loader._resolve）已 decodeURIComponent。
+  const encId = encodeURIComponent(downloadId);
   const lines = text.split(/\r?\n/);
   let segIndex = 0;
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
     if (line.startsWith("#EXT-X-KEY")) {
-      line = line.replace(/URI="([^"]*)"/, `URI="kanju://${downloadId}/key"`);
+      line = line.replace(/URI="([^"]*)"/, `URI="kanju://${encId}/key"`);
     } else if (line.startsWith("#EXT-X-MAP")) {
-      line = line.replace(/URI="([^"]*)"/, `URI="kanju://${downloadId}/map"`);
+      line = line.replace(/URI="([^"]*)"/, `URI="kanju://${encId}/map"`);
     } else if (line.trim() && !line.startsWith("#")) {
       // a media segment line -> replace with virtual scheme
-      line = `kanju://${downloadId}/seg/${segIndex}`;
+      line = `kanju://${encId}/seg/${segIndex}`;
       segIndex++;
     }
     out.push(line);
@@ -502,18 +506,24 @@ export async function downloadEpisode(opts) {
     cover,
     sourceName,
     epUrl,
+    fromQueue, // 批量队列路径标记：见下方「取消跳过」守卫
   } = opts;
   if (!id || !epUrl) throw new Error("缺少下载参数");
   if (states.get(id) && states.get(id).status === "downloading") {
     logWarn("[download] 已在下载中 id=", id);
     return;
   }
-  // 批量队列场景：排队期间用户可能已「取消」该集（记录被删除）。此时
-  // 不应重新开始下载——重查一次持久化记录，已不存在（被取消）则跳过。
-  const persisted = await getDownload(id);
-  if (!persisted) {
-    logInfo("[download] 排队期间已被取消，跳过 id=", id);
-    return;
+  // 【仅批量队列】排队期间用户可能已「取消」该集（记录被删除）。此时
+  // 不应重新开始下载——重查持久化记录，已不存在（被取消）则跳过。
+  // 不能无条件启用：首次单集/边下边播下载路径中记录尚不存在是正常
+  // 状态（由 runDownload 内部创建），无差别守卫会让首次下载静默跳过
+  // （回归：用户点「边下边播」只得到「缓存准备超时」）。
+  if (fromQueue) {
+    const persisted = await getDownload(id);
+    if (!persisted) {
+      logInfo("[download] 排队期间已被取消，跳过 id=", id);
+      return;
+    }
   }
 
   const baseMeta = {
@@ -612,7 +622,7 @@ export async function downloadEpisodes(list) {
   }
   for (const opts of toDownload) {
     // eslint-disable-next-line no-await-in-loop
-    await downloadEpisode(opts);
+    await downloadEpisode({ ...opts, fromQueue: true });
   }
 }
 

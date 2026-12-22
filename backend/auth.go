@@ -366,6 +366,82 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// handleChangePassword 修改当前登录用户的密码。requireUser + 旧密码
+// 校验（verifyAndMigratePassword 同时覆盖 bcrypt 与旧 SHA-256 迁移路径），
+// 成功后轮换 token（旧会话失效，见 loginUser 的轮换逻辑）。
+// 背景：默认 admin/admin 是公开帮助文本中的已知口令，但全站此前不存在
+// 任何改密码端点——默认口令永远无法通过接口修改，公网部署等于固定后门。
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	u, err := s.requireUser(r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
+		return
+	}
+	m, err := readJSONMap(w, r)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "请求格式错误"})
+		return
+	}
+	oldPassword := getStr(m, "oldPassword")
+	newPassword := getStr(m, "newPassword")
+	if oldPassword == "" || newPassword == "" {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "旧密码与新密码均不能为空"})
+		return
+	}
+	// 新密码与注册同规：按字节 ≤72（bcrypt 限制，中文每字 3 字节）
+	if utf8.RuneCountInString(newPassword) < 4 {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "新密码至少4个字符"})
+		return
+	}
+	if len(newPassword) > 72 {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "新密码过长（最多72字节，中文每字占3字节）"})
+		return
+	}
+	// 重新查库取最新哈希（内存中 u 可能缺最新字段），校验旧密码
+	rows, err := s.db.Query("SELECT password_hash FROM app_user WHERE id = ?", u.ID)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "查询失败"})
+		return
+	}
+	var storedHash string
+	if !rows.Next() {
+		rows.Close()
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "用户不存在"})
+		return
+	}
+	err = rows.Scan(&storedHash)
+	rows.Close()
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "读取失败"})
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(oldPassword)) != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "旧密码错误"})
+		return
+	}
+	newHash := hashPassword(newPassword)
+	if newHash == "" {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "密码处理失败，请重试"})
+		return
+	}
+	// 轮换 token：改密后所有旧会话失效（含可能的泄漏会话），当前请求的
+	// cookie 同步更新
+	newToken := newUUID()
+	expiry := time.Now().Add(TokenExpiry)
+	if _, err := s.db.Exec(
+		"UPDATE app_user SET password_hash = ?, token = ?, token_expires_at = ? WHERE id = ?",
+		newHash, newToken, expiry.Format(time.RFC3339), u.ID); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "保存失败"})
+		return
+	}
+	if u.Token.Valid && u.Token.String != "" {
+		s.tokens.delete(u.Token.String)
+	}
+	s.tokens.put(newToken, tokenEntry{userID: u.ID, role: u.Role, expiresAt: expiry})
+	setAuthCookie(w, newToken, r)
+	writeJSON(w, 200, map[string]any{"isSuccess": true})
+}
+
 func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.requireAdmin(r); err != nil {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})

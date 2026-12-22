@@ -221,6 +221,14 @@ export const api = {
     return request("/auth/logout", { method: "POST" });
   },
 
+  // 修改当前登录用户密码。成功后服务端轮换 token 并重写 cookie。
+  changePassword(oldPassword, newPassword) {
+    return request("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+  },
+
   getMe() {
     return request("/auth/me");
   },

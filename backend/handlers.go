@@ -392,6 +392,12 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 			//      去掉「-…-」副标题段 → 主标题，每级仍过 titlesMatch。
 			sst := time.Now()
 			for _, kw := range fallbackKeywords(title) {
+				// 回退循环内部也检查聚合 deadline：单站源的关键词×条目
+				// 循环最坏可再拖约 60s，仅在外层检查挡不住。
+				if time.Now().After(aggDeadline) {
+					logWarn("detail: 回退循环触发聚合超时，提前返回 %d 站源", len(allChannels))
+					break
+				}
 				sres, se := s.search(source, kw)
 				if se != nil {
 					break // 站源搜索本身失败，不再换关键词重试

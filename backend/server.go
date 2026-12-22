@@ -59,7 +59,10 @@ func resolveDBPath(dbPath string) string {
 //	→ 上游 https://a.com/dir/index.m3u8?a=1
 //	相对引用 seg/1.ts → /api/proxy/m/https/a.com/dir/seg/1.ts ✓
 func (s *Server) handleProxyMediaPath(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/api/proxy/m/")
+	// 用 EscapedPath 保留百分号编码：r.URL.Path 是已解码形式，上游路径
+	// 中的编码字符（如 %20、%2F）会被提前解码，重建的上游 URL 与原地址
+	// 不一致（签名/路径校验类 CDN 会拒绝）。
+	rest := strings.TrimPrefix(r.URL.EscapedPath(), "/api/proxy/m/")
 	scheme, hostAndPath, ok := strings.Cut(rest, "/")
 	if !ok || (scheme != "http" && scheme != "https") || hostAndPath == "" {
 		http.Error(w, "bad proxy path", 400)
@@ -69,6 +72,8 @@ func (s *Server) handleProxyMediaPath(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
+	// EscapedPath 重建的目标含编码段，isURLSafeForFetch 内的 url.Parse 会
+	// 正确解析；handleProxyMedia 直接用该 URL 发起请求，保持原编码。
 	s.handleProxyMedia(w, r.WithContext(context.WithValue(r.Context(), proxyTargetKey{}, target)))
 }
 
@@ -396,9 +401,6 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 	if cr := resp.Header.Get("Content-Range"); cr != "" {
 		w.Header().Set("Content-Range", cr)
 	}
-	if resp.StatusCode == http.StatusPartialContent {
-		w.WriteHeader(http.StatusPartialContent)
-	}
 	// Forward the upstream Content-Length when known so the client can report
 	// the full file size (used by progressive playback for the "downloaded /
 	// total" badge and a definite Range total from the streaming proxy).
@@ -406,6 +408,11 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
 	}
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	// 【响应头顺序】全部头设置完毕后才 WriteHeader——206 分支的
+	// WriteHeader 也放在最后，避免 Content-Length/Cache-Control 被丢弃。
+	if resp.StatusCode == http.StatusPartialContent {
+		w.WriteHeader(http.StatusPartialContent)
+	}
 	// 媒体可能很大（整段 mp4），仅做上限保护，默认流式透传。
 	const maxMediaBytes int64 = 3 << 30 // 3 GiB
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxMediaBytes))
@@ -838,6 +845,7 @@ func (s *Server) routes() *http.ServeMux {
 	reg("POST /api/auth/register", s.handleRegister)
 	reg("POST /api/auth/login", s.handleLogin)
 	reg("POST /api/auth/logout", s.handleLogout)
+	reg("POST /api/auth/change-password", s.handleChangePassword)
 	reg("GET /api/auth/me", s.handleMe)
 	// settings (注册开关：读取公开，修改仅 admin)
 	reg("GET /api/settings/registration", s.handleGetRegistration)

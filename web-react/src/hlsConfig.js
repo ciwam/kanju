@@ -395,20 +395,24 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
   video.addEventListener("playing", onPlay);
   video.addEventListener("canplay", onCanPlay);
   video.addEventListener("stalled", onStalled);
-  video.addEventListener("timeupdate", () => {
+  // timeupdate 的监听器必须是具名函数——原实现用匿名箭头函数注册，
+  // cleanup 却试图移除 emit（不同引用），监听器永远移不掉（泄漏累积，
+  // 每次重建播放器都多挂一个）。
+  const onTimeUpdate = () => {
     if (rafId) return;
     rafId = requestAnimationFrame(() => {
       rafId = null;
       emit(false);
     });
-  });
+  };
+  video.addEventListener("timeupdate", onTimeUpdate);
   video.addEventListener("progress", () => emit(false));
   cleanupFns.push(() => {
     video.removeEventListener("waiting", onWait);
     video.removeEventListener("playing", onPlay);
     video.removeEventListener("canplay", onCanPlay);
     video.removeEventListener("stalled", onStalled);
-    video.removeEventListener("timeupdate", emit);
+    video.removeEventListener("timeupdate", onTimeUpdate);
     video.removeEventListener("progress", emit);
     if (stallTimer) clearTimeout(stallTimer);
     if (rafId) cancelAnimationFrame(rafId);

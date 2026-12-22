@@ -14,6 +14,11 @@ export default function Settings() {
   const [defaultMode, setDefaultMode] = useState("online");
   const [defaultModeLoading, setDefaultModeLoading] = useState(false);
   const [autoDeletePlayed, setAutoDeletePlayedState] = useState(false);
+  // 修改密码表单状态
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState("");
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const { guardEnabled: networkGuard, setGuardEnabled: setNetworkGuard } = useNetworkGuard();
@@ -172,26 +177,82 @@ export default function Settings() {
           <h3>用户</h3>
         </div>
         {user && (
-          <div className="user-card">
-            <div className="user-card-info">
-              <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
-              <div>
-                <div className="user-card-name">{user.username}</div>
-                <div className="user-card-role">
-                  {user.role === "admin" ? "管理员" : "普通用户"}
+          <>
+            <div className="user-card">
+              <div className="user-card-info">
+                <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
+                <div>
+                  <div className="user-card-name">{user.username}</div>
+                  <div className="user-card-role">
+                    {user.role === "admin" ? "管理员" : "普通用户"}
+                  </div>
                 </div>
               </div>
+              <button
+                className="btn-outline"
+                onClick={() => {
+                  logout();
+                  navigate("/");
+                }}
+              >
+                退出登录
+              </button>
             </div>
-            <button
-              className="btn-outline"
-              onClick={() => {
-                logout();
-                navigate("/");
-              }}
-            >
-              退出登录
-            </button>
+          {/* 修改密码：默认 admin/admin 是公开帮助文本里的已知口令，
+              且此前全站不存在任何改密码途径——必须有此入口 */}
+          <div className="setting-row">
+            <div className="setting-row-info">
+              <div className="setting-row-title">修改密码</div>
+              <div className="setting-row-desc">
+                {pwMsg || "修改后当前设备的登录状态保持，其它设备需重新登录"}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                type="password"
+                placeholder="旧密码"
+                value={oldPw}
+                onChange={(e) => setOldPw(e.target.value)}
+                style={{ width: 90, padding: "6px 8px", fontSize: 12 }}
+                autoComplete="current-password"
+              />
+              <input
+                type="password"
+                placeholder="新密码"
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+                style={{ width: 90, padding: "6px 8px", fontSize: 12 }}
+                autoComplete="new-password"
+              />
+              <button
+                className="btn-outline"
+                disabled={pwBusy || !oldPw || !newPw}
+                onClick={async () => {
+                  setPwBusy(true);
+                  setPwMsg("");
+                  try {
+                    const res = await api.changePassword(oldPw, newPw);
+                    if (res.isSuccess) {
+                      setPwMsg("密码已修改");
+                      setOldPw("");
+                      setNewPw("");
+                      showToast("密码已修改");
+                    } else {
+                      setPwMsg(res.errorMsg || "修改失败");
+                      showToast(res.errorMsg || "修改失败");
+                    }
+                  } catch (e) {
+                    setPwMsg("网络错误");
+                  } finally {
+                    setPwBusy(false);
+                  }
+                }}
+              >
+                {pwBusy ? "..." : "修改"}
+              </button>
+            </div>
           </div>
+          </>
         )}
       </div>
 

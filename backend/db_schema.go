@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -376,13 +377,18 @@ func (s *Server) seedAdminUser() {
 // warnDefaultAdminPassword 每次启动检查 admin 是否仍为默认密码
 // （admin/admin 是公开帮助文本中的已知值，公网部署若未改密即等于
 // 接管 admin）。用 ERROR 级别常显，避免被 --debug 吞掉或日志滚动淹没。
+// 【注意】必须用 bcrypt.CompareHashAndPassword 比对——bcrypt 每次哈希
+// 含随机 salt，SQL 等值查询（password_hash = hashPassword(...)）恒不
+// 相等，告警永不触发（验证者实测确认的回归）。
 func (s *Server) warnDefaultAdminPassword() {
-	var cnt int
-	_ = s.db.QueryRow(
-		"SELECT COUNT(*) FROM app_user WHERE username = 'admin' AND password_hash = ?",
-		hashPassword("admin"),
-	).Scan(&cnt)
-	if cnt > 0 {
+	var hash string
+	err := s.db.QueryRow(
+		"SELECT password_hash FROM app_user WHERE username = 'admin'",
+	).Scan(&hash)
+	if err != nil {
+		return // admin 不存在（已被删除）：无需告警
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte("admin")) == nil {
 		logError("安全告警: 管理员账号 admin 仍在使用默认密码 admin，公网部署请立即修改！")
 	}
 }

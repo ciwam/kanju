@@ -179,9 +179,17 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin === self.location.origin && url.pathname.startsWith(PREFIX)) {
     const rawId = decodeURIComponent(url.pathname.slice(PREFIX.length));
-    // 校验下载 ID 格式：仅允许字母、数字、-、_、:、.、空格和中文字符。
-    // 拒绝空 ID 或含路径穿越字符的请求，防止 IndexedDB key 注入。
-    if (!rawId || !/^[\w\-:. \u4e00-\u9fff]+$/.test(rawId)) {
+    // 校验下载 ID：ID 由 dlId(标题::站源::线路::集名) 组成，片名可含
+    // 全角标点（（）【】）与 & 等字符——过严的正则会把合法播放请求
+    // 直接 400（实测复现）。真正要防的是 IndexedDB key 混淆与路径
+    // 穿越：拒绝包含 "/"、反斜杠与控制字符即可（IndexedDB key 本身
+    // 无注入面，任意字符串都是独立 key）。
+    if (
+      !rawId ||
+      rawId.includes("/") ||
+      rawId.includes("\\") ||
+      /[\u0000-\u001f\u007f]/.test(rawId)
+    ) {
       event.respondWith(new Response("invalid id", { status: 400 }));
       return;
     }
