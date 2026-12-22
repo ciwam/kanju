@@ -345,7 +345,14 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	cover := ""
 	intro := ""
 	anySuccess := false
+	// 聚合总超时：逐站源串行抓取（含标题回退搜索），最坏情况可挂数分钟。
+	// 超限后停止抓取，返回已聚合的部分结果——用户至少能看到先到站源的选集。
+	aggDeadline := time.Now().Add(45 * time.Second)
 	for _, source := range sources {
+		if time.Now().After(aggDeadline) {
+			logWarn("detail: 聚合总超时（%s），已聚合 %d 站源后提前返回", time.Since(t0), len(allChannels))
+			break
+		}
 		st := time.Now()
 		res, e := s.getDetail(source, detailURL)
 		dur := time.Since(st)

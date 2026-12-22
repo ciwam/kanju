@@ -11,7 +11,7 @@
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, deleteDownload, putSegment, getSegment, assembleFileBlob } from "./offlineDb";
+import { putDownload, getDownload, deleteDownload, putSegment, getSegment, assembleFileBlob, formatBytes } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -663,6 +663,16 @@ export async function exportDownload(id) {
   const meta = await getDownload(id);
   if (!meta) throw new Error("未找到离线记录");
   if (meta.status !== "completed") throw new Error("该集尚未下载完成");
+
+  // 大文件导出会在内存里逐分片拼接/解密，移动端大体积（>500MB）有 OOM
+  // 风险——提前拦截并给出明确提示（可在桌面浏览器导出）。
+  const exportBytes = meta.sizeBytes || 0;
+  if (exportBytes > 500 * 1024 * 1024) {
+    throw new Error(
+      `文件过大（${formatBytes(exportBytes)}），移动端导出可能内存不足。` +
+        `建议直接在桌面浏览器打开本站导出`
+    );
+  }
 
   let blob;
   let ext;

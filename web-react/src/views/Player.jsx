@@ -80,6 +80,10 @@ export default function Player() {
       }
     })();
     return () => {
+      // 销毁播放器前先保存进度：本 effect 注册早于进度保存 effect，
+      // cleanup 先执行——若先 destroy（dpRef 置 null），进度 effect
+      // cleanup 里的 saveProgress 会短路，最终进度永不落库。
+      if (dpRef.current?.video) saveProgress();
       destroyDPlayer();
     };
   }, [url]);

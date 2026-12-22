@@ -211,7 +211,17 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
               }
               onReady?.(dpRef.current);
             })
-            .catch((e) => logError("Failed to load hls.js:", e));
+            .catch((e) => {
+              logError("Failed to load hls.js:", e);
+              // 静默失败会让播放区域永久空白且无提示——直接在容器里
+              // 给出可见错误（动态 import 失败多为网络/构建问题）。
+              container.replaceChildren(
+                Object.assign(document.createElement("div"), {
+                  className: "player-empty",
+                  textContent: "播放器资源加载失败，请刷新重试",
+                })
+              );
+            });
           return;
         }
 
@@ -225,7 +235,15 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
         }
         onReady?.(dpRef.current);
       })
-      .catch((e) => logError("Failed to load DPlayer:", e));
+      .catch((e) => {
+        logError("Failed to load DPlayer:", e);
+        container.replaceChildren(
+          Object.assign(document.createElement("div"), {
+            className: "player-empty",
+            textContent: "播放器资源加载失败，请刷新重试",
+          })
+        );
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

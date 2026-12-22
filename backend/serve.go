@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -189,21 +190,21 @@ func bind(opts ServeOptions) (*running, error) {
 	logger.Printf("DB:      %s", resolvedDB)
 	logger.Printf("============================================================")
 
-	stopOnce := false
+	// stopOnce 用 sync.Once：Stop 契约为「重复调用安全」，布尔标志在
+	// 并发调用（宿主进程多处同时 Stop）下有数据竞争。
+	var stopOnce sync.Once
 	r := &running{
 		ln:   ln,
 		http: srv,
 		addr: listenAddr,
 		db:   s,
 		stop: func() {
-			if stopOnce {
-				return
-			}
-			stopOnce = true
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = srv.Shutdown(ctx)
-			_ = s.db.Close()
+			stopOnce.Do(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = srv.Shutdown(ctx)
+				_ = s.db.Close()
+			})
 		},
 	}
 	return r, nil

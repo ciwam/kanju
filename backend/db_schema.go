@@ -296,6 +296,7 @@ func (s *Server) migrate() error {
 	_, _ = s.db.Exec("UPDATE site_source SET backup_base_url = 'https://dbzy.tv' WHERE base_url = 'https://caiji.dbzy5.com' AND (backup_base_url IS NULL OR backup_base_url = '')")
 
 	s.seed()
+	s.warnDefaultAdminPassword()
 	return nil
 }
 
@@ -370,6 +371,20 @@ func (s *Server) seedAdminUser() {
 		return
 	}
 	logPrint("Admin user seeded. Default password: admin - please change it after first login.")
+}
+
+// warnDefaultAdminPassword 每次启动检查 admin 是否仍为默认密码
+// （admin/admin 是公开帮助文本中的已知值，公网部署若未改密即等于
+// 接管 admin）。用 ERROR 级别常显，避免被 --debug 吞掉或日志滚动淹没。
+func (s *Server) warnDefaultAdminPassword() {
+	var cnt int
+	_ = s.db.QueryRow(
+		"SELECT COUNT(*) FROM app_user WHERE username = 'admin' AND password_hash = ?",
+		hashPassword("admin"),
+	).Scan(&cnt)
+	if cnt > 0 {
+		logError("安全告警: 管理员账号 admin 仍在使用默认密码 admin，公网部署请立即修改！")
+	}
 }
 
 // seedSettings 写入系统级开关的默认值。仅当 key 不存在时插入，不覆盖管理员

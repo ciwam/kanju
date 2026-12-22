@@ -61,11 +61,16 @@ func (s *Server) saveSiteSource(m map[string]any) error {
 	if ss.BaseURL == "" {
 		return fmt.Errorf("baseUrl cannot be empty")
 	}
-	existing, _ := s.getSiteSourceByBaseURL(ss.BaseURL)
-	var err error
+	// 查询错误不能吞：DB 抖动时 existing 误为 nil，UPDATE 语义变成
+	// INSERT 并撞 UNIQUE 约束，客户端看到的是莫名其妙的约束错误。
+	existing, err := s.getSiteSourceByBaseURL(ss.BaseURL)
+	if err != nil {
+		return fmt.Errorf("查询站源失败: %w", err)
+	}
+	var execErr error
 	if existing != nil {
 		ss.ID = existing.ID
-		_, err = s.db.Exec(
+		_, execErr = s.db.Exec(
 			`UPDATE site_source SET
 				name=?, search_url=?, search_post_data=?, rule_result_list=?, rule_result_cover=?,
 				result_cover_prefix=?, rule_result_link=?, result_link_prefix=?, rule_result_title=?,
@@ -89,7 +94,7 @@ func (s *Server) saveSiteSource(m map[string]any) error {
 			ss.ReqType, ss.ReqCharset, ss.HtmlCharset, ss.SerialNumber, ss.IsDisable,
 			ss.SourceType, ss.ApiDetailURL, ss.RemoteConfigURL, ss.BackupBaseURL, ss.BaseURL)
 	} else {
-		_, err = s.db.Exec(
+		_, execErr = s.db.Exec(
 			`INSERT INTO site_source
 			 (name, base_url, search_url, search_post_data, rule_result_list, rule_result_cover,
 			  result_cover_prefix, rule_result_link, result_link_prefix, rule_result_title,
@@ -113,7 +118,7 @@ func (s *Server) saveSiteSource(m map[string]any) error {
 			ss.ReqType, ss.ReqCharset, ss.HtmlCharset, ss.SerialNumber, ss.IsDisable,
 			ss.SourceType, ss.ApiDetailURL, ss.RemoteConfigURL, ss.BackupBaseURL)
 	}
-	return err
+	return execErr
 }
 
 func (s *Server) deleteSiteSource(baseURL string) error {
