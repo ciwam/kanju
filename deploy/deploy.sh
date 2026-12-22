@@ -187,9 +187,13 @@ upload_new_binary() {
     fi
 
     log_info "上传新包为 ${REMOTE_DIR}/kanju.new（服务在线，不停服）..."
-    # 传为 .new 临时名，不触碰运行中的 kanju
+    # 本地先复制为 .new 名（transfer 按本地文件名传到远程同名文件），
+    # 构建产物本身是 dist/kanju——直接 transfer dist/kanju.new 会因本地
+    # 文件不存在而失败。
+    cp -f dist/kanju dist/kanju.new
     if ! transfer dist/kanju.new "${REMOTE_DIR}"; then
         log_error "上传 dist/kanju.new 失败"
+        rm -f dist/kanju.new
         exit 1
     fi
 
