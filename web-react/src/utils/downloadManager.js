@@ -349,7 +349,14 @@ async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume)
   // the Service Worker emit a definite Content-Range total and the UI show a
   // precise "downloaded / total" figure.
   const totalBytes = parseInt(res.headers.get("Content-Length") || "0", 10) || 0;
-  const mimeType = res.headers.get("Content-Type") || "video/mp4";
+  // mimeType 兜底不能用代理的 octet-stream 兜底值——SW serveLocal 会把它
+  // 原样回给 <video>，iOS Safari 对 application/octet-stream 的媒体拒播。
+  // 直链下载本身即视频场景，缺头时按 mp4 处理。
+  const rawCT = (res.headers.get("Content-Type") || "").toLowerCase();
+  const mimeType =
+    !rawCT || rawCT.startsWith("application/octet-stream")
+      ? "video/mp4"
+      : res.headers.get("Content-Type");
   meta.totalBytes = totalBytes;
   meta.mimeType = mimeType;
   meta.totalSegments = totalBytes ? Math.ceil(totalBytes / CHUNK) : 0;

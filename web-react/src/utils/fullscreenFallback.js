@@ -38,6 +38,19 @@ export function installFullscreenFallback(container, getDp) {
     e.stopPropagation();
     const dpEl = dp.container;
 
+    // 已在【原生全屏】中：本按钮的职责是退出——把点击交还给 DPlayer
+    // 的原生 toggle（它的 cancel 分支会调用 document.exitFullscreen）。
+    // 不能 stopPropagation 后再 requestFullscreen：那是 no-op，用户会
+    // 发现「全屏后按钮失效退不出来」（对抗验证抓到的回归）。
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+
+    // 已在【CSS web 全屏】中：本按钮切换为退出
+    if (dpEl.classList.contains("dplayer-fulled")) {
+      dpEl.classList.remove("dplayer-fulled");
+      document.body.classList.remove("dplayer-web-fullscreen-fix");
+      return;
+    }
+
     const enterWebFullscreen = () => {
       dpEl.classList.add("dplayer-fulled");
       document.body.classList.add("dplayer-web-fullscreen-fix");
@@ -53,16 +66,16 @@ export function installFullscreenFallback(container, getDp) {
             : null;
         if (p && p.catch) {
           p.catch(() => enterWebFullscreen());
+          // error 兜底监听挂在模块级 once 队列：同一时间仅一个，点击
+          // 时不累积（此前每次点击 addEventListener once 会堆积）。
+          const onError = () => enterWebFullscreen();
+          document.addEventListener("fullscreenerror", onError, { once: true });
+          // 若 1s 内既未成功也未失败（罕见），清掉兜底监听防堆积
+          setTimeout(() => document.removeEventListener("fullscreenerror", onError), 1000);
         } else if (p === null) {
           // 无任何原生 API（iPhone Safari）：直接回退
           enterWebFullscreen();
         }
-        // 原生成功时无事可做；同时监听一次 error 兜底（部分浏览器用事件报错）
-        document.addEventListener(
-          "fullscreenerror",
-          () => enterWebFullscreen(),
-          { once: true }
-        );
       } catch {
         enterWebFullscreen();
       }
