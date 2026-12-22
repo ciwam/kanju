@@ -318,6 +318,12 @@ do_deploy() {
     sync_service_script  # 4. 服务管理脚本校验替换（不影响运行中服务）
     upload_new_binary    # 5. 新包传为 kanju.new + sha256 校验（服务在线）
     switch_and_restart   # 6. 原子切换 → restart → 健康检查 → 失败自动回滚
+    # 7. 部署成功后清理本地构建产物（dist/kanju 已上传到服务器，本地
+    #    留着 20MB 二进制 + data/ 测试库无意义；下次部署 build.sh 会重建）
+    if [ -d dist ]; then
+        rm -rf dist
+        log_info "已清理本地构建产物 dist/"
+    fi
     log_ok "======== 部署完成 ========"
 }
 
