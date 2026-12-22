@@ -42,14 +42,8 @@ export function installFullscreenFallback(container, getDp) {
     // 的原生 toggle（它的 cancel 分支会调用 document.exitFullscreen）。
     // 不能 stopPropagation 后再 requestFullscreen：那是 no-op，用户会
     // 发现「全屏后按钮失效退不出来」（对抗验证抓到的回归）。
+    // （CSS web 全屏的退出已在上方的 fulled 分支处理，不会走到这里。）
     if (document.fullscreenElement || document.webkitFullscreenElement) return;
-
-    // 已在【CSS web 全屏】中：本按钮切换为退出
-    if (dpEl.classList.contains("dplayer-fulled")) {
-      dpEl.classList.remove("dplayer-fulled");
-      document.body.classList.remove("dplayer-web-fullscreen-fix");
-      return;
-    }
 
     const enterWebFullscreen = () => {
       dpEl.classList.add("dplayer-fulled");
