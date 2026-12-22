@@ -93,6 +93,12 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keyword := strings.TrimSpace(r.URL.Query().Get("keyword"))
+	// 关键词限长：超长 keyword 会被扇出到全部站源并写入日志/缓存 key，
+	// 100 字符远超任何正常片名。
+	if len([]rune(keyword)) > 100 {
+		writeJSON(w, 200, fail("搜索词过长"))
+		return
+	}
 	fallback := strings.TrimSpace(r.URL.Query().Get("fallback"))
 	if keyword == "" {
 		writeJSON(w, 200, fail("keyword 不能为空"))
@@ -482,6 +488,16 @@ func (s *Server) handleGetSources(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("获取站源失败"))
 		return
 	}
+	// 管理敏感字段（remoteConfigURL 内嵌 key、searchPostData、userAgent）
+	// 只对 admin 返回；普通用户播放只需要搜索/详情相关规则字段。
+	u := s.currentUser(r)
+	if u == nil || u.Role != "admin" {
+		for _, src := range sources {
+			src.RemoteConfigURL = ""
+			src.SearchPostData = ""
+			src.BackupBaseURL = ""
+		}
+	}
 	writeJSON(w, 200, map[string]any{"isSuccess": true, "data": sources})
 }
 
@@ -591,6 +607,12 @@ func (s *Server) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveHistory(w http.ResponseWriter, r *http.Request) {
+	// 限流：前端周期上报（15s 一次/播放器），放 120 次/分钟足够正常使用，
+	// 同时挡住脚本刷库膨胀。
+	if s.rl.limited("save_history:"+clientIP(r), 120, 60) {
+		writeJSON(w, 200, fail("保存过于频繁，请稍后再试"))
+		return
+	}
 	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))
@@ -628,6 +650,11 @@ func (s *Server) handleGetFavorites(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveFavorite(w http.ResponseWriter, r *http.Request) {
+	// 限流：收藏是低频手动操作，30 次/分钟已远超正常使用
+	if s.rl.limited("save_favorite:"+clientIP(r), 30, 60) {
+		writeJSON(w, 200, fail("操作过于频繁，请稍后再试"))
+		return
+	}
 	m, err := readJSONMap(w, r)
 	if err != nil {
 		writeJSON(w, 200, fail("请求格式错误"))

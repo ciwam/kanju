@@ -102,6 +102,33 @@ func scanUser(rows *sql.Rows) (*User, error) {
 	return &u, nil
 }
 
+// validatePassword 注册/改密共用的密码规则校验：非空、字节限长、
+// 无纯空白与控制字符。错误信息面向用户（中文）。
+func validatePassword(password string) error {
+	if utf8.RuneCountInString(password) < 4 {
+		return fmt.Errorf("密码至少4个字符")
+	}
+	// 上限按【字节数】校验：bcrypt 内部只处理前 72 字节。按字符数（64）
+	// 校验时，中文密码（每字符 3 字节）24~64 字符区间会超 72 字节——
+	// bcrypt 对超长输入静默截断，用户实际可用密码与设置的 differs；
+	// 部分版本 GenerateFromPassword 直接报错 → hashPassword 返回空串
+	// → 插入空哈希，账号注册成功但永远无法登录。
+	if len(password) > 72 {
+		return fmt.Errorf("密码过长（最多72字节，中文每字占3字节）")
+	}
+	// 拒绝纯空白与控制字符密码：纯空格密码用户无法可靠输入/复现，
+	// 控制字符在输入框中不可见（存进去等于锁死账号）。
+	if strings.TrimSpace(password) == "" {
+		return fmt.Errorf("密码不能为纯空白字符")
+	}
+	for _, r := range password {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("密码不能包含控制字符")
+		}
+	}
+	return nil
+}
+
 func (s *Server) registerUser(username, password string) (*User, error) {
 	// 长度按字符计（多字节中文安全）：下限 2 与前端一致，上限 20 防止
 	// 超长用户名刷库/破坏 UI 布局（前端 maxLength=20 可被绕过，服务端强制）。
@@ -115,17 +142,8 @@ func (s *Server) registerUser(username, password string) (*User, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("用户名只能包含字母、数字、下划线或中文")
 	}
-	pwLen := utf8.RuneCountInString(password)
-	if pwLen < 4 {
-		return nil, fmt.Errorf("密码至少4个字符")
-	}
-	// 上限按【字节数】校验：bcrypt 内部只处理前 72 字节。按字符数（64）
-	// 校验时，中文密码（每字符 3 字节）24~64 字符区间会超 72 字节——
-	// bcrypt 对超长输入静默截断，用户实际可用密码与设置的 differs；
-	// 部分版本 GenerateFromPassword 直接报错 → hashPassword 返回空串
-	// → 插入空哈希，账号注册成功但永远无法登录。
-	if len(password) > 72 {
-		return nil, fmt.Errorf("密码过长（最多72字节，中文每字占3字节）")
+	if err := validatePassword(password); err != nil {
+		return nil, err
 	}
 	var cnt int
 	_ = s.db.QueryRow("SELECT COUNT(*) FROM app_user WHERE username = ?", username).Scan(&cnt)
@@ -388,13 +406,9 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "旧密码与新密码均不能为空"})
 		return
 	}
-	// 新密码与注册同规：按字节 ≤72（bcrypt 限制，中文每字 3 字节）
-	if utf8.RuneCountInString(newPassword) < 4 {
-		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "新密码至少4个字符"})
-		return
-	}
-	if len(newPassword) > 72 {
-		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": "新密码过长（最多72字节，中文每字占3字节）"})
+	// 新密码与注册同规（validatePassword：字节限长/空白/控制字符）
+	if err := validatePassword(newPassword); err != nil {
+		writeJSON(w, 200, map[string]any{"isSuccess": false, "errorMsg": err.Error()})
 		return
 	}
 	// 重新查库取最新哈希（内存中 u 可能缺最新字段），校验旧密码

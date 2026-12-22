@@ -291,6 +291,14 @@ func (s *Server) handleSwitchToBackup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, fail("该站源没有备用地址"))
 		return
 	}
+	// 新 baseUrl（备用地址）不得与其它站源的 baseUrl 冲突——saveSiteSource
+	// 是 upsert 语义（按 base_url 更新/插入），撞车会静默覆盖那个站源的
+	// 全部配置。
+	existing, err := s.getSiteSourceByBaseURL(source.BackupBaseURL)
+	if err == nil && existing != nil && existing.BaseURL != source.BaseURL {
+		writeJSON(w, 200, fail("备用地址已被其它站源使用（"+existing.Name+"），无法切换"))
+		return
+	}
 	oldBase := source.BaseURL
 	newBase := source.BackupBaseURL
 	if source.SearchURL != "" {
@@ -321,6 +329,11 @@ func (s *Server) handleDouban(w http.ResponseWriter, r *http.Request) {
 	// returning one card per unique film (deduplicated by douban id), so the
 	// search page can navigate to /subject/:id just like the homepage grid.
 	if kw := strings.TrimSpace(q.Get("q")); kw != "" {
+		// 搜索词限长：超长 q 透传豆瓣/TMDB 并写入缓存 key
+		if len([]rune(kw)) > 100 {
+			writeJSON(w, 200, fail("搜索词过长"))
+			return
+		}
 		s.handleDoubanSearch(w, kw)
 		return
 	}

@@ -167,64 +167,100 @@ check_artifacts() {
 }
 
 # ============================================================
-# 4. 停止远程服务（上传前，避免 ETXTBSY "Text file busy"）
+# 4/5/6. 零停机上传：新包传为 kanju.new（服务全程在线），不先停服
 # ============================================================
-# 远程 kanju 若正在运行，Linux 不允许覆盖其可执行文件（ETXTBSY）。
-# 必须在上传新二进制之前先停止进程。停止失败（如原本未运行、首次部署无脚本）
-# 不阻断部署，故整体不 exit。
-stop_remote_service() {
-    log_info "停止远程运行中的 kanju 服务（避免覆盖运行中的二进制）..."
-    # 优先用远程 kanju.sh stop；脚本不存在（首次部署）则 pkill 兜底。
-    # pkill 正则 [./]kanju$ 匹配 ./kanju 与 /opt/kanju/kanju，且不误伤 kanju.sh 自身。
-    $SSH_CMD "cd ${REMOTE_DIR} && { [ -x ./${REMOTE_SCRIPT} ] && ./${REMOTE_SCRIPT} stop || pkill -f '[./]kanju\$' || true; }" 2>/dev/null || true
-    # 留时间让进程退出并释放可执行文件锁
-    sleep 2
-    log_ok "远程服务已停止（或原本未运行）"
-}
-
-# ============================================================
-# 5. 备份远程旧二进制（便于回滚）
-# ============================================================
-# 上传新二进制之前，把当前(旧)二进制备份到临时目录，文件名带时间戳
-# （kanju.YYYYMMDDHHMMSS，年月日时分秒），每次部署留一个带时间的快照，
-# 可按时间回滚。首次部署无旧文件则跳过。
-backup_remote() {
-    log_info "备份远程旧二进制 ..."
-    if ! $SSH_CMD "test -f ${REMOTE_DIR}/kanju"; then
-        log_info "远程无旧二进制（首次部署），跳过备份"
-        return 0
-    fi
-    # 备份到 REMOTE_TMP（/opt/kanju/tmp），文件名加时间戳；\$(date...) 转义后由远端 shell 展开
-    if ! $SSH_CMD "mkdir -p ${REMOTE_TMP} && cp -f ${REMOTE_DIR}/kanju ${REMOTE_TMP}/kanju.\$(date +%Y%m%d%H%M%S)"; then
-        log_error "备份旧二进制失败"
-        exit 1
-    fi
-    log_ok "已备份旧二进制 → ${REMOTE_TMP}/kanju.<时间戳>(年月日时分秒)"
-}
-
-# ============================================================
-# 6. 上传 release 包
-# ============================================================
-do_upload() {
+# 旧流程（先停服→上传→启动）的停服窗口 = 整个上传耗时（几十秒~分钟级）。
+# 新流程：
+#   1) 服务在线时把新包上传为 <REMOTE_DIR>/kanju.new（不触碰运行中的
+#      kanju，无 ETXTBSY 问题）；
+#   2) 校验 .new 完整性（sha256 与本地一致 + 可执行）；
+#   3) 切换（原子 mv）：旧包改名备份 → kanju.new 改名 kanju —— 两次
+#      rename 是同一文件系统内的原子操作，停服窗口只剩 restart 的
+#      1~2 秒；
+#   4) restart + 健康检查；失败自动回滚：kanju.new 退回、备份还原、
+#      再次 restart 恢复旧版本。
+upload_new_binary() {
     log_info "准备远程目录 ${REMOTE_DIR} ..."
     if ! $SSH_CMD "mkdir -p ${REMOTE_DIR}/data ${REMOTE_TMP}"; then
         log_error "无法创建远程目录 ${REMOTE_DIR}"
         exit 1
     fi
 
-    log_info "上传应用文件 ..."
-    # Go 二进制（单文件，无 cgo 依赖）直接放到 /opt/kanju/kanju，不再套 dist/ 层。
-    # 前端已编译进二进制（embed），无需单独上传静态目录。
-    if ! transfer dist/kanju "${REMOTE_DIR}"; then
-        log_error "上传 dist/kanju 失败"
+    log_info "上传新包为 ${REMOTE_DIR}/kanju.new（服务在线，不停服）..."
+    # 传为 .new 临时名，不触碰运行中的 kanju
+    if ! transfer dist/kanju.new "${REMOTE_DIR}"; then
+        log_error "上传 dist/kanju.new 失败"
         exit 1
     fi
-    # 二进制需可执行
-    if ! $SSH_CMD "chmod +x ${REMOTE_DIR}/kanju"; then
-        log_error "设置远程二进制可执行权限失败"
+
+    # 完整性校验：远程 sha256 与本地一致 + 可执行位。校验失败即删除
+    # .new 并终止——绝不把损坏的包切换到生产位置。
+    local local_hash new_hash
+    local_hash=$(hash_file dist/kanju)
+    new_hash=$($SSH_CMD "sha256sum ${REMOTE_DIR}/kanju.new 2>/dev/null | awk '{print \$1}'" || true)
+    if [ "$local_hash" != "$new_hash" ]; then
+        log_error "新包完整性校验失败（sha256 不一致），已清理 kanju.new，服务未受影响"
+        $SSH_CMD "rm -f ${REMOTE_DIR}/kanju.new" || true
         exit 1
     fi
-    log_ok "应用文件上传完成（前端已内嵌于二进制）"
+    if ! $SSH_CMD "chmod +x ${REMOTE_DIR}/kanju.new && test -x ${REMOTE_DIR}/kanju.new"; then
+        log_error "新包可执行权限设置失败，已清理 kanju.new，服务未受影响"
+        $SSH_CMD "rm -f ${REMOTE_DIR}/kanju.new" || true
+        exit 1
+    fi
+    log_ok "新包上传并校验通过 (sha256 ${local_hash:0:12}...)"
+}
+
+# sync_service_script 保留原逻辑（脚本更新走自身传输，不影响零停机流程）
+
+# ============================================================
+# 8. 原子切换 + 重启 + 失败自动回滚
+# ============================================================
+switch_and_restart() {
+    log_info "原子切换：旧包改名备份 → 新包就位 ..."
+    # 同一文件系统内的两次 mv 为原子操作；停服窗口从这里才开始
+    if ! $SSH_CMD "cd ${REMOTE_DIR} && \
+        { [ -f kanju ] && mv -f kanju kanju.old.bak || true; } && \
+        mv -f kanju.new kanju"; then
+        log_error "切换失败（.new 与 kanju 保留原状，可重试部署）"
+        exit 1
+    fi
+
+    log_info "重启远程服务（停服窗口开始）..."
+    if ! $SSH_CMD "cd ${REMOTE_DIR} && ./${REMOTE_SCRIPT} restart"; then
+        log_error "重启失败，执行自动回滚 ..."
+        rollback_remote
+        exit 1
+    fi
+
+    log_info "等待健康检查 ..."
+    local started=0 http_code
+    for i in $(seq 1 10); do
+        sleep 3
+        http_code=$($SSH_CMD "curl -s -o /dev/null -w '%{http_code}' ${REMOTE_HEALTH_URL} 2>/dev/null" || true)
+        if echo "$http_code" | grep -qE '^[23]'; then
+            log_ok "服务启动成功 (HTTP $http_code) —— 停服窗口结束"
+            started=1
+            break
+        fi
+        log_info "第 ${i} 次检查未就绪 ..."
+    done
+    if [ "$started" -ne 1 ]; then
+        log_error "新版本健康检查 30s 未通过，执行自动回滚 ..."
+        rollback_remote
+        exit 1
+    fi
+}
+
+# rollback_remote 健康检查失败时恢复旧版本：备份包（切换前改名保留的
+# kanju.old.bak）还原为 kanju，再次 restart；无备份（首次部署）则回退
+# 到 .new（即恢复新包重试一次）。旧包若无，保持现状并提示手工处理。
+rollback_remote() {
+    $SSH_CMD "cd ${REMOTE_DIR} && \
+        { [ -f kanju.old.bak ] && mv -f kanju.old.bak kanju || true; } && \
+        rm -f kanju.new" || true
+    $SSH_CMD "cd ${REMOTE_DIR} && ./${REMOTE_SCRIPT} restart" || true
+    log_error "已回滚并重启；请登录服务器查看 ${REMOTE_DIR}/kanju.log 定位新版本失败原因"
 }
 
 # ============================================================
@@ -271,52 +307,17 @@ sync_service_script() {
 }
 
 # ============================================================
-# 8. 自动重启服务
-# ============================================================
-do_restart() {
-    log_info "重启远程服务 (${REMOTE_DIR}/${REMOTE_SCRIPT} restart) ..."
-    if ! $SSH_CMD "cd ${REMOTE_DIR} && ./${REMOTE_SCRIPT} restart"; then
-        log_error "远程服务重启命令执行失败"
-        exit 1
-    fi
-    log_ok "重启命令已执行"
-}
-
-# 健康检查
-health_check() {
-    log_info "等待并检查服务健康状态 (${REMOTE_HEALTH_URL}) ..."
-    local started=0 http_code
-    for i in $(seq 1 10); do
-        sleep 3
-        http_code=$($SSH_CMD "curl -s -o /dev/null -w '%{http_code}' ${REMOTE_HEALTH_URL} 2>/dev/null" || true)
-        if echo "$http_code" | grep -qE '^[23]'; then
-            log_ok "服务启动成功 (HTTP $http_code)"
-            started=1
-            break
-        fi
-        log_info "第 ${i} 次检查未就绪，继续等待 ..."
-    done
-    if [ "$started" -ne 1 ]; then
-        log_error "服务启动失败，请登录服务器查看 ${REMOTE_DIR}/kanju.log"
-        exit 1
-    fi
-}
-
-# ============================================================
 # 部署主流程
 # ============================================================
 do_deploy() {
     log_info "======== 开始部署 Kanju ========"
     check_sshpass        # 1. 密码检查
     check_server         # 2. 连通性
-    do_build             # 3. 自动构建
+    do_build             # 3. 自动构建（服务在线）
     check_artifacts      #    产物检查
-    stop_remote_service  # 4. 上传前先停止远程服务（避免覆盖运行中的二进制 ETXTBSY）
-    backup_remote        # 5. 备份远程旧二进制（便于回滚）
-    do_upload            # 6. 上传
-    sync_service_script  # 7. 脚本校验替换
-    do_restart           # 8. 重启（已停止则直接启动）
-    health_check         #    健康检查
+    sync_service_script  # 4. 服务管理脚本校验替换（不影响运行中服务）
+    upload_new_binary    # 5. 新包传为 kanju.new + sha256 校验（服务在线）
+    switch_and_restart   # 6. 原子切换 → restart → 健康检查 → 失败自动回滚
     log_ok "======== 部署完成 ========"
 }
 

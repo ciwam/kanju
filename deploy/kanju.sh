@@ -32,7 +32,12 @@ is_running() {
         fi
     fi
     local pid
-    pid="$(pgrep -f '[./]kanju$' | head -1)"
+    # pgrep -f 匹配完整命令行（如 "./kanju -p 28088 --trust-proxy"）：
+    # 旧正则的 $ 锚点要求 kanju 是命令行结尾——加了启动参数后永远匹配
+    # 不到，pidfile 丢失时 stop/stop 失效。改为匹配 [./]kanju + 空格/
+    # 行尾（容纳后续参数），且不会误伤 kanju.sh（.sh 后缀不满足 \b 词界
+    # 后接空格或行尾的 kanju 形态；用 [[:space:]]|$ 显式排除）。
+    pid="$(pgrep -f '[./]kanju([[:space:]]|$)' | head -1)"
     if [ -n "$pid" ]; then
         echo "$pid"
         return 0

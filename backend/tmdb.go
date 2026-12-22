@@ -151,7 +151,7 @@ func tmdbDiscoverPage(path string, q url.Values, page int, dType string) ([]map[
 	req.Header.Set("Accept", "application/json")
 	resp, err := safeHTTPClient(8 * time.Second).Do(req)
 	if err != nil {
-		logPrint("tmdb discover page %d: %v", page, err)
+		logPrint("tmdb discover page %d: %v", page, sanitizeNetErr(err))
 		return nil, false
 	}
 	defer resp.Body.Close()
@@ -242,7 +242,7 @@ func tmdbTrendingPage(path string, page int, dType string) ([]map[string]any, bo
 	req.Header.Set("Accept", "application/json")
 	resp, err := safeHTTPClient(8 * time.Second).Do(req)
 	if err != nil {
-		logPrint("tmdb trending page %d: %v", page, err)
+		logPrint("tmdb trending page %d: %v", page, sanitizeNetErr(err))
 		return nil, false
 	}
 	defer resp.Body.Close()
@@ -288,4 +288,14 @@ func tmdbTrendingPage(path string, page int, dType string) ([]map[string]any, bo
 		})
 	}
 	return list, true
+}
+
+// sanitizeNetErr 脱敏网络错误：*url.Error 的 Error() 文本包含完整请求
+// URL（其中含 api_key 查询参数），直接打日志会泄漏 TMDB key。只保留
+// 底层错误原因。
+func sanitizeNetErr(err error) error {
+	if ue, ok := err.(*url.Error); ok {
+		return ue.Err
+	}
+	return err
 }

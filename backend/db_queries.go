@@ -141,12 +141,25 @@ func (s *Server) toggleSiteSource(baseURL string) error {
 
 // ---- history ----
 
+// clampField 截断字段到 maxRunes 字符（ Rune 计数，中文安全）：防止
+// 超长输入写库膨胀并放大列表响应体积（history/favorites 保存接口
+// 的字段来自客户端，无长度上限时可被单请求塞入 MB 级数据）。
+func clampField(s string, maxRunes int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > maxRunes {
+		return string(r[:maxRunes])
+	}
+	return string(r)
+}
+
 func (s *Server) saveHistory(userID *int64, title, cover, sourceName, sourceURL, episodeTitle, playURL string, pos, dur int) error {
 	// 规整：去除首尾空白，避免空格差异造成"看似不同"的重复键。
-	title = strings.TrimSpace(title)
-	sourceURL = strings.TrimSpace(sourceURL)
-	episodeTitle = strings.TrimSpace(episodeTitle)
-	playURL = strings.TrimSpace(playURL)
+	title = clampField(title, 200)
+	cover = clampField(cover, 500)
+	sourceName = clampField(sourceName, 100)
+	sourceURL = clampField(sourceURL, 500)
+	episodeTitle = clampField(episodeTitle, 200)
+	playURL = clampField(playURL, 1000)
 
 	// 异常记录防护：既没有标题也没有可标识来源(source_url)的播放记录，既无法在
 	// 列表中展示也无法续播，属于异常数据。直接丢弃，避免产生无法去重的"空键"重复
@@ -236,6 +249,11 @@ func scanHistory(rows *sql.Rows) ([]*History, error) {
 // ---- favorites ----
 
 func (s *Server) saveFavorite(userID *int64, title, cover, sourceName, detailURL string) error {
+	// 字段限长（同 saveHistory 的 clampField）：防超长输入写库膨胀
+	title = clampField(title, 200)
+	cover = clampField(cover, 500)
+	sourceName = clampField(sourceName, 100)
+	detailURL = clampField(detailURL, 1000)
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO favorite (user_id, title, cover, source_name, detail_url, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		userID, title, cover, sourceName, detailURL, time.Now().Format(time.RFC3339))
