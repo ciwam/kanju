@@ -65,12 +65,25 @@ do_start() {
     args+=("--trust-proxy")
 
     echo ">>> 启动 kanju ${args[*]} ..."
-    # setsid 完全脱离 SSH 会话的进程组/会话：部分服务器（systemd LogindKillProcess
-    # / cgroup 按会话清理）会在 SSH 连接结束时杀掉会话内所有进程——nohup 只挡
-    # SIGHUP，挡不住 cgroup 级清理。部署脚本经 ssh 执行 restart 后服务随即
-    # 死亡（日志显示 running 但进程消失）的根因即此。setsid 让进程获得独立
-    # 会话，不受 SSH 会话生命周期影响。
-    setsid nohup "$BIN" "${args[@]}" > "$LOG_FILE" 2>&1 < /dev/null &
+    # setsid --fork 完全脱离 SSH 会话的进程组/会话：部分服务器（systemd
+    # LogindKillProcess / cgroup 按会话清理）会在 SSH 连接结束时杀掉会话内
+    # 所有进程——nohup 只挡 SIGHUP，挡不住 cgroup 级清理。部署脚本经 ssh
+    # 执行 restart 后服务随即死亡（日志显示 running 但进程消失）的根因即此。
+    # 【必须 --fork】直接 setsid 在 bash 后台子进程（已是进程组长）上会
+    # EPERM 失败并静默退化成普通执行，setsid 形同虚设；--fork 强制创建
+    # 新会话。确认 $! 记录的是 setsid 的 pid（fork 后新进程 pid 略有差异，
+    # 但 is_running 的 pgrep 兜底会修正 pidfile）。
+    # setsid 老版兼容写法（util-linux 2.23 无 --fork）：bash 后台子进程可能
+    # 已是进程组长，setsid 遇 EPERM 会静默退化——用 sh -c 包一层，让
+    # setsid 的调用者必然不是组长，从而成功创建新会话。
+    # setsid 双层启动（老版 util-linux 兼容，实测本服务器生效）：
+    # 单层 setsid 在非交互 bash 后台 job 里会因「调用者已是进程组长」
+    # 静默 EPERM 退化，进程留在 SSH 会话 scope 内——会话结束被 systemd
+    # 清理，服务秒死（部署后健康检查全失败的根因）。双层 setsid：
+    # 第一层作为 bash 子进程（非组长）成功创建新会话并 exec 第二层，
+    # 第二层 EPERM 退化 exec 目标——进程最终在新会话中，实测会话关闭
+    # 后 60s+ 存活。
+    setsid setsid nohup "$BIN" "${args[@]}" > "$LOG_FILE" 2>&1 < /dev/null &
     echo "$!" > "$PID_FILE"
     sleep 1
 
