@@ -153,6 +153,9 @@ export default function SubjectDetail() {
     },
   });
   const detailAbortRef = useRef(null);
+  // 选集切换序号：getPlayUrl 响应乱序防护——快速连点两个选集时，慢的
+  // 旧响应可能在新响应之后到达并覆盖播放器状态，导致播放的是上一个选集。
+  const loadPlayerSeqRef = useRef(0);
   const currentEpRef = useRef(null); // 当前正在播放的选集（供进度保存使用）
   const progressTimerRef = useRef(null); // 内联播放器周期保存进度的定时器
   // 播放模式：online（默认，实时拉上游）/ progressive（边下边播，播放本地缓存）
@@ -705,9 +708,16 @@ export default function SubjectDetail() {
     setPlayerLoading(true);
     setPlayerUrl("");
     setFatalMsg("");
+    // 乱序防护：登记本次请求序号，响应回来时若序号已过期（用户又点了
+    // 别的选集）则丢弃本次响应，防止慢的旧响应覆盖新选集的播放器状态。
+    const seq = ++loadPlayerSeqRef.current;
     try {
       logInfo("[Player] calling api.getPlayUrl...");
       const res = await api.getPlayUrl(ep.url);
+      if (seq !== loadPlayerSeqRef.current) {
+        logWarn("[Player] getPlayUrl 响应乱序丢弃（已切换选集）: seq=", seq);
+        return;
+      }
       logInfo(
         "[Player] getPlayUrl response: isSuccess=",
         res.isSuccess,

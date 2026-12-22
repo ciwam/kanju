@@ -52,6 +52,12 @@ do_start() {
 
     local args=()
     args+=("-p" "$PORT")
+    # 生产部署位于 nginx 反代之后（外部端口 → 127.0.0.1:28088）：
+    # 不开 --trust-proxy 时所有请求的 clientIP 都是 127.0.0.1，登录/注册/
+    # 搜索限流退化为全站共享桶（正常用户被误伤、攻击者一键锁死全站）。
+    # 开启后 clientIP 取 XFF 从右往左第一个非空段（nginx 追加的真实 IP），
+    # 客户端伪造的段在最前不会被采信。非反代直连部署可注释掉这一行。
+    args+=("--trust-proxy")
 
     echo ">>> 启动 kanju ${args[*]} ..."
     # nohup 内部 exec 目标进程，$! 即为真实进程 PID

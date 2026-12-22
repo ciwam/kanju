@@ -34,11 +34,18 @@ func clientIP(r *http.Request) string {
 	// 防止客户端伪造 XFF 绕过 IP 限流。
 	if trustProxy {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			// 取 XFF【从右往左】第一个非空段：nginx 等反代会把真实客户端
+			// IP 追加到 XFF 末尾，客户端伪造的段在最前面——取第一段等于
+			// 信任攻击者可随意改写的值（每次请求换桶，限流完全失效）。
 			parts := strings.Split(xff, ",")
-			return strings.TrimSpace(parts[0])
+			for i := len(parts) - 1; i >= 0; i-- {
+				if p := strings.TrimSpace(parts[i]); p != "" {
+					return p
+				}
+			}
 		}
 		if xri := r.Header.Get("X-Real-IP"); xri != "" {
-			return xri
+			return strings.TrimSpace(xri)
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

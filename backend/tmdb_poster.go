@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,6 +62,9 @@ func tmdbPosterByTitle(title string) (string, bool) {
 }
 
 // tmdbPosterCache 按片名缓存检索结果（含失败，避免风控期间反复打 TMDB）。
+// 该缓存被每个请求 goroutine 读写（豆瓣图床失败路径），必须持锁——否则
+// 并发读写 map 触发 Go 运行时 fatal error（不可 recover），进程整体崩溃。
+var tmdbPosterCacheMu sync.Mutex
 var tmdbPosterCache = struct {
 	m map[string]tmdbPosterEntry
 }{m: map[string]tmdbPosterEntry{}}
@@ -72,6 +76,8 @@ type tmdbPosterEntry struct {
 }
 
 func cachedTMDBPoster(title string) (string, bool) {
+	tmdbPosterCacheMu.Lock()
+	defer tmdbPosterCacheMu.Unlock()
 	e, ok := tmdbPosterCache.m[title]
 	if ok && time.Now().Before(e.exp) {
 		if e.done {
@@ -86,6 +92,8 @@ func cachedTMDBPoster(title string) (string, bool) {
 }
 
 func putTMDBPosterCache(title, poster string) {
+	tmdbPosterCacheMu.Lock()
+	defer tmdbPosterCacheMu.Unlock()
 	u := strings.TrimSpace(poster)
 	if len(tmdbPosterCache.m) > 500 {
 		tmdbPosterCache.m = map[string]tmdbPosterEntry{}

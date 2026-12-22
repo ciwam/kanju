@@ -121,6 +121,12 @@ func (s *Server) handleProxyPage(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	// 【同源 XSS 防护】该响应由 kanju 同源提供且携带用户 httpOnly cookie，
+	// 若不加约束，攻击者诱导受害者经本代理渲染其公网页面，脚本即以 kanju
+	// 源运行并可调用全部 /api/*。CSP sandbox 使文档落入不透明源（无源、
+	// 无 cookie、无存储访问），保留 iframe 播放所需的脚本/表单/弹窗能力。
+	w.Header().Set("Content-Security-Policy",
+		"sandbox allow-scripts allow-forms allow-popups allow-presentation")
 	// 限制页面代理响应体大小，防止上游返回超大内容耗尽内存
 	const maxProxyPageBytes int64 = 10 * 1024 * 1024 // 10 MiB
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxProxyPageBytes))
@@ -368,13 +374,9 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upstream error", 404)
 		return
 	}
-	if resp.StatusCode == http.StatusPartialContent {
-		w.WriteHeader(http.StatusPartialContent)
-	}
-	// 透传上游的 Content-Range（206 时浏览器靠它确定总长与切片位置）
-	if cr := resp.Header.Get("Content-Range"); cr != "" {
-		w.Header().Set("Content-Range", cr)
-	}
+	// 【响应头顺序】WriteHeader 之前必须把全部头设完——先 WriteHeader 再
+	// Set 头是无效操作（Go 会丢弃），导致 206 响应丢失 Content-Range/
+	// Content-Type/Content-Length，浏览器端 seek 失效。
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" {
 		// 白名单验证：拒绝非媒体类型（如风控页 text/html）防止 XSS 潜在风险
@@ -384,6 +386,18 @@ func (s *Server) handleProxyMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", ct)
+	} else {
+		// 上游未返回 Content-Type 时不校验会整体绕过白名单——显式设为
+		// 通用二进制流，防止 Go 服务端嗅探把 HTML/JS 内容标为 text/html
+		// 造成同源脚本执行。
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	// 透传上游的 Content-Range（206 时浏览器靠它确定总长与切片位置）
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		w.Header().Set("Content-Range", cr)
+	}
+	if resp.StatusCode == http.StatusPartialContent {
+		w.WriteHeader(http.StatusPartialContent)
 	}
 	// Forward the upstream Content-Length when known so the client can report
 	// the full file size (used by progressive playback for the "downloaded /

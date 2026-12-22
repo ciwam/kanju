@@ -139,7 +139,8 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 	send("meta", map[string]any{"total": len(sources), "keyword": keyword})
 
 	// 慢源探测期间连接可能长时间无数据，需心跳保活（见函数注释）。
-	stopHeartbeat := startSearchStreamHeartbeat(r.Context(), flusher, w)
+	// 心跳 goroutine 只发信号，由下方 select 在持有 w 的本 goroutine 统一写出。
+	pingCh, stopHeartbeat := startSearchStreamHeartbeat(r.Context())
 	defer stopHeartbeat()
 
 	type sres struct {
@@ -210,52 +211,70 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() { wg.Wait(); close(ch) }()
 
-	for r2 := range ch {
-		payload := map[string]any{
-			"sourceName": r2.name,
-			"dur":        r2.dur.Milliseconds(),
-			"matched":    r2.matched,
-		}
-		// 网络质量指标：前端「智能排序」据此把播放最快/最不卡顿的站源排前面。
-		if !r2.metrics.Empty() {
-			payload["speedKbps"] = r2.metrics.SpeedKBps
-			payload["ttfbMs"] = r2.metrics.TTFBMs
-			if r2.metrics.BitrateKBps > 0 {
-				payload["bitrateKbps"] = r2.metrics.BitrateKBps
+	// 主写出循环：结果事件与心跳注释行都在本 goroutine 串行写出，
+	// 消除心跳 goroutine 与 send() 并发写 ResponseWriter 的数据竞争。
+	for {
+		select {
+		case r2, ok := <-ch:
+			if !ok {
+				send("done", map[string]any{})
+				return
 			}
-		}
-		if r2.err != "" {
-			payload["error"] = r2.err
-		} else if r2.unavailable {
-			// Dead source: tell the client to filter it out entirely, and
-			// report which link kind failed so the client can log it.
-			payload["unavailable"] = true
-			payload["playable"] = r2.playable
-			payload["downloadable"] = r2.downloadable
-			if r2.reason != "" {
-				payload["reason"] = r2.reason
+			payload := map[string]any{
+				"sourceName": r2.name,
+				"dur":        r2.dur.Milliseconds(),
+				"matched":    r2.matched,
 			}
-			payload["items"] = []any{}
-		} else {
-			payload["items"] = r2.items
-		}
-		if !send("search", payload) {
-			break
+			// 网络质量指标：前端「智能排序」据此把播放最快/最不卡顿的站源排前面。
+			if !r2.metrics.Empty() {
+				payload["speedKbps"] = r2.metrics.SpeedKBps
+				payload["ttfbMs"] = r2.metrics.TTFBMs
+				if r2.metrics.BitrateKBps > 0 {
+					payload["bitrateKbps"] = r2.metrics.BitrateKBps
+				}
+			}
+			if r2.err != "" {
+				payload["error"] = r2.err
+			} else if r2.unavailable {
+				// Dead source: tell the client to filter it out entirely, and
+				// report which link kind failed so the client can log it.
+				payload["unavailable"] = true
+				payload["playable"] = r2.playable
+				payload["downloadable"] = r2.downloadable
+				if r2.reason != "" {
+					payload["reason"] = r2.reason
+				}
+				payload["items"] = []any{}
+			} else {
+				payload["items"] = r2.items
+			}
+			if !send("search", payload) {
+				return
+			}
+		case <-pingCh:
+			// SSE 注释行：客户端自动忽略，仅保活连接
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		}
 	}
-	send("done", map[string]any{})
 }
 
-// startSearchStreamHeartbeat 每 15s 向 SSE 写一行注释（": ping"）并 flush，
-// 保证慢源探测期间（单源最长 30s+，多慢源叠加可整分钟无数据）连接上
-// 始终有字节流动，避免代理（nginx 默认 60s 读超时）/中间设备掐断空闲
-// 连接导致剩余站源结果永远无法送达。SSE 注释行会被客户端自动忽略。
-// 返回停止函数，流结束时必须调用以防 goroutine 泄漏。
-func startSearchStreamHeartbeat(ctx context.Context, flusher http.Flusher, w io.Writer) (stop func()) {
+// startSearchStreamHeartbeat 每 15s 向主循环发一次心跳信号（经 channel）。
+// 【不能直接写 ResponseWriter】——handleSearchStream 的主 goroutine 在
+// send() 里分多次写 event/data，心跳 goroutine 并发写同一 ResponseWriter
+// 会把 ": ping" 插到 event 行与 data 行之间，按 SSE 规范该事件被丢弃或
+// 降级为无类型 message，前端收不到 → 站源结果静默丢失。信号经 channel
+// 返回，由持有 w 的主 goroutine 在 select 中统一写出。
+// 返回（pingCh, stop）：pingCh 每次 tick 收到一个脉冲；stop 关闭停止。
+func startSearchStreamHeartbeat(ctx context.Context) (pingCh <-chan struct{}, stop func()) {
 	done := make(chan struct{})
 	ticker := time.NewTicker(15 * time.Second)
+	ping := make(chan struct{})
 	go func() {
 		defer ticker.Stop()
+		defer close(ping)
 		for {
 			select {
 			case <-ctx.Done():
@@ -263,14 +282,17 @@ func startSearchStreamHeartbeat(ctx context.Context, flusher http.Flusher, w io.
 			case <-done:
 				return
 			case <-ticker.C:
-				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				select {
+				case ping <- struct{}{}:
+				case <-ctx.Done():
+					return
+				case <-done:
 					return
 				}
-				flusher.Flush()
 			}
 		}
 	}()
-	return func() { close(done) }
+	return ping, func() { close(done) }
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
