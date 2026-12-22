@@ -65,8 +65,12 @@ do_start() {
     args+=("--trust-proxy")
 
     echo ">>> 启动 kanju ${args[*]} ..."
-    # nohup 内部 exec 目标进程，$! 即为真实进程 PID
-    nohup "$BIN" "${args[@]}" > "$LOG_FILE" 2>&1 &
+    # setsid 完全脱离 SSH 会话的进程组/会话：部分服务器（systemd LogindKillProcess
+    # / cgroup 按会话清理）会在 SSH 连接结束时杀掉会话内所有进程——nohup 只挡
+    # SIGHUP，挡不住 cgroup 级清理。部署脚本经 ssh 执行 restart 后服务随即
+    # 死亡（日志显示 running 但进程消失）的根因即此。setsid 让进程获得独立
+    # 会话，不受 SSH 会话生命周期影响。
+    setsid nohup "$BIN" "${args[@]}" > "$LOG_FILE" 2>&1 < /dev/null &
     echo "$!" > "$PID_FILE"
     sleep 1
 
