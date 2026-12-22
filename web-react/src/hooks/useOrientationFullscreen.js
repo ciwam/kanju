@@ -34,6 +34,16 @@ export function useOrientationFullscreen(dpRef) {
       return !!(v && !v.paused && !v.ended);
     };
 
+    // 用户手动退出窗口：横屏自动全屏把用户刚做的「点全屏按钮退出」当无效
+    // 操作，1s 内（apply 的 setInterval 周期）重新加回 dplayer-fulled——
+    // 用户体验为「退了又弹回去」，且与手动退出共用同一视觉状态没有别的
+    // 区分手段。手动退出（fullscreenFallback 的 fulled 分支 / DPlayer 的
+    // webfullscreen_cancel 事件）设置 2.5s 冷却；期间 apply 不再自动进入。
+    let suppressUntil = 0;
+    const suppressAuto = () => {
+      suppressUntil = Date.now() + 2500;
+    };
+
     const apply = () => {
       const container = dpRef?.current?.container;
       if (!container) return;
@@ -43,6 +53,8 @@ export function useOrientationFullscreen(dpRef) {
       if (shouldFull && !appliedRef.current) {
         // 原生全屏进行中则不叠加
         if (document.fullscreenElement || document.webkitFullscreenElement) return;
+        // 手动退出冷却期内不自动重进
+        if (Date.now() < suppressUntil) return;
         container.classList.add("dplayer-fulled");
         document.body.classList.add("dplayer-web-fullscreen-fix");
         appliedRef.current = true;
@@ -62,7 +74,35 @@ export function useOrientationFullscreen(dpRef) {
     window.addEventListener("resize", apply);
     document.addEventListener("fullscreenchange", apply);
     document.addEventListener("webkitfullscreenchange", apply);
-
+    // DPlayer web 全屏退出事件（fullscreenFallback 的手动退出同样移除
+    // dplayer-fulled 类，但事件由 DPlayer 层触发；类轮询 observe 兜底捕捉
+    // fullscreenFallback 直接改类的路径）。
+    document.addEventListener("webfullscreen_cancel", suppressAuto);
+    // 类变化兜底：fullscreenFallback 手动退出只改类不派发事件，观察容器
+    // class 变化以捕获该路径（attributeFilter 限定，开销可忽略）。
+    let classObserver = null;
+    const armClassObserver = () => {
+      const container = dpRef?.current?.container;
+      if (!container || classObserver) return;
+      classObserver = new MutationObserver(() => {
+        // fulled 被移除（无论谁移除——手动退出按钮 / DPlayer 内部 / 本 hook
+        // 的竖屏恢复分支）都视为「用户刚离开全屏」，启动冷却。本 hook 自己
+        // 的移除发生在 shouldFull=false 时，冷却不产生副作用（本来就不会
+        // 自动重进）。不区分 appliedRef：手动进入的 CSS 全屏（fallback 的
+        // enterWebFullscreen）appliedRef 为 false，退出同样要冷却，否则
+        // 横屏+播放中 1s 内即被 apply() 重新拉回全屏（弹回去的体验）。
+        if (!container.classList.contains("dplayer-fulled")) {
+          suppressAuto();
+          appliedRef.current = false;
+        }
+      });
+      classObserver.observe(container, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    };
+    // 播放器实例在 init 后才存在：轮询挂观察器（未挂载时跳过）。
+    const observerArmTimer = setInterval(armClassObserver, 1000);
     // 播放/暂停也影响 shouldFull（暂停时回内联）
     const iv = setInterval(apply, 1000);
 
@@ -72,6 +112,12 @@ export function useOrientationFullscreen(dpRef) {
       window.removeEventListener("resize", apply);
       document.removeEventListener("fullscreenchange", apply);
       document.removeEventListener("webkitfullscreenchange", apply);
+      document.removeEventListener("webfullscreen_cancel", suppressAuto);
+      clearInterval(observerArmTimer);
+      if (classObserver) {
+        classObserver.disconnect();
+        classObserver = null;
+      }
       clearInterval(iv);
       // 卸载兜底：无条件移除 body 锁滚动类。不能依赖 dpRef——播放页
       // 路由切换时组件卸载顺序里播放器实例的 cleanup 先执行（销毁并把

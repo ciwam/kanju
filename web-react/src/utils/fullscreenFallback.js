@@ -27,7 +27,9 @@ export function installFullscreenFallback(container, getDp) {
     const dp = getDp();
     if (!dp?.container) return;
 
-    // 已在 CSS web 全屏中：本按钮切换为退出
+    // 已在 CSS web 全屏中：本按钮切换为退出。
+    // 吞掉事件（不还原 DPlayer 的 web toggle：其 cancel 分支同样只是移除
+    // 这两个类，行为等价；直接处理可避免依赖 DPlayer 内部实现）。
     if (dp.container.classList.contains("dplayer-fulled")) {
       e.stopPropagation();
       dp.container.classList.remove("dplayer-fulled");
@@ -35,15 +37,17 @@ export function installFullscreenFallback(container, getDp) {
       return;
     }
 
+    // 已在【原生全屏】中：本按钮的职责是退出——把点击**原样放行**给
+    // DPlayer 的原生 toggle（它的 cancel 分支会调用 document.exitFullscreen）。
+    // 关键：放行 = 【不能 stopPropagation】。本监听挂在 container 捕获层，
+    // 一旦吞掉事件，绑在全屏按钮上的 DPlayer 监听永远收不到点击——
+    // 原修复（c181c9f）把放行判定写在 stopPropagation 之后，事件已被吞，
+    // 「交还 DPlayer 退出」的意图未兑现：原生全屏后按钮完全失效（桌面
+    // 只能靠 Escape、Android 只能靠系统返回退出）。判定必须前置于吞事件。
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+
     e.stopPropagation();
     const dpEl = dp.container;
-
-    // 已在【原生全屏】中：本按钮的职责是退出——把点击交还给 DPlayer
-    // 的原生 toggle（它的 cancel 分支会调用 document.exitFullscreen）。
-    // 不能 stopPropagation 后再 requestFullscreen：那是 no-op，用户会
-    // 发现「全屏后按钮失效退不出来」（对抗验证抓到的回归）。
-    // （CSS web 全屏的退出已在上方的 fulled 分支处理，不会走到这里。）
-    if (document.fullscreenElement || document.webkitFullscreenElement) return;
 
     const enterWebFullscreen = () => {
       dpEl.classList.add("dplayer-fulled");
