@@ -53,7 +53,9 @@ export default function History() {
       const target = `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}&title=${encodeURIComponent(h.title || "")}&cover=${encodeURIComponent(h.cover || "")}&sourceUrl=${encodeURIComponent(h.sourceUrl || "")}`;
       navigate(target);
     } else {
-      const target = `/player?url=${encodeURIComponent(h.playUrl)}&title=${encodeURIComponent(h.episodeTitle)}&videoTitle=${encodeURIComponent(h.title)}&sourceUrl=${encodeURIComponent(h.sourceUrl)}&cover=${encodeURIComponent(h.cover || "")}`;
+      // startPos：历史页 Player.jsx 读取 searchParams.get("startPos")
+      // 作为起播位置（此前漏传，独立播放页续播永远从 0 开始）。
+      const target = `/player?url=${encodeURIComponent(h.playUrl)}&title=${encodeURIComponent(h.episodeTitle)}&videoTitle=${encodeURIComponent(h.title)}&sourceUrl=${encodeURIComponent(h.sourceUrl)}&cover=${encodeURIComponent(h.cover || "")}&startPos=${h.position || 0}`;
       navigate(target);
     }
   }

@@ -124,6 +124,9 @@ export default function SubjectDetail() {
 
   const cover = searchParams.get("cover") || "";
   const pendingEpUrl = searchParams.get("epUrl") || "";
+  // 历史页深链续播位置（History.jsx play() 传 position=<秒>）。此前该参数
+  // 无人读取——续播永远从 0 开始（跨文件断链：生产端与消费端未对齐）。
+  const pendingPosition = parseFloat(searchParams.get("position")) || 0;
   // 站源模式（豆瓣风控降级搜索）：无豆瓣 id，直接按站源详情 URL 渲染选集
   const isSourceMode = id === "source";
   const sourceUrl = searchParams.get("sourceUrl") || "";
@@ -321,8 +324,11 @@ export default function SubjectDetail() {
     const loc = findEpLocation(pendingEpUrl);
     if (loc) {
       setShowPlayer(true);
-      playEpisode(loc.ep, loc.sourceName, loc.channelName);
+      // 历史深链续播：把 History 传来的 position 作为起播位置
+      playEpisode(loc.ep, loc.sourceName, loc.channelName, pendingPosition);
     }
+    // pendingPosition 是 URL 参数（页面生命周期内不变），无需进依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailData, pendingEpUrl, defaultModeLoaded]);
 
   // 由已就绪的站源盒子派生统一的 detailData，供海报首集 / 简介 / 待播集复用
@@ -796,7 +802,12 @@ export default function SubjectDetail() {
     // 先立即切到 progressive：UI 马上显示「边下边播」，OfflinePlayer 挂载后会自行轮询等待
     // 下载记录就绪（waitReady 对尚未建立的记录会持续轮询）。这避免先停在 online 造成
     // “默认还是在线”的错觉，也防止用户误以为没生效而重复手动点击。
-    currentStartPosRef.current = detailDpRef.current?.video?.currentTime || 0;
+    // 起点：优先取在线播放器的实际进度；为 0 且 playEpisode 已写入续播起点
+    // （历史深链 resumePos）时保留 ref 现值——覆盖会把续播位置抹成 0。
+    const onlinePos = detailDpRef.current?.video?.currentTime || 0;
+    if (onlinePos > 0 || currentStartPosRef.current <= 0) {
+      currentStartPosRef.current = onlinePos;
+    }
     destroyInlinePlayer();
     logInfo("[PlayMode] switchToProgressive: 立即 setPlayMode(progressive)");
     setPlayMode("progressive");
@@ -883,7 +894,8 @@ export default function SubjectDetail() {
   }
 
   // 选集入口：按后台配置的默认播放方式起播（online 直连 / progressive 边下边播）。
-  async function playEpisode(ep, sourceName, channelName) {
+  // resumePos：历史深链续播起点（秒）。0/缺省 = 从头播。
+  async function playEpisode(ep, sourceName, channelName, resumePos = 0) {
     logInfo("[PlayMode] playEpisode 入口: ep=", ep?.title, "loadedRef=", defaultModeLoadedRef.current, "defaultModeRef=", defaultModeRef.current);
     await whenDefaultModeReady(); // 确保已读取用户设置，彻底消除竞态
     logInfo("[PlayMode] playEpisode 取回后: defaultModeRef=", defaultModeRef.current, "=> 走", defaultModeRef.current === "progressive" ? "progressive" : "online", "分支");
@@ -894,6 +906,10 @@ export default function SubjectDetail() {
       channelName: channelName || "",
       did,
     };
+    // 起点语义：每次显式选集都重置续播起点——resumePos>0 用之（历史深链），
+    // 否则归零（防止上一集的残留起点被带到新选集）。切换在线→边下边播
+    // （switchToProgressive 按钮）不经过这里，实际播放进度由它自己读 video。
+    currentStartPosRef.current = resumePos > 0 ? resumePos : 0;
     if (defaultModeRef.current === "progressive") {
       switchToProgressive();
     } else {
@@ -949,6 +965,10 @@ export default function SubjectDetail() {
     logInfo("[Player] container cleared, importing DPlayer...");
 
     initDPlayer(url, type, {
+      // 历史深链续播：把起点传给 useDPlayer（MANIFEST_PARSED/构造后设
+      // currentTime）。currentStartPosRef 在 loadPlayer 里已写入，这里
+      // 读 ref 即可（切换选集时 playEpisode→loadPlayer 会先刷新它）。
+      startPos: currentStartPosRef.current || 0,
       onReady: (dp) => {
         setupFullscreenEvents(dp);
         setupDetailProgressSave(dp);
