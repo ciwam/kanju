@@ -127,6 +127,11 @@ export default function SubjectDetail() {
   // 历史页深链续播位置（History.jsx play() 传 position=<秒>）。此前该参数
   // 无人读取——续播永远从 0 开始（跨文件断链：生产端与消费端未对齐）。
   const pendingPosition = parseFloat(searchParams.get("position")) || 0;
+  // 深链续播一次性守卫：SSE 流式搜索期间每次新站源到达都会派生新的
+  // detailData 对象，effect 随之重跑；无守卫时起播逻辑反复执行——播放器
+  // 被反复 destroy/重建、重复 seek 回历史位置、用户手动切换的模式被重置，
+  // 且 loadPlayer 每次写入 position:0 的脏历史记录。
+  const deepLinkResumeDoneRef = useRef(false);
   // 站源模式（豆瓣风控降级搜索）：无豆瓣 id，直接按站源详情 URL 渲染选集
   const isSourceMode = id === "source";
   const sourceUrl = searchParams.get("sourceUrl") || "";
@@ -321,8 +326,10 @@ export default function SubjectDetail() {
     // 必须等 defaultMode 取回后再自动起播，否则会误用初始值 "online"
     if (!defaultModeLoaded) return;
     if (!detailData?.channels?.length || !pendingEpUrl) return;
+    if (deepLinkResumeDoneRef.current) return; // 只起播一次
     const loc = findEpLocation(pendingEpUrl);
     if (loc) {
+      deepLinkResumeDoneRef.current = true;
       setShowPlayer(true);
       // 历史深链续播：把 History 传来的 position 作为起播位置
       playEpisode(loc.ep, loc.sourceName, loc.channelName, pendingPosition);
