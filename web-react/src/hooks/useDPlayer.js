@@ -31,6 +31,10 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
   const cleanupRef = useRef(null);
   const gestureCleanupRef = useRef(null);
   const fsFallbackCleanupRef = useRef(null);
+  // init 序号：动态 import 的 .then 可能晚于 teardown/下一次 init resolve，
+  // 旧 promise 在已卸载容器上创建播放器会覆盖 dpRef.current 且旧实例永不被
+  // destroy（慢网首载/快速切集窗口内的实例泄漏）。序号不匹配即丢弃。
+  const initSeqRef = useRef(0);
 
   function teardown() {
     // 移除移动端双击手势的捕获监听
@@ -78,6 +82,8 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
     const container = containerRef.current;
     if (!container) return;
     teardown();
+    const seq = ++initSeqRef.current;
+    const stale = () => seq !== initSeqRef.current;
     container.replaceChildren();
 
     // 移动端统一手势（见 utils/playerGesture.js）：双击任意处=播放/暂停，
@@ -90,9 +96,11 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
 
     import("dplayer")
       .then(({ default: DPlayer }) => {
+        if (stale()) return; // 已 teardown/重新 init：丢弃旧 promise
         if (type === "m3u8" || url.includes(".m3u8")) {
           import("hls.js")
             .then(({ default: Hls }) => {
+              if (stale()) return; // 同上，内层 import 也要复查
               const hlsConfig = createHlsConfig();
               // 播放流量走同源代理：部分站源 CDN 不返回 CORS 头，浏览器
               // XHR 跨域直连直接被拒（manifestLoadError「能搜到却播不了」）。
@@ -133,13 +141,16 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
 
                     let manifestResolved = false;
                     const watchdog = setTimeout(() => {
-                      if (!manifestResolved) {
-                        logWarn("[HLS] MANIFEST not parsed within 12s — trying native fallback");
+                      if (!manifestResolved && !stale()) {
+                        // 12s 内 manifest 未解析完成。不能回退 video.src=url：
+                        // 本路径仅在 !useNative（Chrome/Android 不能原生播
+                        // HLS）下存在，m3u8 直接喂 video 必然黑屏且无错误
+                        // 上抛。按不可恢复错误处理，交给页面层提示换源。
+                        logWarn("[HLS] MANIFEST not parsed within 12s — giving up");
                         try {
                           hls.destroy();
-                          video.src = url;
-                          if (video.load) video.load();
                         } catch (e) {}
+                        onFatal?.("network", "manifest timeout");
                       }
                     }, 12000);
 
@@ -212,6 +223,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
               onReady?.(dpRef.current);
             })
             .catch((e) => {
+              if (stale()) return;
               logError("Failed to load hls.js:", e);
               // 静默失败会让播放区域永久空白且无提示——直接在容器里
               // 给出可见错误（动态 import 失败多为网络/构建问题）。
@@ -236,6 +248,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
         onReady?.(dpRef.current);
       })
       .catch((e) => {
+        if (stale()) return;
         logError("Failed to load DPlayer:", e);
         container.replaceChildren(
           Object.assign(document.createElement("div"), {
