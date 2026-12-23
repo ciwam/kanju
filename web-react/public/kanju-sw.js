@@ -50,10 +50,18 @@ function idbGet(db, store, key) {
 }
 
 // 解析 Range 头，返回 [start, end] 闭区间；end 夹紧到已下载末尾，start 保留（供等待分支判断）。
+// 支持 bytes=start-end、bytes=N-（open-ended）、bytes=-N（suffix，最后 N 字节）。
 function parseRange(header, received) {
   if (!header) return [0, Math.max(0, received - 1)];
   const m = /bytes=(\d*)-(\d*)/.exec(header);
   if (!m) return [0, Math.max(0, received - 1)];
+  if (m[1] === "" && m[2] !== "") {
+    // suffix form bytes=-N：最后 N 字节（moov-at-end 探测等场景）
+    const n = parseInt(m[2], 10);
+    if (n <= 0) return [0, -1]; // 空区间
+    const start = Math.max(0, received - n);
+    return [start, Math.max(0, received - 1)];
+  }
   let start = m[1] === "" ? 0 : parseInt(m[1], 10);
   let end = m[2] === "" ? received - 1 : parseInt(m[2], 10);
   if (end > received - 1) end = received - 1;
