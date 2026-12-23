@@ -12,7 +12,12 @@ LOG_FILE="./kanju.log"
 
 # 进程匹配正则：匹配 [./]kanju 后接空格或行尾（容纳 -p/--trust-proxy 等
 # 参数）；不会误伤 kanju.sh（.sh 后缀不满足该形态）。
-KANJU_PGREP='[./]kanju([[:space:]]|$)'
+# 【关键】pgrep -f 会匹配【SSH 命令自身】（bash -c '...kanju.sh...' 等含
+# kanju 字样的命令行）——deploy.sh 经 ssh 执行的命令行都含 kanju，误匹配
+# 会导致 is_running 误判、do_stop 杀掉 SSH 自身引发连锁错乱。
+# 修复：用 pgrep -x kanju 精确匹配进程名（进程名恰为 kanju，不含路径与
+# 参数），彻底排除命令行误匹配。
+KANJU_PGREP='kanju'
 
 # 仅 start / restart 需要二进制就绪
 require_binary() {
@@ -22,12 +27,9 @@ require_binary() {
     fi
 }
 
-# 判断是否在运行：纯 pgrep 驱动（不依赖 pidfile——pidfile 在多次部署/
-# 回滚/手动启动叠加后会与实际进程状态脱节，导致 stop 杀错/漏杀、
-# start 误判已在运行的进程）。运行中输出 PID 返回 0，否则返回 1。
 is_running() {
     local pid
-    pid="$(pgrep -f "$KANJU_PGREP" | head -1)"
+    pid="$(pgrep -x "$KANJU_PGREP" | head -1)"
     if [ -n "$pid" ]; then
         echo "$pid"
         return 0
