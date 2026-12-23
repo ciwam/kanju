@@ -86,6 +86,20 @@ do_start() {
         echo ">>> 启动失败，查看 $LOG_FILE"
         exit 1
     fi
+
+    # 等待端口真正就绪（listen 成功）再返回：deploy.sh 的 health 检查
+    # 紧随其后，若此时端口未就绪会误判为新版本失败并触发回滚。
+    local i code
+    for i in $(seq 1 15); do
+        code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' \
+            "http://127.0.0.1:${PORT}/actuator/health" 2>/dev/null || true)
+        if echo "$code" | grep -qE '^[23]'; then
+            echo ">>> 端口就绪 (${i}s)"
+            return 0
+        fi
+        sleep 1
+    done
+    echo ">>> 警告: 端口 ${PORT} 在 15s 内未就绪"
 }
 
 do_stop() {
