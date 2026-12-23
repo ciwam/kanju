@@ -144,6 +144,8 @@ function parseVariants(text) {
 function parseMediaPlaylist(text) {
   const lines = text.split(/\r?\n/);
   const segments = [];
+  const keyUris = [];
+  let sawUnencrypted = false;
   let key = null;
   let map = null;
   let mediaSequence = 0;
@@ -153,15 +155,33 @@ function parseMediaPlaylist(text) {
       mediaSequence = parseInt(line.split(":")[1], 10) || 0;
     } else if (line.startsWith("#EXT-X-KEY")) {
       const attrs = parseAttributes(line);
-      if (attrs.METHOD && attrs.METHOD !== "NONE" && attrs.URI) {
+      if (attrs.METHOD === "NONE") {
+        sawUnencrypted = true;
+      } else if (attrs.URI) {
+        keyUris.push(attrs.URI);
         key = { uri: attrs.URI, iv: attrs.IV || null };
       }
     } else if (line.startsWith("#EXT-X-MAP")) {
       const attrs = parseAttributes(line);
       if (attrs.URI) map = { uri: attrs.URI };
+      // EXT-X-MAP 可带 BYTERANGE 属性（fMP4 init 区间），本地清单重写只换
+      // URI，Range 会落空。
+      if (attrs.BYTERANGE) {
+        throw new Error("该清单为分段区间（BYTERANGE）类型，暂不支持离线下载");
+      }
+    } else if (line.startsWith("#EXT-X-BYTERANGE")) {
+      // 下载器按整文件抓取每个分片，BYTERANGE 清单会重复下载同一文件且
+      // 本地重写清单丢失区间信息。
+      throw new Error("该清单为分段区间（BYTERANGE）类型，暂不支持离线下载");
     } else if (line && !line.startsWith("#")) {
       segments.push(line);
     }
+  }
+  // 密钥轮换（多把 key）或明密文混排时：播放侧每行 KEY 都重写到同一个
+  // key blob，导出解密也只持有一把，全部张冠李戴——直接拒绝。
+  const distinctKeys = new Set(keyUris).size;
+  if (distinctKeys > 1 || (distinctKeys >= 1 && sawUnencrypted)) {
+    throw new Error("该清单含多把解密密钥（密钥轮换），暂不支持离线下载");
   }
   return { segments, key, map, mediaSequence };
 }
