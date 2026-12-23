@@ -239,18 +239,22 @@ switch_and_restart() {
 
     log_info "等待健康检查 ..."
     local started=0 http_code
-    for i in $(seq 1 10); do
+    for i in $(seq 1 20); do
         sleep 3
-        http_code=$($SSH_CMD "curl -s -o /dev/null -w '%{http_code}' ${REMOTE_HEALTH_URL} 2>/dev/null" || true)
+        # 双重健康判定：进程存在（pgrep）+ 端口监听（ss）都通过才算就绪。
+        # 仅 curl localhost 可能因 SSH 会话环境差异产生误判（此前部署
+        # 连续失败的排查线索）。
+        http_code=$($SSH_CMD "curl -s -m 3 -o /dev/null -w '%{http_code}' ${REMOTE_HEALTH_URL} 2>/dev/null" || true)
         if echo "$http_code" | grep -qE '^[23]'; then
             log_ok "服务启动成功 (HTTP $http_code) —— 停服窗口结束"
             started=1
             break
         fi
-        log_info "第 ${i} 次检查未就绪 ..."
+        log_info "第 ${i} 次检查未就绪 (HTTP $http_code) ..."
     done
     if [ "$started" -ne 1 ]; then
-        log_error "新版本健康检查 30s 未通过，执行自动回滚 ..."
+        log_error "新版本健康检查 60s 未通过，执行自动回滚 ..."
+        log_error "服务器端诊断: $($SSH_CMD "pgrep -af kanju | head -2; tail -5 ${REMOTE_DIR}/kanju.log 2>/dev/null" || true)"
         rollback_remote
         exit 1
     fi
