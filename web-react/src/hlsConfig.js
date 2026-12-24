@@ -212,32 +212,37 @@ export function setupHlsErrorRecovery(Hls, hls, player, onFatal) {
 
 export function setupStallRecovery(video, hls) {
   let stallCount = 0;
-  let lastStallTime = 0;
+  // 上次采样到的播放头（秒）与采样时刻（ms）——两个时钟不可混用：若把
+  // Date.now() 存进「播放头」槽位再与 video.currentTime（秒）比较，等值
+  // 判定恒 false，整个停滞恢复状态机成为死代码（历史 bug）。
+  let lastPosition = -1;
+  let lastPositionAt = 0;
   let wasPaused = true;
 
   const checkStall = () => {
     if (!video || video.paused || video.ended || video.readyState >= 4) {
       if (video && video.readyState >= 4) stallCount = 0;
-      // 暂停/就绪期间标记：恢复播放后不把暂停前的 lastStallTime 当作
-      // 卡顿起点（否则恢复瞬间缓冲未就绪会被误判为停滞 3 秒触发
-      // currentTime += 0.1 的 seek，造成画面闪动）
+      // 暂停/就绪期间标记：恢复播放后不把暂停前的采样当作卡顿起点
+      // （否则恢复瞬间缓冲未就绪会被误判为停滞 3 秒触发 seek，造成画面闪动）
       if (video && video.paused) {
         wasPaused = true;
-        lastStallTime = 0;
+        lastPosition = -1;
       }
       return;
     }
 
     const now = Date.now();
+    const pos = video.currentTime;
     // 刚恢复播放：重置计时基准，给缓冲留出正常时间（不立即进入卡顿判定）
     if (wasPaused) {
       wasPaused = false;
-      lastStallTime = now;
+      lastPosition = pos;
+      lastPositionAt = now;
       stallCount = 0;
       return;
     }
-    if (video.currentTime === lastStallTime && video.readyState < 4) {
-      if (now - lastStallTime > 3000) {
+    if (pos === lastPosition && video.readyState < 4) {
+      if (now - lastPositionAt > 3000) {
         stallCount++;
         logWarn(`[HLS] Stall detected (#${stallCount}), attempting recovery...`);
         // 仅做轻量 seek 微调。绝不调 hls.recoverMediaError()——它重建
@@ -250,10 +255,12 @@ export function setupStallRecovery(video, hls) {
             video.currentTime += 0.1;
           } catch {}
         }
-        lastStallTime = now;
+        lastPosition = video.currentTime;
+        lastPositionAt = now;
       }
     } else {
-      lastStallTime = now;
+      lastPosition = pos;
+      lastPositionAt = now;
       stallCount = 0;
     }
   };
@@ -406,14 +413,17 @@ export function attachPlaybackEnhancements({ Hls, hls, video, onChange }) {
     });
   };
   video.addEventListener("timeupdate", onTimeUpdate);
-  video.addEventListener("progress", () => emit(false));
+  // 匿名箭头注册、清理却移除 emit（不同引用）→ removeEventListener 永不
+  // 生效，每次重建播放器泄漏一个监听器。必须具名注册、同名移除。
+  const onProgress = () => emit(false);
+  video.addEventListener("progress", onProgress);
   cleanupFns.push(() => {
     video.removeEventListener("waiting", onWait);
     video.removeEventListener("playing", onPlay);
     video.removeEventListener("canplay", onCanPlay);
     video.removeEventListener("stalled", onStalled);
     video.removeEventListener("timeupdate", onTimeUpdate);
-    video.removeEventListener("progress", emit);
+    video.removeEventListener("progress", onProgress);
     if (stallTimer) clearTimeout(stallTimer);
     if (rafId) cancelAnimationFrame(rafId);
   });
