@@ -39,12 +39,15 @@ try {
 }
 
 // 液态玻璃主题开关（与亮/暗主题正交，可叠加）：设置页可切换，持久化在
-// localStorage("glass")；无值默认关闭。
+// localStorage("glass")；无记录时默认开启（用户显式关闭过才关闭）。
 try {
-  if (localStorage.getItem("glass") === "on") {
+  const savedGlass = localStorage.getItem("glass");
+  if (savedGlass === "on" || savedGlass === null) {
     document.documentElement.dataset.glass = "on";
   }
-} catch {}
+} catch {
+  document.documentElement.dataset.glass = "on";
+}
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

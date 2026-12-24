@@ -28,12 +28,14 @@ export default function Settings() {
   const [pwMsg, setPwMsg] = useState("");
   const [pwError, setPwError] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
-  // 液态玻璃主题开关（与亮/暗主题正交叠加），持久化在 localStorage("glass")
+  // 液态玻璃主题开关（与亮/暗主题正交叠加），持久化在 localStorage("glass")。
+  // 无记录时默认开启（与 main.jsx 启动逻辑一致：显式关闭过才关闭）。
   const [glassOn, setGlassOn] = useState(() => {
     try {
-      return localStorage.getItem("glass") === "on";
+      const v = localStorage.getItem("glass");
+      return v === "on" || v === null;
     } catch {
-      return false;
+      return true;
     }
   });
   const toastTimerRef = useRef(null);
