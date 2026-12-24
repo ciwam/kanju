@@ -215,9 +215,26 @@ function Header() {
 function BottomNav() {
   const location = useLocation();
   const { user } = useAuth();
+  // 软键盘可见时隐藏底部导航：Android 部分 WebView/旧版 Chrome 不支持
+  // interactive-widget=resizes-visual，键盘仍会压缩布局视口把 fixed 元素
+  // 顶到键盘上方（截图中导航悬在输入法上）。visualViewport 高度显著小于
+  // 布局视口即判定键盘可见。iOS 的 fixed+键盘本就不受 viewport 压缩影响，
+  // 该兜底同样适用（键盘时导航被遮挡，隐藏更干净）。
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      // 阈值 120px：键盘高度远大于地址栏抖动
+      setKeyboardVisible(window.innerHeight - vv.height > 120);
+    };
+    onResize();
+    vv.addEventListener("resize", onResize);
+    return () => vv.removeEventListener("resize", onResize);
+  }, []);
 
   return (
-    <nav className="bottom-nav">
+    <nav className={`bottom-nav ${keyboardVisible ? "kb-hidden" : ""}`}>
       <div className="bottom-nav-inner">
         <Link to="/" className={`nav-item ${location.pathname === "/" ? "active" : ""}`}>
           <HomeIcon size={24} />

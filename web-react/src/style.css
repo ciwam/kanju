@@ -4110,3 +4110,9 @@ body {
   border: 1px solid var(--glass-border);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 26%, transparent);
 }
+
+/* 软键盘可见时隐藏底部导航（App.jsx visualViewport 检测加 kb-hidden 类）：
+   键盘弹出时导航被键盘遮挡无操作价值，隐藏避免「悬在输入法上方」的错位感 */
+.bottom-nav.kb-hidden {
+  display: none;
+}
