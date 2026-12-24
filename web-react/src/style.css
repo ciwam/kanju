@@ -3997,6 +3997,21 @@ body {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-shadow);
+  /* 玻璃描边框住内容必须有内边距：.detail-info 基础样式（移动端）为
+     padding:0（原透明无边界时无所谓），加玻璃框后文字会贴边框 */
+  padding: 16px;
+  margin-top: 12px;
+}
+/* 选集区块也纳入玻璃卡片（同样原本零内边距+页面底色直出） */
+[data-glass="on"] .detail-episodes {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
+  padding: 16px;
+  margin-top: 12px;
 }
 
 /* 滚动性能：玻璃元素大量 blur 时降低渐变动画开销 */
