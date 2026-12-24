@@ -81,19 +81,31 @@ export default function Login() {
           </button>
         </form>
         <div className="auth-switch">
-          {isRegister ? "已有账号？" : "没有账号？"}
-          {regOpen ? (
-            <button
-              onClick={() => {
-                setIsRegister(!isRegister);
-                setError("");
-              }}
-            >
-              {isRegister ? "去登录" : "去注册"}
-            </button>
-          ) : (
-            !isRegister && <span className="auth-reg-closed">注册已关闭</span>
-          )}
+          {isRegister ? (
+            <>
+              已有账号？
+              <button
+                onClick={() => {
+                  setIsRegister(!isRegister);
+                  setError("");
+                }}
+              >
+                去登录
+              </button>
+            </>
+          ) : regOpen ? (
+            <>
+              没有账号？
+              <button
+                onClick={() => {
+                  setIsRegister(!isRegister);
+                  setError("");
+                }}
+              >
+                去注册
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
     </div>
