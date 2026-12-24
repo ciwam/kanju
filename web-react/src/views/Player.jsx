@@ -53,6 +53,10 @@ export default function Player() {
   const progressiveDid =
     sid && sn && cn && et ? `${sid}::${sn}::${cn}::${et}` : null;
   const [playMode, setPlayMode] = useState("online");
+  // getPlayUrl 返回的媒体类型（m3u8/mp4/...）：initPlayer 固定传 "auto" 会
+  // 丢弃它，m3u8 直链走 DPlayer auto 路径不挂 hls.js（部分环境可播但无
+  // ABR/错误恢复），类型明确时传给 useDPlayer 走对应分支。
+  const playerTypeRef = useRef("auto");
   const progressiveStartPosRef = useRef(startPos);
   // 播放完成后自动删除已下载选集（仅边下边播生效），默认关闭。
   const autoDeleteRef = useRef(false);
@@ -123,12 +127,14 @@ export default function Player() {
     // 播放地址本身已是媒体（m3u8/mp4/flv）时，解析失败也不能降级 iframe——
     // 把视频地址塞进 /api/proxy/page 的 iframe 只会黑屏，应直接给出错误提示。
     const isMediaUrl = /\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(url);
+    const isMediaM3u8 = (u) => /\.(m3u8|m3u)(\?|$)/i.test(u);
     try {
       const res = await api.getPlayUrl(url);
       if (res.isSuccess) {
         setPlayerUrl(res.url);
         setIsIframe(res.type === "iframe");
         if (res.type !== "iframe") {
+          playerTypeRef.current = res.type || "auto";
           // 播放器初始化交由 useEffect(playerUrl) 触发：确保容器渲染提交后
           // 再执行（setTimeout(0) 会在 React 提交前运行导致 containerRef 为 null）
           setPlayerLoading(false);
@@ -137,6 +143,7 @@ export default function Player() {
       } else if (isMediaUrl) {
         setPlayerUrl(url);
         setIsIframe(false);
+        playerTypeRef.current = isMediaM3u8(url) ? "m3u8" : "auto";
       } else {
         setPlayerUrl(url);
         setIsIframe(true);
@@ -151,7 +158,7 @@ export default function Player() {
   // 非 iframe 播放地址就绪后初始化播放器（渲染提交后 containerRef 必非 null）
   useEffect(() => {
     if (!playerUrl || isIframe) return;
-    initPlayer(playerUrl, "auto");
+    initPlayer(playerUrl, playerTypeRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerUrl, isIframe]);
 
@@ -249,17 +256,37 @@ export default function Player() {
       .catch((e) => logError("Failed to save progress:", e));
   }
 
+  // pagehide/beforeunload 场景的进度保存：普通 fetch 在页面卸载时会被取消，
+  // 移动端关标签页仍丢最后一次进度。keepalive 让请求脱离页面生命周期存活。
+  function saveProgressOnUnload() {
+    if (!dpRef.current?.video) return;
+    const v = dpRef.current.video;
+    // 不走 saveChainRef（卸载时链上 promise 未必有机会执行），直接发
+    api
+      .saveHistoryRaw({
+        title: videoTitle || title,
+        cover,
+        sourceName: "",
+        sourceUrl,
+        episodeTitle: title,
+        playUrl: url,
+        position: Math.floor(v.currentTime || 0),
+        duration: Math.floor(v.duration || 0),
+      })
+      .catch(() => {});
+  }
+
   useEffect(() => {
     const interval = setInterval(() => {
       if (dpRef.current?.video) saveProgress();
     }, 15000);
     // 移动端（iOS Safari）切后台/关闭标签页不触发 beforeunload，
     // 必须监听 pagehide 与 visibilitychange 才能保住最后的播放进度。
-    const handleBeforeUnload = () => {
-      if (dpRef.current?.video) saveProgress();
-    };
+    // 卸载路径用 saveProgressOnUnload（keepalive fetch）：普通 fetch 随
+    // 页面卸载被取消，visibilitychange hidden 后页面随时可能冻结。
+    const handleBeforeUnload = () => saveProgressOnUnload();
     const handleVisibility = () => {
-      if (document.visibilityState === "hidden" && dpRef.current?.video) saveProgress();
+      if (document.visibilityState === "hidden") saveProgressOnUnload();
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     window.addEventListener("pagehide", handleBeforeUnload);
@@ -269,7 +296,7 @@ export default function Player() {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       window.removeEventListener("pagehide", handleBeforeUnload);
       document.removeEventListener("visibilitychange", handleVisibility);
-      if (dpRef.current?.video) saveProgress();
+      saveProgressOnUnload();
     };
   }, []);
 

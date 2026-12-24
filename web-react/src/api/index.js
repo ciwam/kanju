@@ -166,6 +166,20 @@ export const api = {
     });
   },
 
+  // pagehide/beforeunload 场景：普通 fetch 随页面卸载被取消。keepalive
+  // 让请求脱离页面生命周期存活，移动端关标签页也能保住最后一次进度。
+  saveHistoryRaw(data) {
+    return fetch(`${API_BASE}/history`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      keepalive: true,
+    }).then((r) => {
+      if (!r.ok) throw new ServerError();
+      return r.json();
+    });
+  },
+
   getFavorites(signal) {
     return request("/favorites", { signal });
   },
