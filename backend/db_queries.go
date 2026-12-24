@@ -152,14 +152,18 @@ func clampField(s string, maxRunes int) string {
 	return string(r)
 }
 
-func (s *Server) saveHistory(userID *int64, title, cover, sourceName, sourceURL, episodeTitle, playURL string, pos, dur int) error {
+func (s *Server) saveHistory(userID *int64, title, cover, sourceName, sourceURL, channelName, episodeTitle, playURL string, episodeIndex, pos, dur int) error {
 	// 规整：去除首尾空白，避免空格差异造成"看似不同"的重复键。
 	title = clampField(title, 200)
 	cover = clampField(cover, 500)
 	sourceName = clampField(sourceName, 100)
 	sourceURL = clampField(sourceURL, 500)
+	channelName = clampField(channelName, 100)
 	episodeTitle = clampField(episodeTitle, 200)
 	playURL = clampField(playURL, 1000)
+	if episodeIndex < 0 {
+		episodeIndex = 0
+	}
 
 	// 异常记录防护：既没有标题也没有可标识来源(source_url)的播放记录，既无法在
 	// 列表中展示也无法续播，属于异常数据。直接丢弃，避免产生无法去重的"空键"重复
@@ -193,9 +197,9 @@ func (s *Server) saveHistory(userID *int64, title, cover, sourceName, sourceURL,
 		dur = 0
 	}
 	if _, err := tx.Exec(
-		`INSERT INTO history (user_id, title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		userID, title, cover, sourceName, sourceURL, episodeTitle, playURL, pos, dur, time.Now().Format(time.RFC3339)); err != nil {
+		`INSERT INTO history (user_id, title, cover, source_name, source_url, channel_name, episode_title, episode_index, play_url, play_position, duration, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, title, cover, sourceName, sourceURL, channelName, episodeTitle, episodeIndex, playURL, pos, dur, time.Now().Format(time.RFC3339)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -206,10 +210,10 @@ func (s *Server) getHistory(userID *int64) ([]*History, error) {
 	var err error
 	if userID != nil {
 		rows, err = s.db.Query(
-			"SELECT id, user_id, title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at FROM history WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", *userID)
+			"SELECT id, user_id, title, cover, source_name, source_url, channel_name, episode_title, episode_index, play_url, play_position, duration, created_at FROM history WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", *userID)
 	} else {
 		rows, err = s.db.Query(
-			"SELECT id, user_id, title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at FROM history WHERE user_id IS NULL ORDER BY created_at DESC LIMIT 100")
+			"SELECT id, user_id, title, cover, source_name, source_url, channel_name, episode_title, episode_index, play_url, play_position, duration, created_at FROM history WHERE user_id IS NULL ORDER BY created_at DESC LIMIT 100")
 	}
 	if err != nil {
 		return nil, err
@@ -220,7 +224,7 @@ func (s *Server) getHistory(userID *int64) ([]*History, error) {
 
 func (s *Server) getAllHistory() ([]*History, error) {
 	rows, err := s.db.Query(
-		"SELECT id, user_id, title, cover, source_name, source_url, episode_title, play_url, play_position, duration, created_at FROM history ORDER BY created_at DESC LIMIT 200")
+		"SELECT id, user_id, title, cover, source_name, source_url, channel_name, episode_title, episode_index, play_url, play_position, duration, created_at FROM history ORDER BY created_at DESC LIMIT 200")
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +238,7 @@ func scanHistory(rows *sql.Rows) ([]*History, error) {
 		var h History
 		var uid sql.NullInt64
 		if err := rows.Scan(&h.ID, &uid, &h.Title, &h.Cover, &h.SourceName, &h.SourceURL,
-			&h.EpisodeTitle, &h.PlayURL, &h.Position, &h.Duration, &h.CreatedAt); err != nil {
+			&h.ChannelName, &h.EpisodeTitle, &h.EpisodeIndex, &h.PlayURL, &h.Position, &h.Duration, &h.CreatedAt); err != nil {
 			return nil, err
 		}
 		if uid.Valid {

@@ -80,7 +80,9 @@ type History struct {
 	Cover        string `json:"cover"`
 	SourceName   string `json:"sourceName"`
 	SourceURL    string `json:"sourceUrl"`
+	ChannelName  string `json:"channelName"`
 	EpisodeTitle string `json:"episodeTitle"`
+	EpisodeIndex int    `json:"episodeIndex"`
 	PlayURL      string `json:"playUrl"`
 	Position     int    `json:"position"`
 	Duration     int    `json:"duration"`
@@ -201,7 +203,9 @@ func (s *Server) migrate() error {
 			cover TEXT,
 			source_name TEXT,
 			source_url TEXT,
+			channel_name TEXT DEFAULT '',
 			episode_title TEXT,
+			episode_index INTEGER DEFAULT 0,
 			play_url TEXT,
 			play_position INTEGER DEFAULT 0,
 			duration INTEGER DEFAULT 0,
@@ -262,6 +266,8 @@ func (s *Server) migrate() error {
 		"ALTER TABLE site_source ADD COLUMN remote_config_url TEXT",
 		"ALTER TABLE site_source ADD COLUMN backup_base_url TEXT",
 		"ALTER TABLE history ADD COLUMN user_id INTEGER DEFAULT NULL",
+		"ALTER TABLE history ADD COLUMN channel_name TEXT DEFAULT ''",
+		"ALTER TABLE history ADD COLUMN episode_index INTEGER DEFAULT 0",
 		"ALTER TABLE favorite ADD COLUMN user_id INTEGER DEFAULT NULL",
 		"ALTER TABLE app_user ADD COLUMN token_expires_at TIMESTAMP",
 		// 站源网络质量指标（智能排序依据）：TTFB / 实测吞吐 / 声明码率
