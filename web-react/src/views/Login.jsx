@@ -56,6 +56,7 @@ export default function Login() {
           <UserIcon size={48} color="var(--accent)" strokeWidth={1.5} />
         </div>
         <h2>{isRegister ? "注册账号" : "用户登录"}</h2>
+        <p className="auth-sub">{isRegister ? "创建账号，开始你的观影之旅" : "登录后同步你的观看进度与收藏"}</p>
         <form onSubmit={handleSubmit}>
           <input
             type="text"

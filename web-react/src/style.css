@@ -2869,25 +2869,44 @@ body {
 }
 .auth-icon {
   margin-bottom: 16px;
+  /* 图标衬底：渐变圆角块 + 柔光，替代裸图标 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent2) 10%, transparent));
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .auth-card h2 {
-  margin: 0 0 24px;
+  margin: 0 0 6px;
   font-size: 20px;
+  font-weight: 700;
+}
+.auth-sub {
+  font-size: 13px;
+  color: var(--text2);
+  margin: 0 0 24px;
 }
 .auth-card input {
   width: 100%;
   padding: 12px 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 15px;
   background: var(--bg2);
   color: var(--text1);
   margin-bottom: 12px;
   box-sizing: border-box;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 .auth-card input:focus {
   border-color: var(--accent);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .auth-error {
   color: #e74c3c;
@@ -2897,18 +2916,30 @@ body {
 .auth-submit {
   width: 100%;
   padding: 12px;
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   margin-top: 4px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+  transition:
+    opacity 0.2s,
+    transform 0.1s,
+    box-shadow 0.2s;
+}
+.auth-submit:hover {
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.auth-submit:active {
+  transform: scale(0.98);
 }
 .auth-submit:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+  transform: none;
 }
 .auth-switch {
   margin-top: 16px;
@@ -2920,6 +2951,7 @@ body {
   border: none;
   color: var(--accent);
   font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   margin-left: 4px;
 }
@@ -4030,4 +4062,51 @@ body {
 /* 滚动性能：玻璃元素大量 blur 时降低渐变动画开销 */
 [data-glass="on"] .video-card {
   will-change: transform;
+}
+
+/* 液态玻璃：登录卡专属质感 */
+[data-glass="on"] .auth-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  overflow: hidden;
+  position: relative;
+}
+/* 卡内顶部渐变光带（玻璃高光） */
+[data-glass="on"] .auth-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 90px;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--accent) 14%, transparent),
+    color-mix(in srgb, var(--accent2) 8%, transparent) 55%,
+    transparent
+  );
+  pointer-events: none;
+}
+[data-glass="on"] .auth-card > * {
+  position: relative;
+}
+[data-glass="on"] .auth-card input {
+  background: color-mix(in srgb, var(--card) 50%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+[data-glass="on"] .auth-card input:focus {
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+[data-glass="on"] .auth-icon {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent2) 14%, transparent));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 26%, transparent);
 }
