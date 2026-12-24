@@ -11,7 +11,7 @@
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, deleteDownload, putSegment, getSegment, countChunks, deleteChunksFrom, assembleFileBlob, formatBytes } from "./offlineDb";
+import { putDownload, getDownload, deleteDownload, putSegment, getSegment, countChunks, deleteChunksFrom, formatBytes } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -730,22 +730,23 @@ export async function exportDownload(id) {
   if (!meta) throw new Error("未找到离线记录");
   if (meta.status !== "completed") throw new Error("该集尚未下载完成");
 
-  // 大文件导出会在内存里逐分片拼接/解密，移动端大体积（>500MB）有 OOM
-  // 风险——提前拦截并给出明确提示（可在桌面浏览器导出）。
-  const exportBytes = meta.sizeBytes || 0;
-  if (exportBytes > 500 * 1024 * 1024) {
-    throw new Error(
-      `文件过大（${formatBytes(exportBytes)}），移动端导出可能内存不足。` +
-        `建议直接在桌面浏览器打开本站导出`
-    );
-  }
-
   let blob;
   let ext;
   if (meta.type === "file") {
-    const b = await assembleFileBlob(id);
-    if (!b) throw new Error("文件数据缺失");
-    blob = b;
+    // 直接由已落盘分片组成 Blob：Blob 的 parts 是引用而非拷贝（浏览器按需
+    // 拼装），2GB 级文件也不会一次性占满内存。不再做 500MB 上限拦截——
+    // 分片本来就在磁盘（IndexedDB）里，导出只是引用重组。
+    const CHUNK = 1024 * 1024;
+    const totalBytes = meta.totalBytes || meta.sizeBytes || 0;
+    const totalChunks = totalBytes ? Math.ceil(totalBytes / CHUNK) : meta.totalSegments || 0;
+    const parts = [];
+    for (let i = 0; i < totalChunks; i++) {
+      const b = await getSegment(id, "chunk/" + i);
+      if (!b) break;
+      parts.push(b);
+    }
+    if (parts.length === 0) throw new Error("文件数据缺失");
+    blob = new Blob(parts, { type: meta.mimeType || "video/mp4" });
     ext = "mp4";
   } else if (meta.type === "hls") {
     const hasKey = !!meta.hasKey;
