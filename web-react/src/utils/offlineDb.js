@@ -94,6 +94,52 @@ export async function getSegment(downloadId, key) {
   return reqToPromise(tx(db, STORE_SEGMENTS, "readonly").get(`${downloadId}:${key}`));
 }
 
+// 统计某下载已落盘的 chunk/i 个数（downloadFile 重下前清理遗留块用）。
+export async function countChunks(downloadId) {
+  const db = await openDB();
+  const store = tx(db, STORE_SEGMENTS, "readonly");
+  return new Promise((resolve, reject) => {
+    const range = IDBKeyRange.bound(`${downloadId}:chunk/0`, `${downloadId}:chunk/\uffff`);
+    const req = store.openCursor(range, "next");
+    let n = 0;
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        // 仅计数 key 形如 chunk/<数字> 的条目
+        const k = cursor.key.slice(downloadId.length + 1);
+        if (/^chunk\/\d+$/.test(k)) n++;
+        cursor.continue();
+      } else {
+        resolve(n);
+      }
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// 删除某下载 key >= chunk/fromIndex 的分块（重下前清理遗留块，防存储泄漏）。
+export async function deleteChunksFrom(downloadId, fromIndex) {
+  const db = await openDB();
+  const store = tx(db, STORE_SEGMENTS, "readwrite");
+  return new Promise((resolve, reject) => {
+    const range = IDBKeyRange.lowerBound(`${downloadId}:chunk/${fromIndex}`, false);
+    const req = store.openCursor(range);
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        const k = cursor.key.slice(downloadId.length + 1);
+        if (/^chunk\/\d+$/.test(k) && parseInt(k.slice(6), 10) >= fromIndex) {
+          cursor.delete();
+        }
+        cursor.continue();
+      } else {
+        resolve();
+      }
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
 // Re-assemble a direct (non-HLS) file from its stored chunks (or the legacy
 // whole-blob `file` entry) into a single Blob. Used for export and for the
 // non-Service-Worker fallback path where the video is played only once the

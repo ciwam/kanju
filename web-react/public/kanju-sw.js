@@ -161,13 +161,30 @@ async function serveLocal(request, id) {
     body = new Blob(parts, { type: mime });
   }
 
-  const len = body.size || end - start + 1;
+  const len = body.size;
+  if (len === 0) {
+    // 请求的区间没有任何可交付字节（如 start 落在已存前缀的空洞内）：不能
+    // 返回声明非零长度的空 body——浏览器报 ERR_CONTENT_LENGTH_MISMATCH。
+    // 按 unsatisfied 处理，video 会稍后重试。
+    return new Response(null, {
+      status: 206,
+      headers: {
+        "Content-Type": mime,
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes */${totalStr}`,
+        "Content-Length": "0",
+      },
+    });
+  }
+  // Content-Range 以实际交付为准：理论区间 [start,end] 可能因上游分块缺失
+  // 被截断，声明超出实际交付字节违反 RFC，媒体元素会判网络错误。
+  const deliveredEnd = start + len - 1;
   return new Response(body, {
     status: 206,
     headers: {
       "Content-Type": mime,
       "Accept-Ranges": "bytes",
-      "Content-Range": `bytes ${start}-${end}/${totalStr}`,
+      "Content-Range": `bytes ${start}-${deliveredEnd}/${totalStr}`,
       "Content-Length": String(len),
     },
   });

@@ -11,7 +11,7 @@
 // Progress is broadcast via a tiny pub/sub so the UI can reflect state live.
 
 import { api } from "../api";
-import { putDownload, getDownload, deleteDownload, putSegment, getSegment, assembleFileBlob, formatBytes } from "./offlineDb";
+import { putDownload, getDownload, deleteDownload, putSegment, getSegment, countChunks, deleteChunksFrom, assembleFileBlob, formatBytes } from "./offlineDb";
 import { logInfo, logWarn, logError } from "./logger";
 
 const proxyBase = "/api/proxy/media?url=";
@@ -357,6 +357,20 @@ async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume)
     meta.downloadedSegments = 0;
     meta.sizeBytes = 0;
     meta.totalBytes = 0;
+  } else {
+    // 分片直链的 resume：上游不支持 Range 续传，走「从头重下、覆盖半写块」。
+    // 此时旧计数（sizeBytes 可能高达数十字节 Mi）描述的是上一轮的状态，若不
+    // 重置，首次 flush 前 SW 会把遗留 chunk 当可用前缀、进度条先显示旧值再
+    // 跌回 0。重置计数并清理上一轮遗留块（源内容变短时旧 chunk/i 永不再被
+    // 覆盖，成为索引外存储泄漏）。
+    const priorChunks = await countChunks(downloadId);
+    if (priorChunks > 0) {
+      await deleteChunksFrom(downloadId, 0);
+    }
+    meta.totalSegments = 0;
+    meta.downloadedSegments = 0;
+    meta.sizeBytes = 0;
+    meta.totalBytes = 0;
   }
   await putDownload({ ...meta });
 
@@ -388,6 +402,12 @@ async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume)
   let bufLen = 0;
   let chunkIndex = 0;
   let received = 0;
+  // 已真实落盘的字节数（chunkIndex * CHUNK 语义）。SW serveLocal 以 meta.sizeBytes
+  // 作为「可用前缀」边界：若把它设为网络已读量 received，最后一个不满 1MiB 的
+  // 内存尾部会被当作已落盘——SW 按该边界读 chunk 得到 undefined，返回空 body
+  // 却声明非零 Content-Length → ERR_CONTENT_LENGTH_MISMATCH，边下边播在前沿
+  // 反复报错。sizeBytes 必须只含已 putSegment 的字节。
+  let storedBytes = 0;
 
   // Persist one 1 MiB chunk and advance progress so the Service Worker can
   // start serving the downloaded prefix immediately (边下边播).
@@ -395,7 +415,8 @@ async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume)
     const blob = new Blob([bytes], { type: "application/octet-stream" });
     await putSegment(downloadId, "chunk/" + chunkIndex, blob);
     chunkIndex++;
-    meta.sizeBytes = received;
+    storedBytes += bytes.length;
+    meta.sizeBytes = storedBytes;
     meta.downloadedSegments = chunkIndex;
     await putDownload({ ...meta });
     onProgress();
@@ -437,7 +458,7 @@ async function downloadFile(downloadId, realUrl, meta, onProgress, ctrl, resume)
   if (ctrl.mode === "cancel" || ctrl.mode === "pause") return;
 
   meta.status = "completed";
-  meta.sizeBytes = received;
+  meta.sizeBytes = storedBytes;
   meta.downloadedSegments = chunkIndex;
   meta.totalSegments = totalBytes ? Math.ceil(totalBytes / CHUNK) : chunkIndex;
   await putDownload({ ...meta });
@@ -536,7 +557,11 @@ export async function downloadEpisode(opts) {
     fromQueue, // 批量队列路径标记：见下方「取消跳过」守卫
   } = opts;
   if (!id || !epUrl) throw new Error("缺少下载参数");
-  if (states.get(id) && states.get(id).status === "downloading") {
+  // in-flight 守卫：states 快照要等 runDownload 内首个 await putDownload 后的
+  // emit 才存在，双击/批量队列并发命中同一集会同时穿过 states 守卫，两个例程
+  // 互相覆盖 abortControllers、交错写同一 chunk 键。abortControllers.set 在
+  // runDownload 里同步执行，用「controller 已存在」判定占用是原子的。
+  if (abortControllers.has(id) || (states.get(id) && states.get(id).status === "downloading")) {
     logWarn("[download] 已在下载中 id=", id);
     return;
   }
@@ -600,6 +625,10 @@ export async function cancelDownload(id) {
 // Resume a previously paused download. Re-resolves the play URL and continues
 // from the last stored segment.
 export async function resumeDownload(id) {
+  if (abortControllers.has(id)) {
+    logWarn("[download] resume 忽略：已在下载中 id=", id);
+    return;
+  }
   const existing = await getDownload(id);
   if (!existing) return;
   if (existing.status !== "paused") return;
