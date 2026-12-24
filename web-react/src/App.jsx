@@ -112,9 +112,10 @@ function Header() {
     if (e) e.preventDefault();
     const kw = searchWord.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "").trim();
     if (!kw) return;
-    // 搜索发起后清空输入框：结果页展示关键词，顶部搜索框回到占位态，
-    // 不残留上次输入。
+    // 搜索发起后清空输入框并移出焦点：光标不再在空框里闪烁，移动端
+    // 软键盘随之收起（结果页展示关键词，顶部搜索框回到占位态）。
     setSearchWord("");
+    searchInput.current?.blur();
     const url = `/search?q=${encodeURIComponent(kw)}`;
     // HashRouter \u4E0B\u771F\u5B9E\u8DEF\u7531\u5728 location\uFF08#/search?q=...\uFF09\uFF0Cwindow.location.search
     // \u6052\u4E3A\u7A7A\uFF0C\u4E0D\u80FD\u7528\u5176\u5224\u65AD\u300C\u540C\u8BCD\u91CD\u590D\u641C\u7D22\u300D\u3002\u540C\u8BCD\u4E14\u540C\u53C2\u65F6\u5237\u65B0\u9875\u9762\u91CD\u8DD1\u641C\u7D22\u3002
