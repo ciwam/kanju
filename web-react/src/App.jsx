@@ -215,22 +215,31 @@ function Header() {
 function BottomNav() {
   const location = useLocation();
   const { user } = useAuth();
-  // 软键盘可见时隐藏底部导航：Android 部分 WebView/旧版 Chrome 不支持
-  // interactive-widget=resizes-visual，键盘仍会压缩布局视口把 fixed 元素
-  // 顶到键盘上方（截图中导航悬在输入法上）。visualViewport 高度显著小于
-  // 布局视口即判定键盘可见。iOS 的 fixed+键盘本就不受 viewport 压缩影响，
-  // 该兜底同样适用（键盘时导航被遮挡，隐藏更干净）。
+  // 软键盘可见时隐藏底部导航。检测不能用 innerHeight 与 visualViewport 的
+  // 差值——resizes-content 模式下（Android 默认）两者同步变小，差值恒 0，
+  // 检测失效（真机验证踩坑）。改为对比「当前布局视口高度 vs 加载时基线」：
+  // 布局视口被键盘压缩超过 120px 即判定键盘可见。旋转屏幕时基线随方向刷新。
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
+    const baseline = { h: window.innerHeight, orientation: window.innerWidth > window.innerHeight };
     const onResize = () => {
-      // 阈值 120px：键盘高度远大于地址栏抖动
-      setKeyboardVisible(window.innerHeight - vv.height > 120);
+      const landscape = window.innerWidth > window.innerHeight;
+      if (landscape !== baseline.orientation) {
+        // 方向切换：重置基线，避免横竖屏高度差异被误判为键盘
+        baseline.h = window.innerHeight;
+        baseline.orientation = landscape;
+        setKeyboardVisible(false);
+        return;
+      }
+      const shrunk = baseline.h - window.innerHeight > 120;
+      setKeyboardVisible(shrunk || (window.visualViewport && baseline.h - window.visualViewport.height > 120));
     };
-    onResize();
-    vv.addEventListener("resize", onResize);
-    return () => vv.removeEventListener("resize", onResize);
+    window.addEventListener("resize", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
+    };
   }, []);
 
   return (
