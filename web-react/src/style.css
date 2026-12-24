@@ -750,9 +750,8 @@ body {
 }
 .category-bar-wrap {
   margin-bottom: 10px;
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  /* 不吸顶：子分类栏跟随页面滚动（此前 sticky 吸顶会挡住海报区，
+     且与筛选区分离滚动体验割裂——用户实测反馈） */
   background: var(--bg);
   padding: 8px 0;
   display: flex;
