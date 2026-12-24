@@ -2139,6 +2139,41 @@ body {
 .pw-msg-err {
   color: #ff4d4f;
 }
+.pw-open-btn {
+  align-self: flex-start;
+  padding: 8px 20px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg3);
+  color: var(--text1);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.pw-open-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.pw-cancel {
+  flex-shrink: 0;
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text2);
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    color 0.2s;
+}
+.pw-cancel:hover {
+  border-color: var(--text2);
+  color: var(--text1);
+}
 .update-results {
   margin-top: 16px;
   padding: 12px;

@@ -20,6 +20,7 @@ export default function Settings() {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState("");
   const [pwError, setPwError] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const { guardEnabled: networkGuard, setGuardEnabled: setNetworkGuard } = useNetworkGuard();
@@ -201,8 +202,7 @@ export default function Settings() {
             </div>
           {/* 修改密码：默认 admin/admin 是公开帮助文本里的已知口令，
               且此前全站不存在任何改密码途径——必须有此入口。
-              上下布局（标题描述在上、表单在下）：移动端窄屏下
-              左右布局会把 desc 压成一条细竖条。 */}
+              收起态只显示标题/描述/「修改」入口，点开才展开表单。 */}
           <div className="pw-row">
             <div className="setting-row-info">
               <div className="setting-row-title">修改密码</div>
@@ -210,53 +210,77 @@ export default function Settings() {
                 {pwMsg || "修改后当前设备的登录状态保持，其它设备需重新登录"}
               </div>
             </div>
-            <div className="pw-form">
-              <input
-                className="pw-input"
-                type="password"
-                placeholder="旧密码"
-                value={oldPw}
-                onChange={(e) => setOldPw(e.target.value)}
-                autoComplete="current-password"
-              />
-              <input
-                className="pw-input"
-                type="password"
-                placeholder="新密码"
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                autoComplete="new-password"
-              />
-              <button
-                className="pw-submit"
-                disabled={pwBusy || !oldPw || !newPw}
-                onClick={async () => {
-                  setPwBusy(true);
-                  setPwMsg("");
-                  setPwError(false);
-                  try {
-                    const res = await api.changePassword(oldPw, newPw);
-                    if (res.isSuccess) {
-                      setPwMsg("密码已修改，其它设备需重新登录");
-                      setOldPw("");
-                      setNewPw("");
-                      showToast("密码已修改");
-                    } else {
-                      setPwMsg(res.errorMsg || "修改失败");
+            {pwOpen ? (
+              <div className="pw-form">
+                <input
+                  className="pw-input"
+                  type="password"
+                  placeholder="旧密码"
+                  value={oldPw}
+                  onChange={(e) => setOldPw(e.target.value)}
+                  autoComplete="current-password"
+                />
+                <input
+                  className="pw-input"
+                  type="password"
+                  placeholder="新密码"
+                  value={newPw}
+                  onChange={(e) => setNewPw(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <button
+                  className="pw-submit"
+                  disabled={pwBusy || !oldPw || !newPw}
+                  onClick={async () => {
+                    setPwBusy(true);
+                    setPwMsg("");
+                    setPwError(false);
+                    try {
+                      const res = await api.changePassword(oldPw, newPw);
+                      if (res.isSuccess) {
+                        setPwMsg("密码已修改，其它设备需重新登录");
+                        setOldPw("");
+                        setNewPw("");
+                        setPwOpen(false);
+                        showToast("密码已修改");
+                      } else {
+                        setPwMsg(res.errorMsg || "修改失败");
+                        setPwError(true);
+                        showToast(res.errorMsg || "修改失败");
+                      }
+                    } catch (e) {
+                      setPwMsg("网络错误，请稍后重试");
                       setPwError(true);
-                      showToast(res.errorMsg || "修改失败");
+                    } finally {
+                      setPwBusy(false);
                     }
-                  } catch (e) {
-                    setPwMsg("网络错误，请稍后重试");
-                    setPwError(true);
-                  } finally {
-                    setPwBusy(false);
-                  }
-                }}
+                  }}
+                >
+                  {pwBusy ? "提交中…" : "确认修改"}
+                </button>
+                <button
+                  type="button"
+                  className="pw-cancel"
+                  onClick={() => {
+                    setPwOpen(false);
+                    setOldPw("");
+                    setNewPw("");
+                    setPwMsg("");
+                    setPwError(false);
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="pw-open-btn"
+                onClick={() => setPwOpen(true)}
               >
-                {pwBusy ? "提交中…" : "确认修改"}
+                修改密码
               </button>
-            </div>
+            )}
           </div>
           </>
         )}
