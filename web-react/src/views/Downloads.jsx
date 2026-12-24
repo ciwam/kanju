@@ -4,6 +4,7 @@ import OfflinePlayer from "../components/OfflinePlayer";
 import Cover from "../components/Cover";
 import { PlayIcon, DownloadIcon } from "../components/icons";
 import { api } from "../api";
+import { mainTitleOf } from "../utils/mainTitle";
 import {
   getAllDownloads,
   getDownload,
@@ -204,7 +205,8 @@ export default function Downloads() {
       if (!map.has(key)) {
         map.set(key, {
           key,
-          title: d.title,
+          // 展示用中文主名（存量记录可能存的是「中文名 外文原名」拼接）
+          title: mainTitleOf(d.title),
           cover: d.cover,
           subjectId: d.subjectId,
           episodes: [],

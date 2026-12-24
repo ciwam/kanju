@@ -12,6 +12,7 @@ import BufferingOverlay from "../components/BufferingOverlay";
 import MobileFullscreenLock from "../components/MobileFullscreenLock";
 import useDPlayer from "../hooks/useDPlayer";
 import { useNetworkGuard } from "../components/NetworkGuard";
+import { mainTitleOf } from "../utils/mainTitle";
 
 /**
  * 解码 HTML 实体（如 &amp; &nbsp; &mdash;）为对应字符。
@@ -223,9 +224,9 @@ export default function SubjectDetail() {
   const firstEpisode = firstEpisodeRef.current;
   // displayIntro: 使用 DOMParser 解码 HTML 实体（而非删除），避免破折号等内容丢失
   const displayIntro = decodeHtmlEntities(data?.intro || detailData?.intro || "").trim();
-  const displayTitle = (data?.title || "")
-    .replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u2069\uFEFF]/g, "")
-    .trim();
+  // 展示标题：豆瓣详情接口的 title 常为「中文名 + 空格 + 外文原名」拼接
+  // （韩/日/英剧），详情页只展示中文主名（见 utils/mainTitle.js）。
+  const displayTitle = mainTitleOf(data?.title || "");
 
   // 站源展示顺序：
   //   default —— 按设置页配置顺序(serial_number)重排；
@@ -685,7 +686,8 @@ export default function SubjectDetail() {
     const duration = Math.floor(video.duration || 0);
     // 标识回退：深链续播时 data 可能尚未就绪，优先用 data，再回退到路由参数，
     // 避免写入"空 title / 空 sourceUrl"的异常记录（与正确记录无法去重）。
-    const histTitle = data?.title || searchParams.get("title") || "";
+    // 历史页直接展示该 title，存中文主名（剥离外文原名）。
+    const histTitle = displayTitle || searchParams.get("title") || "";
     const histUrl = data?.url || searchParams.get("sourceUrl") || "";
     const histCover = data?.cover || coverSrc || searchParams.get("cover") || "";
     api
@@ -814,7 +816,7 @@ export default function SubjectDetail() {
 
     api
       .saveHistory({
-        title: data?.title || searchParams.get("title") || "",
+        title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
         sourceName: "",
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
@@ -869,7 +871,7 @@ export default function SubjectDetail() {
     // 进度由 onProgress 回调周期上报）。起点先写一条 0 进度记录，保证历史页可见。
     api
       .saveHistory({
-        title: data?.title || searchParams.get("title") || "",
+        title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
         sourceName: "",
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
@@ -913,7 +915,7 @@ export default function SubjectDetail() {
     if (!loc?.ep) return;
     api
       .saveHistory({
-        title: data?.title || searchParams.get("title") || "",
+        title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
         sourceName: "",
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
@@ -1071,7 +1073,8 @@ export default function SubjectDetail() {
         logInfo("[Detail] removeFavorite done");
       } else {
         await api.saveFavorite({
-          title: data?.title || "",
+          // 收藏页直接展示该 title，存中文主名
+          title: displayTitle,
           cover: data?.cover || "",
           detailUrl: data?.url || "",
           // 站源模式（豆瓣降级搜索）收藏时带上站源名，收藏页点击可回详情

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import Cover from "../components/Cover";
 import { coverURL } from "../utils/cover";
+import { mainTitleOf } from "../utils/mainTitle";
 
 export default function Favorites() {
   const navigate = useNavigate();
@@ -65,7 +66,7 @@ export default function Favorites() {
               <Cover src={coverURL(f.cover)} title={f.title} phClass="hi-cover-ph" />
             </div>
             <div className="history-info">
-              <div className="history-title">{f.title}</div>
+              <div className="history-title">{mainTitleOf(f.title)}</div>
               <div className="history-ep">{f.sourceName}</div>
             </div>
           </div>

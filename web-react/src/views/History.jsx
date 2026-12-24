@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import Cover from "../components/Cover";
 import { coverURL } from "../utils/cover";
+import { mainTitleOf } from "../utils/mainTitle";
 
 export default function History() {
   const navigate = useNavigate();
@@ -112,7 +113,7 @@ export default function History() {
               <Cover src={coverURL(h.cover)} title={h.title} phClass="hi-cover-ph" />
             </div>
             <div className="hi-info">
-              <div className="hi-title">{h.title}</div>
+              <div className="hi-title">{mainTitleOf(h.title)}</div>
               {(h.episodeTitle || h.duration) && (
                 <div className="hi-meta">
                   {h.episodeTitle && <span className="hi-ep">{h.episodeTitle}</span>}
