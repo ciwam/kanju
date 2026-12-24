@@ -671,36 +671,59 @@ body {
 }
 
 /* Category Pills */
+/* 筛选区：segmented（选剧集/选电影）与子分类 pill 同行，左右分布压高度 */
+.home-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.home-filter-bar .category-bar-wrap {
+  margin-bottom: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.home-filter-bar .category-bar {
+  justify-content: flex-start;
+}
 .top-tabs {
   display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 0;
+  margin-bottom: 0;
   border-bottom: none;
+  background: var(--bg3);
+  border-radius: 999px;
+  padding: 3px;
+  flex-shrink: 0;
 }
 .top-tab {
-  padding: 8px 18px;
-  font-size: 15px;
+  padding: 6px 14px;
+  font-size: 14px;
   font-weight: 600;
   font-family: inherit;
   color: var(--text2);
   cursor: pointer;
-  background: var(--bg3);
+  background: transparent;
   border: none;
   border-radius: 999px;
   border-bottom: none;
   margin-bottom: 0;
   transition:
     color 0.2s,
-    background-color 0.2s;
+    background-color 0.2s,
+    box-shadow 0.2s;
   user-select: none;
 }
 .top-tab:hover {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg3));
 }
 .top-tab.active {
-  color: #fff;
-  background: var(--accent);
+  color: var(--text1);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .child-bar {
   margin-bottom: 8px;
@@ -712,16 +735,16 @@ body {
   justify-content: flex-start;
 }
 .cat-pill.small {
-  padding: 4px 14px;
-  font-size: 13px;
+  padding: 4px 12px;
+  font-size: 12.5px;
 }
 .category-bar-wrap {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
   position: sticky;
   top: 0;
   z-index: 10;
   background: var(--bg);
-  padding: 10px 0;
+  padding: 8px 0;
   display: flex;
   align-items: center;
 }
@@ -750,12 +773,12 @@ body {
 }
 .cat-pill {
   flex-shrink: 0;
-  padding: 6px 20px;
-  border-radius: 20px;
+  padding: 5px 14px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg2);
   color: var(--text2);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.4;
   font-family: inherit;
   cursor: pointer;

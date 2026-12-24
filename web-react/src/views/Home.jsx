@@ -362,35 +362,37 @@ export default function Home() {
         <h2>看剧</h2>
         <div className="hero-sub">豆瓣热门榜单，点击卡片查看详情与播放</div>
       </div>
-      <div className="top-tabs">
-        <button
-          type="button"
-          className={`top-tab ${topTab === "tv" ? "active" : ""}`}
-          onClick={() => switchTop("tv")}
-        >
-          选剧集
-        </button>
-        <button
-          type="button"
-          className={`top-tab ${topTab === "movie" ? "active" : ""}`}
-          onClick={() => switchTop("movie")}
-        >
-          选电影
-        </button>
-      </div>
+      <div className="home-filter-bar">
+        <div className="top-tabs" role="tablist" aria-label="内容类型">
+          <button
+            type="button"
+            className={`top-tab ${topTab === "tv" ? "active" : ""}`}
+            onClick={() => switchTop("tv")}
+          >
+            选剧集
+          </button>
+          <button
+            type="button"
+            className={`top-tab ${topTab === "movie" ? "active" : ""}`}
+            onClick={() => switchTop("movie")}
+          >
+            选电影
+          </button>
+        </div>
 
-      <div className="category-bar-wrap">
-        <div className="category-bar">
-          {activeSubTabs.map((tab) => (
-            <button
-              type="button"
-              key={tab.key}
-              className={`cat-pill ${subTab === tab.key ? "active" : ""}`}
-              onClick={() => switchSub(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="category-bar-wrap">
+          <div className="category-bar">
+            {activeSubTabs.map((tab) => (
+              <button
+                type="button"
+                key={tab.key}
+                className={`cat-pill ${subTab === tab.key ? "active" : ""}`}
+                onClick={() => switchSub(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
