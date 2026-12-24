@@ -1500,6 +1500,10 @@ body {
   background: var(--accent);
   color: #fff;
 }
+.action-btn.download {
+  background: var(--accent2);
+  color: #fff;
+}
 .action-btn.favorited {
   background: var(--bg3);
   color: var(--accent);

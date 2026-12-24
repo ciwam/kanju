@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { logInfo, logWarn, logError } from "../utils/logger";
-import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon } from "../components/icons";
+import { VideoIcon, ErrorIcon, PlayIcon, HeartIcon, DownloadIcon } from "../components/icons";
 import { coverURL } from "../utils/cover";
 import { downloadEpisodes, downloadEpisode, resumeDownload } from "../utils/downloadManager";
 import { getDownload, deleteDownload } from "../utils/offlineDb";
@@ -1238,6 +1238,12 @@ export default function SubjectDetail() {
     toast(`已加入下载队列 ${list.length} 集`);
   }
 
+  // 信息卡「下载」按钮：进入选择模式并滚动到选集区（多选后批量下载）。
+  function startDownloadFlow() {
+    setSelectMode(true);
+    document.querySelector(".detail-episodes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   function toggleSelect(did) {
     setSelectedIds((prev) => {
       const n = new Set(prev);
@@ -1474,6 +1480,10 @@ export default function SubjectDetail() {
             >
               <HeartIcon size={16} filled />
               {isFavorited ? "已收藏" : "收藏"}
+            </button>
+            <button className="action-btn download" onClick={startDownloadFlow}>
+              <DownloadIcon size={16} />
+              下载
             </button>
           </div>
           <div className="di-intro">
