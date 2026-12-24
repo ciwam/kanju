@@ -136,10 +136,6 @@ export default function SubjectDetail() {
   // 被反复 destroy/重建、重复 seek 回历史位置、用户手动切换的模式被重置，
   // 且 loadPlayer 每次写入 position:0 的脏历史记录。
   const deepLinkResumeDoneRef = useRef(false);
-  // playMode 镜像 ref：switchToProgressive 等非 hook 闭包里读最新值（state
-  // 在闭包里是旧渲染快照）。
-  const playModeRef = useRef("online");
-  useEffect(() => { playModeRef.current = playMode; }, [playMode]);
   // 离线播放器的实时进度镜像：边下边播→在线切换时作为起播位置（原实现
   // 只同步在线播放器的进度，切回在线永远从 0 或深链旧起点开始）。
   const offlinePosRef = useRef(0);
@@ -183,6 +179,12 @@ export default function SubjectDetail() {
   // （ref）与 setPlayMode（同值）都不触发 OfflinePlayer 更新，用递增 seq 作
   // key 强制卸载重建，旧集画面才不会继续播。
   const [locSeq, setLocSeq] = useState(0);
+  // playMode 镜像 ref：switchToProgressive 等非 hook 闭包里读最新值（state
+  // 在闭包里是旧渲染快照）。必须声明在 playMode state 之后——此前放在
+  // state 声明之前导致 minified 后 TDZ（Cannot access before initialization），
+  // 详情页一渲染即崩（白屏报错）。
+  const playModeRef = useRef("online");
+  useEffect(() => { playModeRef.current = playMode; }, [playMode]);
   const [defaultMode, setDefaultMode] = useState("online"); // 后台配置的默认播放方式
   const [defaultModeLoaded, setDefaultModeLoaded] = useState(false); // defaultMode 是否已从后端取回
   const defaultModeRef = useRef("online"); // 始终反映最新 defaultMode，避免 playEpisode 读到初始值
