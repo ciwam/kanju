@@ -101,6 +101,15 @@ body {
   }
 }
 
+/* 登录页独占全屏：无 Header/底部导航，main 不再让位 */
+.login-shell .main {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.login-shell .page {
+  padding-bottom: 0;
+}
+
 .page {
   max-width: var(--max-w);
   margin: 0 auto;

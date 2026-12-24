@@ -279,45 +279,54 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <HashRouter>
-            <div id="app">
-              <Header />
-              <main className="main">
-                <ErrorBoundary>
-                  <Suspense fallback={<div className="loading">加载中...</div>}>
-                    <AuthGate>
-                      <Routes>
-                      <Route path="/" element={<Home />} />
-                      <Route path="/search" element={<Search />} />
-                      <Route path="/subject/:id" element={<SubjectDetail />} />
-                      <Route path="/player" element={<Player />} />
-                      <Route path="/live" element={<Live />} />
-                      <Route path="/history" element={<HistoryPage />} />
-                      <Route path="/favorites" element={<Favorites />} />
-                      <Route path="/downloads" element={<Downloads />} />
-                      <Route path="/settings" element={<Settings />} />
-                      <Route path="/login" element={<Login />} />
-                      <Route path="/admin" element={<Admin />} />
-                      <Route
-                        path="*"
-                        element={
-                          <div className="page error-box">
-                            <p>页面不存在</p>
-                            <Link to="/" className="back-btn">
-                              返回首页
-                            </Link>
-                          </div>
-                        }
-                      />
-                    </Routes>
-                    </AuthGate>
-                  </Suspense>
-                </ErrorBoundary>
-              </main>
-              <BottomNav />
-            </div>
+            <AppShell />
           </HashRouter>
         </ToastProvider>
       </AuthProvider>
     </ErrorProvider>
+  );
+}
+
+// 登录页独占全屏（无搜索框、无底部导航）；其余页面正常框架。
+function AppShell() {
+  const location = useLocation();
+  const isLogin = location.pathname === "/login";
+  return (
+    <div id="app" className={isLogin ? "login-shell" : ""}>
+      {!isLogin && <Header />}
+      <main className="main">
+        <ErrorBoundary>
+          <Suspense fallback={<div className="loading">加载中...</div>}>
+            <AuthGate>
+              <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<Search />} />
+              <Route path="/subject/:id" element={<SubjectDetail />} />
+              <Route path="/player" element={<Player />} />
+              <Route path="/live" element={<Live />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/favorites" element={<Favorites />} />
+              <Route path="/downloads" element={<Downloads />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/admin" element={<Admin />} />
+              <Route
+                path="*"
+                element={
+                  <div className="page error-box">
+                    <p>页面不存在</p>
+                    <Link to="/" className="back-btn">
+                      返回首页
+                    </Link>
+                  </div>
+                }
+              />
+            </Routes>
+            </AuthGate>
+          </Suspense>
+        </ErrorBoundary>
+      </main>
+      {!isLogin && <BottomNav />}
+    </div>
   );
 }
