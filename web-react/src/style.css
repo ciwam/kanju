@@ -2072,6 +2072,73 @@ body {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* ===== 修改密码（上下布局，移动端友好） ===== */
+.pw-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  background: var(--bg2);
+  border-radius: var(--radius);
+}
+.pw-form {
+  display: flex;
+  gap: 8px;
+}
+.pw-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text1);
+  outline: none;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.pw-input::placeholder {
+  color: var(--text3);
+}
+.pw-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.pw-submit {
+  flex-shrink: 0;
+  padding: 9px 18px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    transform 0.1s;
+}
+.pw-submit:hover {
+  opacity: 0.9;
+}
+.pw-submit:active {
+  transform: scale(0.97);
+}
+.pw-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+.pw-msg {
+  color: #52c41a;
+}
+.pw-msg-err {
+  color: #ff4d4f;
+}
 .update-results {
   margin-top: 16px;
   padding: 12px;
