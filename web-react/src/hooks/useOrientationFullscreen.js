@@ -34,14 +34,41 @@ export function useOrientationFullscreen(dpRef) {
       return !!(v && !v.paused && !v.ended);
     };
 
-    // 用户手动退出窗口：横屏自动全屏把用户刚做的「点全屏按钮退出」当无效
-    // 操作，1s 内（apply 的 setInterval 周期）重新加回 dplayer-fulled——
-    // 用户体验为「退了又弹回去」，且与手动退出共用同一视觉状态没有别的
-    // 区分手段。手动退出（fullscreenFallback 的 fulled 分支 / DPlayer 的
-    // webfullscreen_cancel 事件）设置 2.5s 冷却；期间 apply 不再自动进入。
+    // 用户手动操作窗口：手动退出（冷却防自动重进 = 全屏陷阱）与手动进入
+    // （apply 不得替用户退出，竖屏轮询见 manualCssRef）都要被识别。
     let suppressUntil = 0;
     const suppressAuto = () => {
       suppressUntil = Date.now() + 2500;
+    };
+    // 用户手动进入的 CSS 全屏（fallback 的 enterWebFullscreen）：全屏状态
+    // 完全归用户控制，横竖屏轮询不得替用户退出——只有用户自己退出后才
+    // 回到自动模式。标 true 后 apply 的恢复分支跳过。
+    const manualCssRef = { current: false };
+
+    // 手动进入的判定：fallback 按钮点击进入 CSS 全屏时派发自定义事件，
+    // 这里监听标记（DPlayer 自身不派发 DOM 的 webfullscreen_cancel，
+    // 旧监听是死代码，改为由 fullscreenFallback 显式派发）。
+    const onManualEnter = () => {
+      manualCssRef.current = true;
+    };
+    const onManualExit = () => {
+      manualCssRef.current = false;
+      suppressAuto();
+    };
+    document.addEventListener("webfullscreen_manual_enter", onManualEnter);
+    document.addEventListener("webfullscreen_manual_exit", onManualExit);
+
+    // 滚动位置：CSS 全屏用 position:fixed 铺满视口，页面滚动锚点随之
+    // 丢失——退出后跳回顶部。进入前记录，退出时恢复。
+    let savedScrollY = 0;
+    const saveScroll = () => {
+      savedScrollY = window.scrollY;
+    };
+    const restoreScroll = () => {
+      if (savedScrollY > 0) {
+        window.scrollTo(0, savedScrollY);
+        savedScrollY = 0;
+      }
     };
 
     const apply = () => {
@@ -53,8 +80,11 @@ export function useOrientationFullscreen(dpRef) {
       if (shouldFull && !appliedRef.current) {
         // 原生全屏进行中则不叠加
         if (document.fullscreenElement || document.webkitFullscreenElement) return;
-        // 手动退出冷却期内不自动重进
+        // 手动退出冷却期内不自动重进（否则「退了又弹回去」的全屏陷阱）
         if (Date.now() < suppressUntil) return;
+        // 用户手动进入的 CSS 全屏：不叠加也不接管
+        if (manualCssRef.current) return;
+        saveScroll();
         container.classList.add("dplayer-fulled");
         document.body.classList.add("dplayer-web-fullscreen-fix");
         appliedRef.current = true;
@@ -63,6 +93,7 @@ export function useOrientationFullscreen(dpRef) {
         container.classList.remove("dplayer-fulled");
         document.body.classList.remove("dplayer-web-fullscreen-fix");
         appliedRef.current = false;
+        restoreScroll();
         logInfo("[orientation-fs] 竖屏/暂停 → 恢复内联");
       }
     };
@@ -74,12 +105,11 @@ export function useOrientationFullscreen(dpRef) {
     window.addEventListener("resize", apply);
     document.addEventListener("fullscreenchange", apply);
     document.addEventListener("webkitfullscreenchange", apply);
-    // DPlayer web 全屏退出事件（fullscreenFallback 的手动退出同样移除
-    // dplayer-fulled 类，但事件由 DPlayer 层触发；类轮询 observe 兜底捕捉
-    // fullscreenFallback 直接改类的路径）。
-    document.addEventListener("webfullscreen_cancel", suppressAuto);
-    // 类变化兜底：fullscreenFallback 手动退出只改类不派发事件，观察容器
-    // class 变化以捕获该路径（attributeFilter 限定，开销可忽略）。
+    // DPlayer 从不派发 DOM 的 webfullscreen_cancel（其事件走 DPlayer 实例
+    // 的 on() 回调总线）；手动路径由 fullscreenFallback 显式派发
+    // webfullscreen_manual_enter/_exit（见上）。
+    // 类变化兜底：任何把 dplayer-fulled 移除的路径（手动退出 / DPlayer 内部）
+    // 都视为「用户刚离开全屏」，启动冷却。manualCssRef 同步复位。
     let classObserver = null;
     const armClassObserver = () => {
       const container = dpRef?.current?.container;
@@ -94,6 +124,7 @@ export function useOrientationFullscreen(dpRef) {
         if (!container.classList.contains("dplayer-fulled")) {
           suppressAuto();
           appliedRef.current = false;
+          manualCssRef.current = false;
         }
       });
       classObserver.observe(container, {
@@ -112,7 +143,8 @@ export function useOrientationFullscreen(dpRef) {
       window.removeEventListener("resize", apply);
       document.removeEventListener("fullscreenchange", apply);
       document.removeEventListener("webkitfullscreenchange", apply);
-      document.removeEventListener("webfullscreen_cancel", suppressAuto);
+      document.removeEventListener("webfullscreen_manual_enter", onManualEnter);
+      document.removeEventListener("webfullscreen_manual_exit", onManualExit);
       clearInterval(observerArmTimer);
       if (classObserver) {
         classObserver.disconnect();

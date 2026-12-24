@@ -34,6 +34,10 @@ export function installFullscreenFallback(container, getDp) {
       e.stopPropagation();
       dp.container.classList.remove("dplayer-fulled");
       document.body.classList.remove("dplayer-web-fullscreen-fix");
+      // 派发手动退出事件：useOrientationFullscreen 据此结束「用户手动
+      // 全屏」状态并冷却（横屏轮询不得替用户管理手动全屏，也防 1s 内
+      // 被自动拉回全屏）。
+      document.dispatchEvent(new CustomEvent("webfullscreen_manual_exit"));
       return;
     }
 
@@ -52,6 +56,9 @@ export function installFullscreenFallback(container, getDp) {
     const enterWebFullscreen = () => {
       dpEl.classList.add("dplayer-fulled");
       document.body.classList.add("dplayer-web-fullscreen-fix");
+      // 派发手动进入事件：useOrientationFullscreen 标记 manualCssRef，
+      // 横竖屏轮询不再替用户进入/退出全屏（全屏状态归用户控制）。
+      document.dispatchEvent(new CustomEvent("webfullscreen_manual_enter"));
       logWarn("[fs] 原生全屏不可用，回退 CSS web 全屏");
     };
 
