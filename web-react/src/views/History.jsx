@@ -50,9 +50,12 @@ export default function History() {
     }
     const id = h.sourceUrl?.match(/subject\/(\d+)/)?.[1];
     if (id) {
-      // 深链续播：把影片标识(title/cover/sourceUrl)一并带过去，
-      // 避免详情页经深链打开时 data 尚未就绪而写入"空键"重复记录。
-      const target = `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}&title=${encodeURIComponent(h.title || "")}&cover=${encodeURIComponent(h.cover || "")}&sourceUrl=${encodeURIComponent(h.sourceUrl || "")}`;
+      // 深链续播：带影片标识 + 上次播放的站源/线路/集（srcName/chanName/
+      // epTitle/epIdx），详情页按「站源+线路+集名」精准定位续播——epUrl 是
+      // 上游临时地址会失效，不能作为主键。
+      const target = `/subject/${id}?epUrl=${encodeURIComponent(h.playUrl || "")}&position=${h.position || 0}&title=${encodeURIComponent(h.title || "")}&cover=${encodeURIComponent(h.cover || "")}&sourceUrl=${encodeURIComponent(h.sourceUrl || "")}`
+        + `&srcName=${encodeURIComponent(h.sourceName || "")}&chanName=${encodeURIComponent(h.channelName || "")}`
+        + `&epTitle=${encodeURIComponent(h.episodeTitle || "")}&epIdx=${h.episodeIndex || 0}`;
       navigate(target);
     } else {
       // startPos：历史页 Player.jsx 读取 searchParams.get("startPos")
@@ -121,19 +124,18 @@ export default function History() {
             </div>
             <div className="hi-info">
               <div className="hi-title">{mainTitleOf(h.title)}</div>
-              {(h.episodeTitle || h.duration) && (
-                <div className="hi-meta">
-                  {h.episodeTitle && <span className="hi-ep">{h.episodeTitle}</span>}
-                  {h.duration > 0 && (
-                    <span className="hi-progress">
-                      <span className="hi-pos">{formatTimePos(h.position)}</span>
-                      <span className="hi-sep">/</span>
-                      <span className="hi-dur">{formatTimePos(h.duration)}</span>
-                      <span className="hi-pct">{calcPercent(h.position, h.duration)}</span>
-                    </span>
-                  )}
-                </div>
-              )}
+              <div className="hi-meta">
+                {h.episodeTitle && <span className="hi-ep">{h.episodeTitle}</span>}
+                {h.sourceName && <span className="hi-src">{h.sourceName}{h.channelName ? ` · ${h.channelName}` : ""}</span>}
+                {h.duration > 0 && (
+                  <span className="hi-progress">
+                    <span className="hi-pos">{formatTimePos(h.position)}</span>
+                    <span className="hi-sep">/</span>
+                    <span className="hi-dur">{formatTimePos(h.duration)}</span>
+                    <span className="hi-pct">{calcPercent(h.position, h.duration)}</span>
+                  </span>
+                )}
+              </div>
               {h.duration > 0 && (
                 <div className="hi-bar">
                   <span

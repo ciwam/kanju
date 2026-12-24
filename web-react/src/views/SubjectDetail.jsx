@@ -132,6 +132,12 @@ export default function SubjectDetail() {
   // 历史页深链续播位置（History.jsx play() 传 position=<秒>）。此前该参数
   // 无人读取——续播永远从 0 开始（跨文件断链：生产端与消费端未对齐）。
   const pendingPosition = parseFloat(searchParams.get("position")) || 0;
+  // 历史深链的精准定位参数：上次播放的站源/线路/集名/集序号。epUrl 是上游
+  // 临时地址可能失效，按「站源+线路+集名」匹配才是稳定键（epUrl 仅兜底）。
+  const pendingSourceName = searchParams.get("srcName") || "";
+  const pendingChannelName = searchParams.get("chanName") || "";
+  const pendingEpisodeTitle = searchParams.get("epTitle") || "";
+  const pendingEpisodeIndex = parseInt(searchParams.get("epIdx")) || 0;
   // 深链续播一次性守卫：SSE 流式搜索期间每次新站源到达都会派生新的
   // detailData 对象，effect 随之重跑；无守卫时起播逻辑反复执行——播放器
   // 被反复 destroy/重建、重复 seek 回历史位置、用户手动切换的模式被重置，
@@ -343,18 +349,22 @@ export default function SubjectDetail() {
   useEffect(() => {
     // 必须等 defaultMode 取回后再自动起播，否则会误用初始值 "online"
     if (!defaultModeLoaded) return;
-    if (!detailData?.channels?.length || !pendingEpUrl) return;
+    if (!detailData?.channels?.length) return;
     if (deepLinkResumeDoneRef.current) return; // 只起播一次
-    const loc = findEpLocation(pendingEpUrl);
+    // 必须携带任一历史定位参数才进入深链续播（普通从首页点进来无参数，
+    // 不应自动起播）
+    if (!pendingEpUrl && !pendingEpisodeTitle) return;
+    // 历史深链精准定位：站源+线路+集名优先，epUrl 兜底
+    const loc = findResumeLocation();
     if (loc) {
       deepLinkResumeDoneRef.current = true;
       setShowPlayer(true);
       // 历史深链续播：把 History 传来的 position 作为起播位置
       playEpisode(loc.ep, loc.sourceName, loc.channelName, pendingPosition);
     }
-    // pendingPosition 是 URL 参数（页面生命周期内不变），无需进依赖
+    // pending* 是 URL 参数（页面生命周期内不变），无需进依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detailData, pendingEpUrl, defaultModeLoaded]);
+  }, [detailData, defaultModeLoaded]);
 
   // 由已就绪的站源盒子派生统一的 detailData，供海报首集 / 简介 / 待播集复用
   useEffect(() => {
@@ -690,13 +700,16 @@ export default function SubjectDetail() {
     const histTitle = displayTitle || searchParams.get("title") || "";
     const histUrl = data?.url || searchParams.get("sourceUrl") || "";
     const histCover = data?.cover || coverSrc || searchParams.get("cover") || "";
+    const playLoc = currentPlayLoc();
     api
       .saveHistory({
         title: histTitle,
         cover: histCover,
-        sourceName: "",
+        sourceName: playLoc.sourceName,
         sourceUrl: histUrl,
+        channelName: playLoc.channelName,
         episodeTitle: ep.title || "",
+        episodeIndex: playLoc.episodeIndex,
         playUrl: ep.url,
         position,
         duration,
@@ -814,13 +827,16 @@ export default function SubjectDetail() {
     setPlayerLoading(false);
     logInfo("[Player] ========== loadPlayer END ==========");
 
+    const playLoc = currentPlayLoc();
     api
       .saveHistory({
         title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
-        sourceName: "",
+        sourceName: playLoc.sourceName,
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
+        channelName: playLoc.channelName,
         episodeTitle: ep.title || "",
+        episodeIndex: playLoc.episodeIndex,
         playUrl: ep.url,
         // 固定写 0 会把历史深链续播位置/上一会话进度立即清零：起播时刻
         // 保留已有起点（深链 resumePos），后续由周期进度保存覆盖为真实进度。
@@ -869,13 +885,16 @@ export default function SubjectDetail() {
     setPlayMode("progressive");
     // 边下边播同样需要写入历史（此前只有在线播放会写；离线播放器持有 video，
     // 进度由 onProgress 回调周期上报）。起点先写一条 0 进度记录，保证历史页可见。
+    const playLoc = currentPlayLoc();
     api
       .saveHistory({
         title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
-        sourceName: "",
+        sourceName: playLoc.sourceName || loc.sourceName,
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
+        channelName: playLoc.channelName,
         episodeTitle: loc.ep.title || "",
+        episodeIndex: playLoc.episodeIndex,
         playUrl: loc.ep.url,
         position: Math.floor(currentStartPosRef.current || 0),
         duration: 0,
@@ -913,13 +932,16 @@ export default function SubjectDetail() {
     offlinePosRef.current = currentTime || 0;
     const loc = currentLocRef.current;
     if (!loc?.ep) return;
+    const playLoc = currentPlayLoc();
     api
       .saveHistory({
         title: displayTitle || searchParams.get("title") || "",
         cover: data?.cover || coverSrc || searchParams.get("cover") || "",
-        sourceName: "",
+        sourceName: playLoc.sourceName || loc.sourceName,
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
+        channelName: playLoc.channelName,
         episodeTitle: loc.ep.title || "",
+        episodeIndex: playLoc.episodeIndex,
         playUrl: loc.ep.url,
         position: Math.floor(currentTime || 0),
         duration: Math.floor(duration || 0),
@@ -1094,17 +1116,91 @@ export default function SubjectDetail() {
     return `${id}::${sourceName}::${channelName || ""}::${epTitle || ""}`;
   }
 
-  // 在已就绪的站源/线路里按播放地址反查选集及其所属站源、线路名，
+  // 在已就绪的站源/线路里按播放地址反查选集及其所属站源、线路名、集序号，
   // 供海报首集 / 待播链接等非显式携带 sourceName 的入口补齐下载 id 所需信息。
   function findEpLocation(epUrl) {
     for (const entry of sourceEntries) {
       if (entry.status !== "ready") continue;
       for (const ch of entry.channels) {
-        const ep = (ch.episodes || []).find((e) => e.url === epUrl);
-        if (ep) return { ep, sourceName: entry.sourceName, channelName: ch.name };
+        const eps = ch.episodes || [];
+        const idx = eps.findIndex((e) => e.url === epUrl);
+        if (idx >= 0) return { ep: eps[idx], sourceName: entry.sourceName, channelName: ch.name, episodeIndex: idx };
       }
     }
     return null;
+  }
+
+  // 历史深链精准定位：按「站源名 + 线路名 + 集名」匹配（稳定键），epUrl
+  // 仅作兜底。匹配优先级：
+  //   1. sourceName+channelName+episodeTitle 全命中（最精准）
+  //   2. sourceName+episodeTitle 命中（线路改名/合并后仍可用）
+  //   3. epUrl 命中（旧行为，上游地址未变时可用）
+  //   4. sourceName+episodeIndex 命中（集名变更时按序号兜底）
+  function findResumeLocation() {
+    // 1) 全键匹配
+    if (pendingSourceName && pendingEpisodeTitle) {
+      for (const entry of sourceEntries) {
+        if (entry.status !== "ready" || entry.sourceName !== pendingSourceName) continue;
+        for (const ch of entry.channels) {
+          if (pendingChannelName && (ch.name || "") !== pendingChannelName) continue;
+          const eps = ch.episodes || [];
+          const idx = eps.findIndex((e) => e.title === pendingEpisodeTitle);
+          if (idx >= 0) return { ep: eps[idx], sourceName: entry.sourceName, channelName: ch.name, episodeIndex: idx };
+        }
+      }
+    }
+    // 2) 站源+集名（忽略线路）
+    if (pendingSourceName && pendingEpisodeTitle) {
+      for (const entry of sourceEntries) {
+        if (entry.status !== "ready" || entry.sourceName !== pendingSourceName) continue;
+        for (const ch of entry.channels) {
+          const eps = ch.episodes || [];
+          const idx = eps.findIndex((e) => e.title === pendingEpisodeTitle);
+          if (idx >= 0) return { ep: eps[idx], sourceName: entry.sourceName, channelName: ch.name, episodeIndex: idx };
+        }
+      }
+    }
+    // 3) epUrl 兜底（旧行为）
+    if (pendingEpUrl) {
+      const loc = findEpLocation(pendingEpUrl);
+      if (loc) return loc;
+    }
+    // 4) 站源+序号兜底（集名变更时）
+    if (pendingSourceName && pendingEpisodeIndex > 0) {
+      for (const entry of sourceEntries) {
+        if (entry.status !== "ready" || entry.sourceName !== pendingSourceName) continue;
+        for (const ch of entry.channels) {
+          const eps = ch.episodes || [];
+          if (pendingEpisodeIndex < eps.length) {
+            return { ep: eps[pendingEpisodeIndex], sourceName: entry.sourceName, channelName: ch.name, episodeIndex: pendingEpisodeIndex };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // 当前播放位置（sourceName/channelName/episodeIndex）的统一读取：
+  // currentLocRef 优先（用户显式点选时有完整信息），缺 channel 时在线路内反查。
+  function currentPlayLoc() {
+    const loc = currentLocRef.current;
+    if (!loc?.ep) return { sourceName: "", channelName: "", episodeIndex: 0 };
+    let channelName = loc.channelName || "";
+    let episodeIndex = 0;
+    for (const entry of sourceEntries) {
+      if (entry.sourceName !== loc.sourceName || entry.status !== "ready") continue;
+      for (const ch of entry.channels) {
+        const eps = ch.episodes || [];
+        const idx = eps.findIndex((e) => e.url === loc.ep.url);
+        if (idx >= 0) {
+          if (!channelName) channelName = ch.name;
+          episodeIndex = idx;
+          break;
+        }
+      }
+      if (episodeIndex > 0 || channelName) break;
+    }
+    return { sourceName: loc.sourceName || "", channelName, episodeIndex };
   }
 
   function collectSelectedEpisodes() {
