@@ -405,9 +405,9 @@ body {
   }
 
   .category-bar {
-    justify-content: center;
+    justify-content: flex-start;
     gap: 10px;
-    padding: 0 8px;
+    padding: 0 12px;
   }
 
   .cat-pill {
@@ -679,6 +679,16 @@ body {
   gap: 10px;
   margin-bottom: 8px;
 }
+/* 滑动容器两端渐隐：有内容被裁切时给出「可横滑」暗示 */
+.category-bar-wrap {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+}
+/* 无溢出（内容较短）时不加遮罩，避免正常的 pill 看起来被淡化 */
+.category-bar-wrap.no-overflow {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 .home-filter-bar .category-bar-wrap {
   margin-bottom: 0;
   padding: 0;
@@ -754,9 +764,11 @@ body {
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  padding: 0 4px;
+  /* 两端留呼吸空间：右端 padding 保证最后一个 pill 滑到头时完整可见
+     （无右侧空间时「最近热门综艺/动画」这类尾部 pill 被裁切） */
+  padding: 0 12px;
 }
 .category-bar::-webkit-scrollbar {
   display: none;

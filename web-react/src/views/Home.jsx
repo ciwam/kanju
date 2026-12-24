@@ -151,6 +151,11 @@ export default function Home() {
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(true);
   const [sentinelVisible, setSentinelVisible] = useState(false);
+  // 分类条是否溢出（决定两端渐隐遮罩是否显示，无溢出时不加遮罩）
+  const [subOverflow, setSubOverflow] = useState(false);
+  const [childOverflow, setChildOverflow] = useState(false);
+  const subBarRef = useRef(null);
+  const childBarRef = useRef(null);
   const sentinelRef = useRef(null);
   const itemsCountRef = useRef(0);
   const firstLoadRef = useRef(false);
@@ -256,6 +261,23 @@ export default function Home() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // 检测分类条内容是否超宽（超宽时两端渐隐提示可横滑）
+  useEffect(() => {
+    const check = (el, set) => {
+      if (!el) return set(false);
+      set(el.scrollWidth > el.clientWidth + 2);
+    };
+    check(subBarRef.current, setSubOverflow);
+    check(childBarRef.current, setChildOverflow);
+    // resize 时复检（旋转屏幕）
+    const onResize = () => {
+      check(subBarRef.current, setSubOverflow);
+      check(childBarRef.current, setChildOverflow);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [topTab, subTab, childTab, activeSub, items.length]);
 
   // 用 IntersectionObserver 监听底部哨兵元素触发「加载更多」，
   // 不再依赖 window 滚动事件，避免滚动容器歧义导致的失效（.main 设了 overflow-y:auto 时 window 可能不滚动）。
@@ -372,8 +394,8 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="category-bar-wrap">
-          <div className="category-bar">
+        <div className={`category-bar-wrap${subOverflow ? "" : " no-overflow"}`}>
+          <div className="category-bar" ref={subBarRef}>
             {activeSubTabs.map((tab) => (
               <button
                 type="button"
@@ -389,8 +411,8 @@ export default function Home() {
       </div>
 
       {hasChildren && (
-        <div className="category-bar-wrap child-bar">
-          <div className="category-bar">
+        <div className={`category-bar-wrap child-bar${childOverflow ? "" : " no-overflow"}`}>
+          <div className="category-bar" ref={childBarRef}>
             {activeSub.children.map((child) => (
               <button
                 type="button"
