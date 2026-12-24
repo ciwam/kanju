@@ -37,6 +37,10 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
   const initSeqRef = useRef(0);
 
   function teardown() {
+    // 序号同步递增：在飞的动态 import .then 若晚于本次 teardown resolve，
+    // stale() 必须判真——否则组件卸载（destroy 而非再次 init）后，旧 promise
+    // 仍在已脱离 DOM 的容器上构建播放器，实例永久泄漏并后台持续拉流。
+    initSeqRef.current++;
     // 移除移动端双击手势的捕获监听
     if (gestureCleanupRef.current) {
       try {
