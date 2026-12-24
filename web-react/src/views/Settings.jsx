@@ -3,6 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../components/AuthContext";
 import { useNetworkGuard } from "../components/NetworkGuard";
+import {
+  UserIcon,
+  LockIcon,
+  PlayIcon,
+} from "../components/icons";
+import ServerGlyph from "../components/icons/ServerGlyph";
 
 export default function Settings() {
   const [sources, setSources] = useState([]);
@@ -176,7 +182,10 @@ export default function Settings() {
 
       <div className="settings-section">
         <div className="section-header">
-          <h3>用户</h3>
+          <h3 className="section-title-iconed">
+            <span className="section-ico user-ico"><UserIcon size={15} /></span>
+            用户
+          </h3>
         </div>
         {user && (
           <>
@@ -185,9 +194,9 @@ export default function Settings() {
                 <span className="user-avatar-lg">{user.username[0].toUpperCase()}</span>
                 <div>
                   <div className="user-card-name">{user.username}</div>
-                  <div className="user-card-role">
+                  <span className="user-card-badge">
                     {user.role === "admin" ? "管理员" : "普通用户"}
-                  </div>
+                  </span>
                 </div>
               </div>
               <button
@@ -291,7 +300,10 @@ export default function Settings() {
       {user && user.role === "admin" && (
         <div className="settings-section">
           <div className="section-header">
-            <h3>系统设置</h3>
+            <h3 className="section-title-iconed">
+              <span className="section-ico sys-ico"><LockIcon size={15} /></span>
+              系统设置
+            </h3>
           </div>
           <div className="setting-row">
             <div className="setting-row-info">
@@ -317,7 +329,10 @@ export default function Settings() {
       {user && (
         <div className="settings-section">
           <div className="section-header">
-            <h3>播放偏好</h3>
+            <h3 className="section-title-iconed">
+              <span className="section-ico play-ico"><PlayIcon size={15} /></span>
+              播放偏好
+            </h3>
           </div>
           <div className="setting-row">
             <div className="setting-row-info">
@@ -394,7 +409,10 @@ export default function Settings() {
       {user && user.role === "admin" && (
       <div className="settings-section">
         <div className="section-header">
-          <h3>站源管理</h3>
+          <h3 className="section-title-iconed">
+            <span className="section-ico server-ico"><ServerGlyph size={15} /></span>
+            站源管理
+          </h3>
         </div>
 
         {sources.length > 0 ? (

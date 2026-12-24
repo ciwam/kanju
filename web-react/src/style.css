@@ -1896,17 +1896,23 @@ body {
 }
 
 /* Settings Page */
+.settings-page {
+  padding-top: 20px;
+}
 .settings-header {
   margin-bottom: 20px;
 }
 .settings-header h2 {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
+  letter-spacing: 0.5px;
 }
 .settings-section {
   background: var(--card);
   border-radius: var(--radius-lg);
   padding: 16px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 .section-header {
   display: flex;
@@ -1917,6 +1923,34 @@ body {
 .section-header h3 {
   font-size: 16px;
   font-weight: 600;
+}
+/* 带图标徽章的 section 标题 */
+.section-title-iconed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.section-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.user-ico {
+  background: linear-gradient(135deg, #fb7299, #ff9aB8);
+}
+.sys-ico {
+  background: linear-gradient(135deg, #8f7bf5, #b39cf9);
+}
+.play-ico {
+  background: linear-gradient(135deg, #00a1d6, #4fc3f0);
+}
+.server-ico {
+  background: linear-gradient(135deg, #ff9f43, #ffbf7d);
 }
 .section-actions {
   display: flex;
@@ -1947,9 +1981,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px;
+  gap: 12px;
+  padding: 12px 14px;
   background: var(--bg);
+  border: 1px solid transparent;
   border-radius: var(--radius);
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.source-item:hover {
+  border-color: var(--border);
 }
 .source-info {
   flex: 1;
@@ -1994,14 +2036,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 16px;
-  background: var(--bg2);
+  background: var(--bg);
   border-radius: var(--radius);
+  transition: background-color 0.2s;
+}
+.setting-row + .setting-row {
+  margin-top: 10px;
 }
 .setting-row-info {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 1;
+  min-width: 0;
 }
 .setting-row-title {
   font-size: 15px;
@@ -2080,7 +2129,7 @@ body {
   gap: 12px;
   margin-top: 12px;
   padding: 14px 16px;
-  background: var(--bg2);
+  background: var(--bg);
   border-radius: var(--radius);
 }
 .pw-form {
@@ -2745,7 +2794,8 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 16px;
-  background: var(--bg2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--bg2)), var(--bg2) 60%);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: 12px;
   text-decoration: none;
   color: var(--text1);
@@ -2758,6 +2808,16 @@ body {
 .user-card-name {
   font-weight: 600;
   font-size: 15px;
+}
+.user-card-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.6;
 }
 .user-card-role {
   font-size: 12px;
