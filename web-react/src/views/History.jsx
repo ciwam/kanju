@@ -87,15 +87,14 @@ export default function History() {
     return Math.min(100, Math.round((pos / dur) * 100)) + "%";
   }
 
-  function formatAgo(ts) {
+  // 上次观看时间：展示精确到秒的本地时间（历史页要求可追溯具体退出时刻）。
+  // created_at 在每次进度上报时都会刷新，即上次观看的最后时刻。
+  function formatWatchedAt(ts) {
     if (!ts) return "";
     const d = new Date(ts);
     if (isNaN(d.getTime())) return "";
-    const diff = Date.now() - d;
-    if (diff < 60000) return "刚刚";
-    if (diff < 3600000) return Math.floor(diff / 60000) + "分钟前";
-    if (diff < 86400000) return Math.floor(diff / 3600000) + "小时前";
-    return d.toLocaleDateString();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
   if (loading) return <div className="loading">加载中...</div>;
@@ -144,7 +143,7 @@ export default function History() {
                   />
                 </div>
               )}
-              <div className="hi-time">{formatAgo(h.created_at) || formatAgo(h.createdAt)}</div>
+              <div className="hi-time">{formatWatchedAt(h.created_at) || formatWatchedAt(h.createdAt)}</div>
             </div>
           </div>
         ))
