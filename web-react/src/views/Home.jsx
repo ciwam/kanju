@@ -342,10 +342,6 @@ export default function Home() {
   if (allEmpty) {
     return (
       <div className="page">
-        <div className="page-hero home-hero">
-          <h2>看剧</h2>
-          <div className="hero-sub">豆瓣热门榜单，点击卡片查看详情与播放</div>
-        </div>
         <div className="empty-state">
           <span className="empty-ico"><VideoIcon size={30} strokeWidth={1.5} /></span>
           <p className="empty-main">暂无相关内容</p>
@@ -358,10 +354,6 @@ export default function Home() {
   return (
     <div className="page">
       {refreshing && <div className="home-refresh-bar" />}
-      <div className="page-hero home-hero">
-        <h2>看剧</h2>
-        <div className="hero-sub">豆瓣热门榜单，点击卡片查看详情与播放</div>
-      </div>
       <div className="home-filter-bar">
         <div className="top-tabs" role="tablist" aria-label="内容类型">
           <button
