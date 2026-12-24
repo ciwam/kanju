@@ -4,6 +4,7 @@ import { api } from "../api";
 import Cover from "../components/Cover";
 import { coverURL } from "../utils/cover";
 import { mainTitleOf } from "../utils/mainTitle";
+import { HistoryIcon } from "../components/icons";
 
 export default function History() {
   const navigate = useNavigate();
@@ -98,6 +99,12 @@ export default function History() {
 
   return (
     <div className="page">
+      <div className="page-hero">
+        <h2>历史</h2>
+        <div className="hero-sub">
+          {list.length > 0 ? `共 ${list.length} 条观看记录，点击继续播放` : "观看的影片会记录在这里"}
+        </div>
+      </div>
       {list.length > 0 ? (
         list.map((h) => (
           <div
@@ -140,7 +147,14 @@ export default function History() {
           </div>
         ))
       ) : (
-        <div className="empty-tip">暂无播放历史</div>
+        <div className="empty-state">
+          <span className="empty-ico"><HistoryIcon size={30} strokeWidth={1.5} /></span>
+          <p className="empty-main">还没有观看记录</p>
+          <p className="empty-sub">去首页挑一部影片开始观看吧</p>
+          <button className="empty-cta" onClick={() => navigate("/")}>
+            去首页
+          </button>
+        </div>
       )}
     </div>
   );

@@ -673,35 +673,40 @@ body {
 /* Category Pills */
 .top-tabs {
   display: flex;
-  gap: 0;
-  margin-bottom: 12px;
-  border-bottom: 2px solid var(--border);
+  gap: 8px;
+  margin-bottom: 14px;
+  border-bottom: none;
 }
 .top-tab {
-  padding: 10px 24px;
-  font-size: 16px;
+  padding: 8px 18px;
+  font-size: 15px;
   font-weight: 600;
   font-family: inherit;
   color: var(--text2);
   cursor: pointer;
-  background: transparent;
+  background: var(--bg3);
   border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
+  border-radius: 999px;
+  border-bottom: none;
+  margin-bottom: 0;
   transition:
     color 0.2s,
-    border-color 0.2s;
+    background-color 0.2s;
   user-select: none;
 }
 .top-tab:hover {
   color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg3));
 }
 .top-tab.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: #fff;
+  background: var(--accent);
 }
 .child-bar {
   margin-bottom: 8px;
+}
+.home-hero {
+  margin-bottom: 14px;
 }
 .child-bar .category-bar {
   justify-content: flex-start;
@@ -862,12 +867,15 @@ body {
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--card);
+  border: 1px solid var(--border);
   transition:
     transform 0.25s,
-    box-shadow 0.25s;
+    box-shadow 0.25s,
+    border-color 0.25s;
 }
 .video-card:hover {
   transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   box-shadow: var(--shadow-hover);
 }
 
@@ -1765,25 +1773,31 @@ body {
 /* History Page */
 .history-item {
   display: flex;
-  gap: 10px;
-  padding: 10px;
+  gap: 12px;
+  padding: 12px;
   margin-bottom: 10px;
   background: var(--card);
-  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   cursor: pointer;
   transition:
     transform 0.15s,
-    box-shadow 0.15s;
+    box-shadow 0.15s,
+    border-color 0.15s;
 }
 .history-item:hover {
   transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   box-shadow: var(--shadow-hover);
 }
+.history-item:active {
+  transform: scale(0.985);
+}
 .hi-cover {
-  width: 56px;
+  width: 62px;
   flex-shrink: 0;
   aspect-ratio: 2/3;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--bg3);
 }
@@ -1906,6 +1920,67 @@ body {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.5px;
+}
+
+/* ===== 全局统一页头（首页/历史/收藏/下载/设置 风格一致） ===== */
+.page-hero {
+  margin-bottom: 18px;
+}
+.page-hero h1,
+.page-hero h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  margin: 0 0 4px;
+}
+.page-hero .hero-sub {
+  font-size: 13px;
+  color: var(--text2);
+}
+/* 统一空态：图标徽章 + 主文案 + 副文案 + 可选按钮 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 72px 20px;
+  text-align: center;
+}
+.empty-state .empty-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.empty-state .empty-main {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+}
+.empty-state .empty-sub {
+  font-size: 13px;
+  color: var(--text2);
+  margin: 0 0 12px;
+}
+.empty-state .empty-cta {
+  padding: 9px 28px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.empty-state .empty-cta:hover {
+  opacity: 0.88;
 }
 .settings-section {
   background: var(--card);
@@ -3171,7 +3246,9 @@ body {
 }
 .dp-title {
   font-size: 22px;
-  margin: 0;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  margin: 0 0 4px;
 }
 .dp-stats {
   display: flex;
@@ -3211,9 +3288,10 @@ body {
 }
 .dp-group {
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
   padding: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 .dp-group-head {
   display: flex;

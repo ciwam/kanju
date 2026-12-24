@@ -341,11 +341,16 @@ export default function Home() {
 
   if (allEmpty) {
     return (
-      <div className="page welcome-empty">
-        <div className="welcome-icon">
-          <VideoIcon size={64} color="var(--text3)" strokeWidth={1.5} />
+      <div className="page">
+        <div className="page-hero home-hero">
+          <h2>看剧</h2>
+          <div className="hero-sub">豆瓣热门榜单，点击卡片查看详情与播放</div>
         </div>
-        <p className="empty-tip">暂无相关内容</p>
+        <div className="empty-state">
+          <span className="empty-ico"><VideoIcon size={30} strokeWidth={1.5} /></span>
+          <p className="empty-main">暂无相关内容</p>
+          <p className="empty-sub">换个分类看看，或稍后再来</p>
+        </div>
       </div>
     );
   }
@@ -353,6 +358,10 @@ export default function Home() {
   return (
     <div className="page">
       {refreshing && <div className="home-refresh-bar" />}
+      <div className="page-hero home-hero">
+        <h2>看剧</h2>
+        <div className="hero-sub">豆瓣热门榜单，点击卡片查看详情与播放</div>
+      </div>
       <div className="top-tabs">
         <button
           type="button"

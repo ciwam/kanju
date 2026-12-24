@@ -4,6 +4,7 @@ import { api } from "../api";
 import Cover from "../components/Cover";
 import { coverURL } from "../utils/cover";
 import { mainTitleOf } from "../utils/mainTitle";
+import { HeartIcon } from "../components/icons";
 
 export default function Favorites() {
   const navigate = useNavigate();
@@ -51,6 +52,12 @@ export default function Favorites() {
 
   return (
     <div className="page">
+      <div className="page-hero">
+        <h2>收藏</h2>
+        <div className="hero-sub">
+          {list.length > 0 ? `共 ${list.length} 部收藏的影片` : "收藏的影片会出现在这里"}
+        </div>
+      </div>
       {list.length > 0 ? (
         list.map((f) => (
           <div
@@ -72,7 +79,14 @@ export default function Favorites() {
           </div>
         ))
       ) : (
-        <div className="empty-tip">暂无收藏</div>
+        <div className="empty-state">
+          <span className="empty-ico"><HeartIcon size={30} strokeWidth={1.5} /></span>
+          <p className="empty-main">还没有收藏</p>
+          <p className="empty-sub">在影片详情页点「收藏」即可加入这里</p>
+          <button className="empty-cta" onClick={() => navigate("/")}>
+            去首页
+          </button>
+        </div>
       )}
     </div>
   );

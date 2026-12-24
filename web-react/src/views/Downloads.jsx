@@ -237,8 +237,8 @@ export default function Downloads() {
 
   return (
     <div className="page downloads-page">
-      <div className="downloads-head">
-        <h1 className="dp-title">我的下载</h1>
+      <div className="downloads-head page-hero">
+        <h1 className="dp-title">下载</h1>
         <div className="dp-stats">
           <span>{totalEpisodes} 个离线视频</span>
           <span className="dp-sep">·</span>
@@ -258,10 +258,11 @@ export default function Downloads() {
       </div>
 
       {groups.length === 0 ? (
-        <div className="dp-empty">
-          <DownloadIcon size={48} color="var(--text3)" strokeWidth={1.5} />
-          <p>还没有离线下载</p>
-          <button className="search-btn" onClick={() => navigate("/")}>
+        <div className="empty-state">
+          <span className="empty-ico"><DownloadIcon size={30} strokeWidth={1.5} /></span>
+          <p className="empty-main">还没有离线下载</p>
+          <p className="empty-sub">播放时选「边下边播」，影片会缓存到这里离线观看</p>
+          <button className="empty-cta" onClick={() => navigate("/")}>
             去首页找影片
           </button>
         </div>
