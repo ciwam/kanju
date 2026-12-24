@@ -113,6 +113,10 @@ export default function SubjectDetail() {
   const [playerUrl, setPlayerUrl] = useState("");
   const [playerLoading, setPlayerLoading] = useState(false);
   const [isIframe, setIsIframe] = useState(false);
+  // isIframe 的镜像 ref：loadPlayer（非 hook 闭包）里判断上一播放形态用，
+  // state 读到的是本渲染的旧值。
+  const isIframeRef = useRef(false);
+  useEffect(() => { isIframeRef.current = isIframe; }, [isIframe]);
   const [activeEp, setActiveEp] = useState(null);
   const [showPlayer, setShowPlayer] = useState(false);
   const [pendingPlayerInit, setPendingPlayerInit] = useState(null);
@@ -132,6 +136,13 @@ export default function SubjectDetail() {
   // 被反复 destroy/重建、重复 seek 回历史位置、用户手动切换的模式被重置，
   // 且 loadPlayer 每次写入 position:0 的脏历史记录。
   const deepLinkResumeDoneRef = useRef(false);
+  // playMode 镜像 ref：switchToProgressive 等非 hook 闭包里读最新值（state
+  // 在闭包里是旧渲染快照）。
+  const playModeRef = useRef("online");
+  useEffect(() => { playModeRef.current = playMode; }, [playMode]);
+  // 离线播放器的实时进度镜像：边下边播→在线切换时作为起播位置（原实现
+  // 只同步在线播放器的进度，切回在线永远从 0 或深链旧起点开始）。
+  const offlinePosRef = useRef(0);
   // 站源模式（豆瓣风控降级搜索）：无豆瓣 id，直接按站源详情 URL 渲染选集
   const isSourceMode = id === "source";
   const sourceUrl = searchParams.get("sourceUrl") || "";
@@ -168,6 +179,10 @@ export default function SubjectDetail() {
   const progressTimerRef = useRef(null); // 内联播放器周期保存进度的定时器
   // 播放模式：online（默认，实时拉上游）/ progressive（边下边播，播放本地缓存）
   const [playMode, setPlayMode] = useState("online");
+  // progressive 渲染代数：playEpisode 在 progressive 下切集时 currentLocRef
+  // （ref）与 setPlayMode（同值）都不触发 OfflinePlayer 更新，用递增 seq 作
+  // key 强制卸载重建，旧集画面才不会继续播。
+  const [locSeq, setLocSeq] = useState(0);
   const [defaultMode, setDefaultMode] = useState("online"); // 后台配置的默认播放方式
   const [defaultModeLoaded, setDefaultModeLoaded] = useState(false); // defaultMode 是否已从后端取回
   const defaultModeRef = useRef("online"); // 始终反映最新 defaultMode，避免 playEpisode 读到初始值
@@ -698,7 +713,7 @@ export default function SubjectDetail() {
     }, 15000);
   }
 
-  async function loadPlayer(ep, sourceName, channelName) {
+  async function loadPlayer(ep, sourceName, channelName, opts = {}) {
     currentEpRef.current = ep; // 记录当前选集，供进度保存使用
     currentLocRef.current = {
       ep,
@@ -706,8 +721,18 @@ export default function SubjectDetail() {
       channelName: channelName || "",
       did: dlId(sourceName || "", channelName || "", ep.title || ""),
     };
+    // 起播位置：显式传入（边下边播→在线切换取离线实时进度）时覆盖；
+    // playEpisode 已把 resumePos 写进 currentStartPosRef，未传时沿用。
+    if (opts.startPos != null) {
+      currentStartPosRef.current = opts.startPos;
+    }
     logInfo("[PlayMode] loadPlayer: setPlayMode(online)（切换选集回到在线）");
     setPlayMode("online"); // 切换选集时回到默认在线模式
+    // 上一次播放是非内联形态（iframe）时其 DOM 不受 destroyDPlayer 管理，
+    // 不清掉的话切到内联/下一集后旧 iframe 仍脱离容器继续出声。
+    if (isIframeRef.current) {
+      setIsIframe(false);
+    }
     logInfo("[Player] ========== loadPlayer START ==========");
     logInfo("[Player] episode title=", ep.title);
     logInfo("[Player] episode url=", ep.url);
@@ -762,11 +787,23 @@ export default function SubjectDetail() {
         }
       } else {
         logWarn("[Detail] getPlayUrl failed, fallback to ep.url as iframe");
+        // 媒体地址（.m3u8/.mp4）塞进 /api/proxy/page 的 iframe 只会黑屏：
+        // 失败时给出可读错误而非降级 iframe。
+        if (/\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(ep.url)) {
+          setFatalMsg("该集播放地址解析失败（媒体直链），请换一集或其他播放源");
+          setPlayerLoading(false);
+          return;
+        }
         setPlayerUrl(ep.url);
         setIsIframe(true);
       }
     } catch (e) {
       logError("[Player] loadPlayer error:", e.message, e);
+      if (/\.(m3u8|mp4|flv|mpd)(\?|$)/i.test(ep.url)) {
+        setFatalMsg("该集播放地址解析失败（媒体直链），请换一集或其他播放源");
+        setPlayerLoading(false);
+        return;
+      }
       setPlayerUrl(ep.url);
       setIsIframe(true);
     }
@@ -781,7 +818,9 @@ export default function SubjectDetail() {
         sourceUrl: data?.url || searchParams.get("sourceUrl") || "",
         episodeTitle: ep.title || "",
         playUrl: ep.url,
-        position: 0,
+        // 固定写 0 会把历史深链续播位置/上一会话进度立即清零：起播时刻
+        // 保留已有起点（深链 resumePos），后续由周期进度保存覆盖为真实进度。
+        position: Math.floor(opts.startPos || 0),
         duration: 0,
       })
       .then(() => logInfo("[Player] saveHistory success"))
@@ -803,6 +842,12 @@ export default function SubjectDetail() {
     const loc = currentLocRef.current;
     if (!loc) {
       logWarn("[PlayMode] switchToProgressive: loc 为空，直接 return（未设置 playMode）");
+      return;
+    }
+    // 已在 progressive 且是同一集的重复点击：直接忽略——重复切换会销毁并
+    // 重建 OfflinePlayer，并把历史位置回写为进入时的旧起点（进度回退）。
+    if (playModeRef.current === "progressive") {
+      logInfo("[PlayMode] switchToProgressive: 已在 progressive，忽略重复点击");
       return;
     }
     const did = loc.did;
@@ -859,6 +904,9 @@ export default function SubjectDetail() {
   // 边下边播的周期进度上报：写入与在线播放一致的历史记录。
   // 卸载/暂停时最终保存由 OfflinePlayer 的 onProgress 周期 + 父组件卸载兜底完成。
   function handleOfflineProgress({ currentTime, duration }) {
+    // 镜像实时位置：switchToOnline 需要以此作为在线起播位置（currentStartPosRef
+    // 只在选集切换时重置，切回在线时仍指向进入 progressive 前的旧起点）。
+    offlinePosRef.current = currentTime || 0;
     const loc = currentLocRef.current;
     if (!loc?.ep) return;
     api
@@ -879,7 +927,7 @@ export default function SubjectDetail() {
     logInfo("[PlayMode] switchToOnline: 即将 setPlayMode(online)");
     setPlayMode("online");
     const loc = currentLocRef.current;
-    if (loc) loadPlayer(loc.ep, loc.sourceName, loc.channelName);
+    if (loc) loadPlayer(loc.ep, loc.sourceName, loc.channelName, { startPos: offlinePosRef.current });
   }
 
   // 等待默认播放方式取回（若已取回立即 resolve），避免 playEpisode 误用初始值 "online"。
@@ -918,7 +966,11 @@ export default function SubjectDetail() {
     // （switchToProgressive 按钮）不经过这里，实际播放进度由它自己读 video。
     currentStartPosRef.current = resumePos > 0 ? resumePos : 0;
     if (defaultModeRef.current === "progressive") {
-      switchToProgressive();
+      // progressive 下切集：currentLocRef 是 ref、setPlayMode 同值不触发
+      // 重渲染——OfflinePlayer 只在挂载时读 downloadId/startPos，旧集
+      // 画面继续播。用 locSeq 强制 OfflinePlayer 的 key 变化 → 卸载重建。
+      setPlayMode("progressive");
+      setLocSeq((s) => s + 1);
     } else {
       setPlayMode("online");
       loadPlayer(ep, sourceName, channelName);
@@ -1166,7 +1218,7 @@ export default function SubjectDetail() {
       <div className="detail-top">
         <div className="detail-player" style={{ position: "relative" }}>
           {playMode === "progressive" && currentLocRef.current?.did ? (
-            <div className="detail-player-wrap">
+            <div className="detail-player-wrap" key={`${currentLocRef.current.did}#${locSeq}`}>
               <OfflinePlayer
                 downloadId={currentLocRef.current.did}
                 startPos={currentStartPosRef.current}
