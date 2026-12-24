@@ -144,6 +144,13 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
                     hls.attachMedia(video);
 
                     let manifestResolved = false;
+                    // 本实例的 onFatal 包装：watchdog/错误上抛前检查 stale——
+                    // 用户已切下一集时旧实例的错误会写入新集的 fatalMsg，
+                    // 错误遮罩盖住刚起播的播放器（「明明在播却提示换源」）。
+                    const fatalIfCurrent = (reasonType, details) => {
+                      if (stale()) return;
+                      onFatal?.(reasonType, details);
+                    };
                     const watchdog = setTimeout(() => {
                       if (!manifestResolved && !stale()) {
                         // 12s 内 manifest 未解析完成。不能回退 video.src=url：
@@ -154,7 +161,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
                         try {
                           hls.destroy();
                         } catch (e) {}
-                        onFatal?.("network", "manifest timeout");
+                        fatalIfCurrent("network", "manifest timeout");
                       }
                     }, 12000);
 
@@ -173,7 +180,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
                         } catch (e) {}
                         // 不可恢复（其它类型 fatal）：destroy 后 video 停在无数据
                         // 状态，转圈永不解除，必须上抛让页面层提示。
-                        onFatal?.("other", data?.details);
+                        fatalIfCurrent("other", data?.details);
                       }
                     });
 
@@ -181,7 +188,7 @@ export default function useDPlayer({ containerRef, onState, onFatal }) {
                       logInfo("[HLS] Level switched:", data.level, data.auto);
                     });
 
-                    setupHlsErrorRecovery(Hls, hls, player, onFatal);
+                    setupHlsErrorRecovery(Hls, hls, player, fatalIfCurrent);
                     const stallCleanup = setupStallRecovery(video, hls);
                     const enhanceCleanup = attachPlaybackEnhancements({
                       Hls,
