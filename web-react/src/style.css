@@ -2178,6 +2178,66 @@ body {
   border-color: var(--text2);
   color: var(--text1);
 }
+
+/* ===== 默认播放方式选择卡片 ===== */
+.playmode-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.playmode-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px 12px 34px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+.playmode-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.playmode-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.playmode-check {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    border-width 0.2s;
+}
+.playmode-card.active .playmode-check {
+  border: 5px solid var(--accent);
+}
+.playmode-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.playmode-hint {
+  font-size: 12px;
+  color: var(--text2);
+}
 .update-results {
   margin-top: 16px;
   padding: 12px;

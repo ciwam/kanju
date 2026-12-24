@@ -328,31 +328,26 @@ export default function Settings() {
                   : "新打开的选集默认在线播放（即点即看，不占空间）"}
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              {[
-                { v: "online", label: "在线播放" },
-                { v: "progressive", label: "边下边播" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  disabled={defaultModeLoading}
-                  onClick={() => setDefaultPlayModeSetting(opt.v)}
-                  style={{
-                    border:
-                      "1px solid " + (defaultMode === opt.v ? "#378ADD" : "#ccc"),
-                    borderRadius: 6,
-                    padding: "6px 12px",
-                    fontSize: 13,
-                    cursor: "pointer",
-                    color: defaultMode === opt.v ? "#fff" : "var(--text2, #444)",
-                    background: defaultMode === opt.v ? "#378ADD" : "transparent",
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          </div>
+          <div className="playmode-picker" role="radiogroup" aria-label="默认播放方式">
+            {[
+              { v: "online", label: "在线播放", hint: "即点即看，不占空间" },
+              { v: "progressive", label: "边下边播", hint: "先缓存后播，最平滑" },
+            ].map((opt) => (
+              <button
+                key={opt.v}
+                type="button"
+                role="radio"
+                aria-checked={defaultMode === opt.v}
+                className={`playmode-card${defaultMode === opt.v ? " active" : ""}`}
+                disabled={defaultModeLoading}
+                onClick={() => setDefaultPlayModeSetting(opt.v)}
+              >
+                <span className="playmode-check" aria-hidden="true" />
+                <span className="playmode-label">{opt.label}</span>
+                <span className="playmode-hint">{opt.hint}</span>
+              </button>
+            ))}
           </div>
           {defaultMode === "progressive" && (
             <div className="setting-row">
