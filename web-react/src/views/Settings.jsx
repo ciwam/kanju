@@ -7,6 +7,7 @@ import {
   UserIcon,
   LockIcon,
   PlayIcon,
+  MoonIcon,
 } from "../components/icons";
 import ServerGlyph from "../components/icons/ServerGlyph";
 
@@ -27,6 +28,14 @@ export default function Settings() {
   const [pwMsg, setPwMsg] = useState("");
   const [pwError, setPwError] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  // 液态玻璃主题开关（与亮/暗主题正交叠加），持久化在 localStorage("glass")
+  const [glassOn, setGlassOn] = useState(() => {
+    try {
+      return localStorage.getItem("glass") === "on";
+    } catch {
+      return false;
+    }
+  });
   const toastTimerRef = useRef(null);
   const { user, logout } = useAuth();
   const { guardEnabled: networkGuard, setGuardEnabled: setNetworkGuard } = useNetworkGuard();
@@ -322,6 +331,48 @@ export default function Settings() {
             >
               <span className="switch-knob" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {user && (
+        <div className="settings-section">
+          <div className="section-header">
+            <h3 className="section-title-iconed">
+              <span className="section-ico theme-ico"><MoonIcon size={15} /></span>
+              主题外观
+            </h3>
+          </div>
+          <div className="setting-row">
+            <div className="setting-row-info">
+              <div className="setting-row-title">液态玻璃</div>
+              <div className="setting-row-desc">
+                毛玻璃质感界面：半透明卡片、模糊背景与渐变光晕（可与上方亮/暗色主题叠加）
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`switch ${glassOn ? "on" : ""}`}
+              role="switch"
+              aria-checked={glassOn}
+              onClick={() => {
+                const next = !glassOn;
+                setGlassOn(next);
+                try {
+                  localStorage.setItem("glass", next ? "on" : "off");
+                } catch {}
+                if (next) {
+                  document.documentElement.dataset.glass = "on";
+                } else {
+                  delete document.documentElement.dataset.glass;
+                }
+              }}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+          <div className="glass-preview-note">
+            切换后立即生效并记住选择；顶栏、底部导航与卡片将变为玻璃质感
           </div>
         </div>
       )}

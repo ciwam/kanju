@@ -2066,8 +2066,19 @@ body {
 .play-ico {
   background: linear-gradient(135deg, #00a1d6, #4fc3f0);
 }
+.theme-ico {
+  background: linear-gradient(135deg, #7c8ff5, #a5b0fa);
+}
 .server-ico {
   background: linear-gradient(135deg, #ff9f43, #ffbf7d);
+}
+.glass-preview-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text2);
+  background: var(--bg);
+  border-radius: var(--radius);
 }
 .section-actions {
   display: flex;
@@ -3849,4 +3860,147 @@ body {
   body {
     touch-action: pan-x pan-y;
   }
+}
+
+/* ===== 液态玻璃主题（data-glass="on"，可与亮/暗主题叠加） =====
+   设计语言：半透明分层 + backdrop-filter 毛玻璃 + 柔和渐变背景。
+   与 data-theme 正交：亮色玻璃清透、暗色玻璃深邃，共用同一套玻璃质感。 */
+[data-glass="on"] body {
+  /* 固定渐变底：玻璃卡片需要透出有色彩变化的背景才有「液态」感 */
+  background:
+    radial-gradient(1200px 800px at 85% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    radial-gradient(1000px 700px at -10% 30%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 55%),
+    radial-gradient(900px 600px at 50% 110%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* 玻璃变量：卡片/导航的半透明底与模糊半径 */
+[data-glass="on"] {
+  --glass-bg: color-mix(in srgb, var(--card) 62%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--card) 78%, transparent);
+  --glass-border: color-mix(in srgb, #ffffff 35%, var(--border) 40%);
+  --glass-blur: 18px;
+  --glass-shadow: 0 8px 32px rgba(31, 38, 135, 0.12);
+}
+
+[data-theme="dark"][data-glass="on"] {
+  --glass-bg: color-mix(in srgb, var(--card) 58%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--card) 74%, transparent);
+  --glass-border: color-mix(in srgb, #ffffff 12%, var(--border) 55%);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+/* 顶栏：毛玻璃悬浮 */
+[data-glass="on"] .header {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: none;
+}
+[data-glass="on"] .header .search-box {
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 底部导航：毛玻璃悬浮条 */
+[data-glass="on"] .bottom-nav {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  border-top: 1px solid var(--glass-border);
+  box-shadow: 0 -4px 24px rgba(31, 38, 135, 0.1);
+}
+
+/* 卡片：半透明 + 玻璃描边 */
+[data-glass="on"] .settings-section,
+[data-glass="on"] .history-item,
+[data-glass="on"] .dp-group,
+[data-glass="on"] .video-card,
+[data-glass="on"] .user-card,
+[data-glass="on"] .modal,
+[data-glass="on"] .toast {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+/* 卡片内部行维持浅底，玻璃层次感 */
+[data-glass="on"] .setting-row,
+[data-glass="on"] .pw-row,
+[data-glass="on"] .pw-input,
+[data-glass="on"] .source-item,
+[data-glass="on"] .playmode-card,
+[data-glass="on"] .dp-ep {
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+}
+
+/* 玻璃高光描边（顶部 1px 内发光，模拟玻璃边缘反光） */
+[data-glass="on"] .settings-section,
+[data-glass="on"] .history-item,
+[data-glass="on"] .dp-group,
+[data-glass="on"] .user-card {
+  position: relative;
+}
+[data-glass="on"] .settings-section::before,
+[data-glass="on"] .user-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.3));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+[data-theme="dark"][data-glass="on"] .settings-section::before,
+[data-theme="dark"][data-glass="on"] .user-card::before {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.02) 40%, rgba(255, 255, 255, 0.1));
+}
+
+/* 首页分类条与 tab 的玻璃化 */
+[data-glass="on"] .cat-pill {
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+}
+/* active 必须保持实底主题色：上面的玻璃底会覆盖原 .cat-pill.active 规则 */
+[data-glass="on"] .cat-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+[data-glass="on"] .top-tabs {
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+}
+[data-glass="on"] .top-tab.active {
+  background: var(--card);
+}
+
+/* 详情页播放器区/信息区卡片化玻璃 */
+[data-glass="on"] .detail-info {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
+}
+
+/* 滚动性能：玻璃元素大量 blur 时降低渐变动画开销 */
+[data-glass="on"] .video-card {
+  will-change: transform;
 }

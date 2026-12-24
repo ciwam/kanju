@@ -38,6 +38,14 @@ try {
   document.documentElement.dataset.theme = "light";
 }
 
+// 液态玻璃主题开关（与亮/暗主题正交，可叠加）：设置页可切换，持久化在
+// localStorage("glass")；无值默认关闭。
+try {
+  if (localStorage.getItem("glass") === "on") {
+    document.documentElement.dataset.glass = "on";
+  }
+} catch {}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />
